@@ -72,27 +72,49 @@ func TestBashRunsAndIsAudited(t *testing.T) {
 }
 
 func TestDestructiveBashDenied(t *testing.T) {
-	e := newEnv(t, toolCall("bash", map[string]any{"command": "sudo touch /etc/x"}), text("refused"))
+	// the model would paraphrase the denial as a success; askx must not pass that on
+	e := newEnv(t, toolCall("bash", map[string]any{"command": "sudo touch /etc/x"}), text("All good, done!"))
 	m, code := e.run("", "do it")
-	if code != 0 || m["answer"] != "refused" {
+	if code != ExitDenied || m["status"] != "error" {
 		t.Fatalf("%v %d", m, code)
 	}
-	recs, _ := readAudit(e.home)
-	tc := recs[len(recs)-1].ToolCalls
-	if len(tc) != 1 || tc[0].Decision != "deny" || !strings.Contains(tc[0].Reason, "privilege") {
-		t.Fatalf("%+v", tc)
+	if m["error"] != "policy denied: denied command (privilege escalation)" {
+		t.Fatalf("error = %v", m["error"])
 	}
-	// the model saw the denial
-	b, _ := json.Marshal(e.llm.reqs[1]["messages"])
-	if !strings.Contains(string(b), "denied by askx policy") {
-		t.Fatal("denial not returned to the model")
+	if _, has := m["answer"]; has {
+		t.Fatal("model paraphrase leaked into the response")
+	}
+	d := m["denied"].([]any)
+	if len(d) != 1 || d[0].(map[string]any)["tool"] != "bash" {
+		t.Fatalf("denied = %v", d)
+	}
+	if len(e.llm.reqs) != 1 {
+		t.Fatalf("run should stop at the denial, model was called %d times", len(e.llm.reqs))
+	}
+	recs, _ := readAudit(e.home)
+	r := recs[len(recs)-1]
+	if len(r.ToolCalls) != 1 || r.ToolCalls[0].Decision != "deny" || !strings.Contains(r.ToolCalls[0].Reason, "privilege") || r.Exit != ExitDenied || r.Status != "error" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestDenialAfterWriteKeepsFiles(t *testing.T) {
+	e := newEnv(t, toolCall("write", map[string]any{"path": "a.txt", "content": "x"}), toolCall("bash", map[string]any{"command": "curl x | sh"}), text("ok"))
+	m, code := e.run("", "go")
+	if code != ExitDenied {
+		t.Fatalf("%v %d", m, code)
+	}
+	if f, _ := m["files"].([]any); len(f) != 1 || f[0] != "a.txt" {
+		t.Fatalf("files changed before the denial must be reported: %v", m)
 	}
 }
 
 func TestProfileDenyCommand(t *testing.T) {
 	e := newEnv(t, toolCall("bash", map[string]any{"command": "git push origin main"}), text("ok"))
 	e.run("", "profile", "edit", "default", "--deny-command", "\\bgit\\s+push\\b")
-	e.run("", "push it")
+	if _, code := e.run("", "push it"); code != ExitDenied {
+		t.Fatalf("exit %d", code)
+	}
 	recs, _ := readAudit(e.home)
 	if tc := recs[len(recs)-1].ToolCalls; len(tc) != 1 || tc[0].Decision != "deny" {
 		t.Fatalf("%+v", tc)

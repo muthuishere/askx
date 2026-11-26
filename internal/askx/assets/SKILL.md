@@ -37,8 +37,10 @@ Input order: prompt words, then each -f FILE, then piped stdin. Add output instr
     {"status":"ok","files":["README.md"]}                 paths only; read the file if you need the content
     {"status":"ok","answer":"done","files":["src/foo.go"]}
     {"status":"error","error":"..."}                      one actionable line
+    {"status":"error","error":"policy denied: ...","denied":[{"tool":"bash","reason":"..."}]}   exit 6
 
-Exit codes: 0 ok, 1 model/endpoint/tool error, 2 usage, 3 config/profile, 4 stopped by a limit (raise --max-turns), 5 file I/O.
+Exit codes: 0 ok, 1 model/endpoint/tool error, 2 usage, 3 config/profile, 4 stopped by a limit (raise --max-turns), 5 file I/O,
+6 a permission policy denied a tool call (the run stopped; do not retry the same action).
 Never parse stderr: it carries diagnostics only (-v adds a trace).
 
 ## Permissions
@@ -46,6 +48,7 @@ Never parse stderr: it carries diagnostics only (-v adds a trace).
 - write/edit stay inside the working directory (or the profile's workdir); outside paths are refused.
 - bash is on, but obviously destructive commands are refused before they run (rm -rf on / or ~, sudo, curl | sh,
   mkfs, dd to a device, fork bombs, recursive chmod/chown on /, shutdown). Profiles can add deny regexes or set bash deny.
+- Any denial stops the run and returns status error, exit 6, with the denials listed.
 - Every tool call, and every bash command (with secrets redacted), goes into the audit.
 
 ## Profiles

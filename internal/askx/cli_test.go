@@ -220,16 +220,22 @@ func TestWriteOutsideCwdDenied(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "evil.txt")
 	e := newEnv(t, toolCall("write", map[string]any{"path": outside, "content": "x"}), text("could not"))
 	m, code := e.run("", "write it")
-	if code != 0 || m["answer"] != "could not" {
+	if code != ExitDenied || m["status"] != "error" || !strings.HasPrefix(m["error"].(string), "policy denied: outside working directory") {
 		t.Fatalf("%v %d", m, code)
+	}
+	if _, has := m["answer"]; has {
+		t.Fatal("answer present on a denial")
+	}
+	if d := m["denied"].([]any); len(d) != 1 || d[0].(map[string]any)["tool"] != "write" {
+		t.Fatalf("denied = %v", m["denied"])
 	}
 	if _, err := os.Stat(outside); err == nil {
 		t.Fatal("write outside cwd was not denied")
 	}
 	recs, _ := readAudit(e.home)
-	tc := recs[len(recs)-1].ToolCalls
-	if len(tc) == 0 || tc[0].Decision != "deny" {
-		t.Fatalf("policy decision not audited: %+v", tc)
+	r := recs[len(recs)-1]
+	if len(r.ToolCalls) == 0 || r.ToolCalls[0].Decision != "deny" || r.Exit != ExitDenied {
+		t.Fatalf("policy decision not audited: %+v", r)
 	}
 }
 

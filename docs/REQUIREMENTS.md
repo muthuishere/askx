@@ -47,12 +47,18 @@ and not an orchestration service. It is independent of CTX Suite, JevX and host 
     {"status":"ok","files":["out/doc.md"]}
     {"status":"ok","answer":"renamed Foo to Bar","files":["src/foo.go"]}   tools changed files and the model said one line
     {"status":"error","error":"..."}                                       may also carry files already changed
+    {"status":"error","error":"policy denied: <reason>","denied":[{"tool":"bash","reason":"..."}]}   exit 6; files changed before the denial are listed too
     "session":"ID" is echoed only when --session was passed.
 
 ## 4. Exit codes
 
 0 ok · 1 model, endpoint or tool runtime error · 2 usage (bad flag, no input) · 3 config/profile (missing profile, missing
-base_url/model, key env not set, bad MCP path) · 4 a limit stopped the run before an answer (max turns) · 5 file I/O.
+base_url/model, key env not set, bad MCP path) · 4 a limit stopped the run before an answer (max turns) · 5 file I/O · 6 a permission policy denied a tool call.
+
+Policy denials (CEO ruling 2026-11-26): any denial during a run aborts the ToolNexus run from the BeforeTool hook and the
+response is {"status":"error","error":"policy denied: <reasons>","denied":[{tool,reason}]} with exit 6. Never status ok,
+never the model's paraphrase as the answer. The denial stays in the audit (decision deny, status error, exit 6).
+Tests: TestDestructiveBashDenied, TestWriteOutsideCwdDenied, TestProfileDenyCommand, TestDenialAfterWriteKeepsFiles.
 
 ## 5. Permissions (decided 2026-11-26: bash ON by default)
 
@@ -63,7 +69,7 @@ Profile block `permissions`: {bash: allow|deny, workdir, deny_commands: [regex],
   in a ToolNexus BeforeTool hook unless allow_outside_cwd is true.
 - Before bash runs, the command is checked against the built-in deny-list (rm -rf on / or ~, sudo/doas/su in command
   position, network-to-shell pipes, sh $(curl ...), mkfs, dd of=/dev/, > /dev/disk, fork bomb, recursive chmod/chown on /,
-  shutdown/reboot/halt/poweroff) plus the profile's regexes. A match returns a tool error to the model; nothing runs.
+  shutdown/reboot/halt/poweroff) plus the profile's regexes. A match stops the run with exit 6 (section 4); nothing runs.
 - The deny-list is a guard against obvious accidents, not a sandbox: a determined model can still hurt files inside the
   workdir through bash. Run untrusted work with --no-bash or in a container.
 - Every tool call is audited with its decision; bash commands are stored with obvious secrets redacted (Bearer tokens,

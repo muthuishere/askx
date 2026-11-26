@@ -30,6 +30,7 @@ const (
 	ExitConfig     = 3 // profile / config problem
 	ExitIncomplete = 4 // a limit (max turns) stopped the run before an answer
 	ExitIO         = 5 // reading input or writing output failed
+	ExitDenied     = 6 // a permission policy denied a tool call; the run was stopped
 )
 
 // Version is set at build time.
@@ -49,6 +50,8 @@ type response struct {
 	Answer *string  `json:"answer,omitempty"`
 	Files  []string `json:"files,omitempty"`
 	Error  string   `json:"error,omitempty"`
+	// Denied lists every policy denial (exit 6).
+	Denied []denial `json:"denied,omitempty"`
 	// Session is echoed only when the caller passed --session.
 	Session string `json:"session,omitempty"`
 }
@@ -102,6 +105,14 @@ func Main(args []string, o IO) int {
 	}
 	return ask(args, o)
 }
+
+type denial struct {
+	Tool   string `json:"tool"`
+	Reason string `json:"reason"`
+}
+
+// errPolicyDenied aborts the ToolNexus run from a BeforeTool hook.
+var errPolicyDenied = errors.New("askx policy denied a tool call")
 
 type multi []string
 
@@ -278,6 +289,7 @@ func ask(args []string, o IO) int {
 	}
 	var mu sync.Mutex
 	changed := map[string]bool{}
+	var denied []denial
 	hooks := &tn.Hooks{
 		BeforeTool: func(_ context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
 			path := argPath(ev.Args)
@@ -286,15 +298,17 @@ func ask(args []string, o IO) int {
 				if why := pol.checkCommand(cmd); why != "" {
 					mu.Lock()
 					rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: "bash", Decision: "deny", Reason: why, Command: redactCommand(cmd)})
+					denied = append(denied, denial{"bash", why})
 					mu.Unlock()
-					return &tn.ToolOverride{Result: &tn.ToolResult{IsError: true, Output: "denied by askx policy: " + why}}, nil
+					return nil, errPolicyDenied
 				}
 			}
 			if (ev.Name == "write" || ev.Name == "edit") && !pol.outside && path != "" && !inside(cwd, path) {
 				mu.Lock()
 				rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "outside working directory", Path: path})
+				denied = append(denied, denial{ev.Name, "outside working directory: " + path})
 				mu.Unlock()
-				return &tn.ToolOverride{Result: &tn.ToolResult{IsError: true, Output: "denied by askx policy: " + path + " is outside the working directory"}}, nil
+				return nil, errPolicyDenied
 			}
 			return nil, nil
 		},
@@ -355,6 +369,16 @@ func ask(args []string, o IO) int {
 		rec.Files = append(rec.Files, k)
 	}
 	sort.Strings(rec.Files)
+	mu.Lock()
+	dn := append([]denial{}, denied...)
+	mu.Unlock()
+	if len(dn) > 0 { // never status ok, never the model's paraphrase
+		var rs []string
+		for _, d := range dn {
+			rs = append(rs, d.Reason)
+		}
+		return finish(ExitDenied, response{Status: "error", Error: "policy denied: " + strings.Join(rs, "; "), Denied: dn, Files: rec.Files})
+	}
 	if err != nil {
 		return finish(ExitError, response{Status: "error", Error: concise(err)})
 	}
