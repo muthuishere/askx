@@ -19,10 +19,10 @@ type Profile struct {
 	MaxTurns     int      `json:"max_turns,omitempty"`
 	MaxTokens    int      `json:"max_tokens,omitempty"`
 	TimeoutMs    int      `json:"timeout_ms,omitempty"`
-	Tools        *bool    `json:"tools,omitempty"`          // nil = on
-	DisableTools []string `json:"disable_tools,omitempty"`  // final tool names to drop
+	Tools        *bool    `json:"tools,omitempty"`             // nil = on
+	DisableTools []string `json:"disable_tools,omitempty"`     // final tool names to drop
 	AllowOutside bool     `json:"allow_outside_cwd,omitempty"` // write/edit outside cwd
-	McpConfig    string   `json:"mcp_config,omitempty"`   // path to a ToolNexus/agent mcp.json
+	McpConfig    string   `json:"mcp_config,omitempty"`        // path to a ToolNexus/agent mcp.json
 	SkillsDirs   []string `json:"skills_dirs,omitempty"`
 	Audit        *Audit   `json:"audit,omitempty"`
 	Note         string   `json:"note,omitempty"`
