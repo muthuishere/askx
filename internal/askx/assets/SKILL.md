@@ -1,36 +1,69 @@
 ---
 name: askx
-description: Delegate a generation, summarization or transformation to a small local/approved completion model through the askx CLI, and get compact JSON back. Trigger: summarize this file cheaply, generate this file with the local model, transform this text, ask the small model.
+description: Hand a generation, summarization, transformation or small file edit to a cheap local or approved completion model through the askx CLI, and get one JSON line back. Use when the work is routine text work that does not need your own reasoning (summarize a long file or log, draft a file from inputs, rewrite or translate text, apply a mechanical edit), to save your own tokens and context. Trigger: summarize this cheaply, generate this file with the local model, transform this text, delegate to askx, ask the small model.
 ---
 
-# askx
+# askx: delegate routine generation to a small model
 
-askx sends ONE request to the profile's completion endpoint and prints ONE JSON line.
+askx sends ONE request to a profile's completion endpoint (by default a local OpenAI-compatible server) and prints
+ONE JSON line on stdout. ToolNexus's fundamental tools (read, write, edit, bash, grep, glob, ...) are on by default, so
+the model can read inputs and write files itself; it calls a tool only when the task needs one.
+
+## When to use it
+
+- Summarize a long file, log or diff without pulling it into your own context.
+- Generate a file from inputs (README from code, release notes from a log, test data).
+- Rewrite, translate, reformat or extract from text.
+- A mechanical edit in the working directory ("rename Foo to Bar in src/foo.go").
+
+Do not use it for decisions that need your judgement, or for work that needs a strong model.
 
 ## Call it
 
     askx "summarize in 3 bullets" -f notes.md
-    cat log.txt | askx "what failed?"
-    askx "write a README for this package" -f main.go -o README.md     # -> {"status":"ok","files":["README.md"]}
-    askx "rename Foo to Bar in src/foo.go"                             # tools edit the file -> files
-    askx --no-tools "translate to French: ..."                         # completion only
-    askx -p devin "..."   askx --session s1 "..."   askx --session s1 "and then?"
+    git diff | askx "write a one-paragraph commit message"
+    askx "write a README for this package" -f main.go -o README.md      # {"status":"ok","files":["README.md"]}
+    askx "rename Foo to Bar in src/foo.go"                              # the model edits; you get files back
+    askx --no-tools "translate to French: ..."                          # completion only
+    askx --no-bash "..."                                                # tools without the shell
+    askx -p hosted "..."                                                # another profile
+    askx --session s1 "draft the intro"; askx --session s1 "shorter"    # resume a conversation
+
+Input order: prompt words, then each -f FILE, then piped stdin. Add output instructions with --system "...".
 
 ## Read the result
 
-- status "ok": use answer, or files (paths only; read the file yourself if needed).
-- status "error": error is one actionable line. Exit code: 1 model/tool, 2 usage, 3 config, 4 limit, 5 I/O.
-- Never parse stderr; it is diagnostics only.
+    {"status":"ok","answer":"..."}
+    {"status":"ok","files":["README.md"]}                 paths only; read the file if you need the content
+    {"status":"ok","answer":"done","files":["src/foo.go"]}
+    {"status":"error","error":"..."}                      one actionable line
+
+Exit codes: 0 ok, 1 model/endpoint/tool error, 2 usage, 3 config/profile, 4 stopped by a limit (raise --max-turns), 5 file I/O.
+Never parse stderr: it carries diagnostics only (-v adds a trace).
+
+## Permissions
+
+- write/edit stay inside the working directory (or the profile's workdir); outside paths are refused.
+- bash is on, but obviously destructive commands are refused before they run (rm -rf on / or ~, sudo, curl | sh,
+  mkfs, dd to a device, fork bombs, recursive chmod/chown on /, shutdown). Profiles can add deny regexes or set bash deny.
+- Every tool call, and every bash command (with secrets redacted), goes into the audit.
 
 ## Profiles
 
     askx profile list | show [NAME] | use NAME
-    askx profile create NAME --base-url URL --model M [--key-env ENV_NAME] [--mcp-config mcp.json] [--skills-dir DIR]
-    askx profile edit NAME --max-turns 6
+    askx profile create NAME --base-url URL --model M [--key-env ENV_NAME]
+    askx profile edit NAME --bash deny --deny-command 'git push' --max-turns 6
+    askx profile import NAME --from claude|codex|devin [--dry-run]      MCP servers + skills dirs, never credentials
 
-Keys: only the env var NAME is stored. Run under sec: sec run ENV_NAME -- askx ...
+Keys: a profile stores only an env var NAME. Run hosted profiles under sec: sec run ENV_NAME -- askx -p NAME "..."
+Precedence: flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > built-in default.
 
 ## Audit
 
     askx audit list -n 5      askx audit show REQUEST_ID
-Records ids, profile, model, timing, tool calls with decisions, changed files, errors. No content unless the profile sets --audit-content true.
+Records ids, profile, model, timing, tool calls with allow/deny, bash commands (redacted), changed files and errors.
+No prompt or answer text unless the profile sets --audit-content true.
+
+## Help
+
+askx help [output|tools|permissions|profiles|import|audit|exit]

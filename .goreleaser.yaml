@@ -1,0 +1,45 @@
+# Local release build (deemwar kernel ch.27 gate 25: built on the Mac, no GitHub Actions).
+# Publishing (GitHub release, Homebrew tap) stays off until the owner approves making askx public.
+version: 2
+project_name: askx
+
+builds:
+  - main: ./cmd/askx
+    binary: askx
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: windows
+        goarch: arm64
+    ldflags:
+      - -s -w -X github.com/muthuishere/askx/internal/askx.Version={{.Version}}
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - skills/askx/SKILL.md
+      - scripts/install-skill.sh
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  disable: true
+
+homebrew_casks:
+  - name: askx
+    # Tap repo and download host are open owner questions (kernel ch.27); skip_upload keeps this local.
+    skip_upload: true
+    repository:
+      owner: OWNER_TBD
+      name: homebrew-tap
+    url:
+      template: "https://example.invalid/askx/{{ .Tag }}/{{ .ArtifactName }}"
+    description: One completion request in, one JSON line out. Built on ToolNexus.
+    caveats: |
+      Install the agent skill with: askx install

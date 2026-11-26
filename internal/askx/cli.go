@@ -75,8 +75,21 @@ func Main(args []string, o IO) int {
 		case "audit":
 			return auditCmd(args[1:], o)
 		case "help", "-h", "--help":
-			fmt.Fprint(o.Stdout, helpText)
+			t := ""
+			if len(args) > 1 {
+				t = args[1]
+			}
+			s, ok := helpTopic(t)
+			if !ok {
+				fmt.Fprintln(o.Stderr, "askx: no help topic", t)
+				return ExitUsage
+			}
+			fmt.Fprint(o.Stdout, s)
 			return ExitOK
+		case "install":
+			return installCmd(args[1:], o, false)
+		case "uninstall":
+			return installCmd(args[1:], o, true)
 		case "skill":
 			fmt.Fprint(o.Stdout, skillText)
 			return ExitOK
@@ -117,7 +130,8 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 type askFlags struct {
 	profile, model, baseURL, style, keyEnv, out, session, system, mcp string
 	files, skills, disable                                            multi
-	noTools, withTools, verbose                                       bool
+	noTools, withTools, verbose, noBash                               bool
+	workdir                                                           string
 	maxTurns, maxTokens, timeoutMs                                    int
 }
 
@@ -141,6 +155,8 @@ func ask(args []string, o IO) int {
 	fs.Var(&f.skills, "skills-dir", "skills directory to add (repeatable)")
 	fs.Var(&f.disable, "disable-tool", "drop a tool by name (repeatable)")
 	fs.BoolVar(&f.noTools, "no-tools", false, "completion only: no tools at all")
+	fs.BoolVar(&f.noBash, "no-bash", false, "drop the bash tool for this call")
+	fs.StringVar(&f.workdir, "workdir", "", "run in this directory; write/edit stay inside it")
 	fs.BoolVar(&f.withTools, "with-tools", false, "accepted for compatibility; tools are on by default")
 	fs.BoolVar(&f.verbose, "v", false, "diagnostics (tool trace, usage) on stderr")
 	fs.IntVar(&f.maxTurns, "max-turns", 0, "cap on model round trips")
@@ -225,6 +241,9 @@ func ask(args []string, o IO) int {
 	var tk *tn.Toolkit
 	if toolsOn {
 		opts := tn.Options{DisableTools: append(append([]string{}, p.DisableTools...), f.disable...)}
+		if f.noBash || (p.Permissions != nil && strings.EqualFold(p.Permissions.Bash, "deny")) {
+			opts.DisableTools = append(opts.DisableTools, "bash", "bash_output", "kill_shell")
+		}
 		if m := firstNonEmpty(f.mcp, p.McpConfig); m != "" {
 			opts.McpConfig = m
 		}
@@ -237,12 +256,41 @@ func ask(args []string, o IO) int {
 	}
 
 	cwd, _ := os.Getwd()
+	if f.workdir != "" {
+		if p.Permissions == nil {
+			p.Permissions = &Permissions{}
+		} else {
+			cp := *p.Permissions
+			p.Permissions = &cp
+		}
+		p.Permissions.Workdir = f.workdir
+	}
+	pol, perr2 := buildPolicy(p, cwd, f.noBash)
+	if perr2 != nil {
+		return finish(ExitConfig, response{Status: "error", Error: perr2.Error()})
+	}
+	if pol.workdir != cwd {
+		if err := os.Chdir(pol.workdir); err != nil {
+			return finish(ExitConfig, response{Status: "error", Error: "workdir: " + err.Error()})
+		}
+		defer os.Chdir(cwd)
+		cwd = pol.workdir
+	}
 	var mu sync.Mutex
 	changed := map[string]bool{}
 	hooks := &tn.Hooks{
 		BeforeTool: func(_ context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
 			path := argPath(ev.Args)
-			if (ev.Name == "write" || ev.Name == "edit") && !p.AllowOutside && path != "" && !inside(cwd, path) {
+			if ev.Name == "bash" {
+				cmd, _ := ev.Args["command"].(string)
+				if why := pol.checkCommand(cmd); why != "" {
+					mu.Lock()
+					rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: "bash", Decision: "deny", Reason: why, Command: redactCommand(cmd)})
+					mu.Unlock()
+					return &tn.ToolOverride{Result: &tn.ToolResult{IsError: true, Output: "denied by askx policy: " + why}}, nil
+				}
+			}
+			if (ev.Name == "write" || ev.Name == "edit") && !pol.outside && path != "" && !inside(cwd, path) {
 				mu.Lock()
 				rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "outside working directory", Path: path})
 				mu.Unlock()
@@ -253,6 +301,10 @@ func ask(args []string, o IO) int {
 		AfterTool: func(_ context.Context, ev tn.AfterToolEvent) (*tn.ToolOverride, error) {
 			path := argPath(ev.Args)
 			te := ToolEvent{Name: ev.Name, OK: !ev.Result.IsError, Decision: "allow", Path: path}
+			if ev.Name == "bash" {
+				cmd, _ := ev.Args["command"].(string)
+				te.Command = redactCommand(cmd)
+			}
 			if ev.Result.IsError {
 				te.Error = firstLine(ev.Result.Output, 200)
 			}

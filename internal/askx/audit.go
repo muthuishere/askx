@@ -16,6 +16,7 @@ type ToolEvent struct {
 	Decision string `json:"decision"` // allow | deny
 	Reason   string `json:"reason,omitempty"`
 	Path     string `json:"path,omitempty"`
+	Command  string `json:"command,omitempty"` // bash only, obvious secrets redacted
 	Error    string `json:"error,omitempty"`
 }
 

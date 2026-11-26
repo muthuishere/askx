@@ -2,7 +2,10 @@ module github.com/muthuishere/askx
 
 go 1.27.4
 
-require github.com/muthuishere/toolnexus/golang v0.30.0
+require (
+	github.com/muthuishere/toolnexus/golang v0.30.0
+	github.com/pelletier/go-toml/v2 v2.4.3
+)
 
 require (
 	github.com/google/jsonschema-go v0.4.2 // indirect

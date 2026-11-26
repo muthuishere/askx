@@ -1,0 +1,41 @@
+version: "3"
+
+vars:
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo 0.1.0-dev
+  LDFLAGS: -s -w -X github.com/muthuishere/askx/internal/askx.Version={{.VERSION}}
+
+tasks:
+  build:
+    desc: build bin/askx
+    cmds:
+      - go build -ldflags "{{.LDFLAGS}}" -o bin/askx ./cmd/askx
+
+  test:
+    desc: unit + mock-endpoint tests
+    cmds:
+      - go test -count=1 ./...
+
+  skill:sync:
+    desc: copy the embedded skill to skills/askx (the npx skills add path)
+    cmds:
+      - cp internal/askx/assets/SKILL.md skills/askx/SKILL.md
+
+  check:
+    desc: local gate (format, vet, tests, skill copies in sync)
+    cmds:
+      - test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - go vet ./...
+      - cmp internal/askx/assets/SKILL.md skills/askx/SKILL.md
+      - task: test
+
+  install:
+    desc: install askx into GOBIN and the skill into detected agents
+    cmds:
+      - go install -ldflags "{{.LDFLAGS}}" ./cmd/askx
+      - askx install
+
+  release:snapshot:
+    desc: local goreleaser build for 5 targets into dist/ (no publish)
+    cmds:
+      - goreleaser release --snapshot --clean

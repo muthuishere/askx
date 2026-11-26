@@ -79,6 +79,8 @@ func profileCmd(args []string, o IO) int {
 			return fail(o, ExitIO, "%v", err)
 		}
 		return out(o, map[string]any{"status": "ok", "name": name, "profile": p})
+	case "import":
+		return importCmd(cfg, h, name, rest, o)
 	case "remove", "rm", "delete":
 		if _, ok := cfg.Profiles[name]; !ok {
 			return fail(o, ExitConfig, "no profile %q", name)
@@ -101,7 +103,7 @@ func profileCmd(args []string, o IO) int {
 		}
 		return out(o, map[string]any{"status": "ok", "default": name})
 	}
-	return fail(o, ExitUsage, "unknown: askx profile %s (list|show|create|edit|remove|use)", verb)
+	return fail(o, ExitUsage, "unknown: askx profile %s (list|show|create|edit|import|remove|use)", verb)
 }
 
 func applyProfileFlags(p *Profile, args []string, o IO) int {
@@ -153,8 +155,32 @@ func applyProfileFlags(p *Profile, args []string, o IO) int {
 		aud().RetentionDays = v
 		return err
 	})
+	perm := func() *Permissions {
+		if p.Permissions == nil {
+			p.Permissions = &Permissions{}
+		}
+		return p.Permissions
+	}
+	fs.Func("bash", "allow | deny", func(s string) error {
+		if s != "allow" && s != "deny" {
+			return fmt.Errorf("--bash takes allow or deny")
+		}
+		perm().Bash = s
+		return nil
+	})
+	fs.Func("workdir", "directory askx runs in and confines write/edit to (default: cwd)", func(s string) error { perm().Workdir = s; return nil })
+	fs.Func("deny-command", "regex of shell commands to refuse (repeatable)", func(s string) error {
+		perm().DenyCommands = append(perm().DenyCommands, s)
+		return nil
+	})
+	fs.Func("default-deny", "on | off: the built-in destructive-command list", func(s string) error { perm().NoDefaultDeny = s == "off"; return nil })
 	if err := fs.Parse(args); err != nil {
 		return fail(o, ExitUsage, "%v", err)
+	}
+	if p.Permissions != nil {
+		if _, err := buildPolicy(*p, ".", false); err != nil {
+			return fail(o, ExitConfig, "%v", err)
+		}
 	}
 	if strings.Contains(strings.ToLower(p.KeyEnv), "=") || looksLikeSecret(p.KeyEnv) {
 		return fail(o, ExitConfig, "--key-env takes an env var NAME, not a key value")

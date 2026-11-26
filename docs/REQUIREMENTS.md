@@ -21,7 +21,7 @@ and not an orchestration service. It is independent of CTX Suite, JevX and host 
 | A6 | Profile holds endpoint, model, credential NAME, limits, tool defaults + disable list, MCP, skills, audit settings | DONE | config.go Profile |
 | A7 | Ships a default profile and a named one (devin template) | DONE | seedConfig |
 | A8 | Never stores or imports premium credentials; key_env rejects key-shaped values | DONE | TestKeyFromEnvNameNeverStored |
-| A9 | Safe import of agent MCP/skills config | PARTIAL: by reference (--mcp-config path, --skills-dir). No automatic scrape of Devin/Claude/Codex configs yet | TODO |
+| A9 | Safe import of agent MCP/skills config | DONE: askx profile import NAME --from claude\|codex\|devin\|mcp; secrets dropped or turned into ${VAR} refs; model/provider/account settings never read into the profile | TestImportClaude, TestImportCodexToml |
 | A10 | CLI settings override; documented precedence: flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > built-in | DONE | TestProfileLifecycle (--model beats profile) |
 | A11 | Small local/approved models are the default target (default profile = local OpenAI-compatible server) | DONE | seedConfig |
 | A12 | Native tool calls via ToolNexus; structured fallback only if validated | DONE native; fallback: ToolNexus CreateLocalClient Format "functiongemma" exists, not wired (needs validation) | TODO |
@@ -35,8 +35,9 @@ and not an orchestration service. It is independent of CTX Suite, JevX and host 
 | A20 | Optional session id / resume | DONE (ToolNexus FileConversationStore) | TestSessionResume |
 | A21 | Own auditor, separate from the response, with a CLI | DONE | TestAuditCLI |
 | A22 | Audit: no secrets, no content by default; content opt-in; retention configurable | DONE | TestAuditContentOptIn |
-| A23 | Bounded loops, explicit permissions | DONE: max_turns (ToolNexus default 10); write/edit outside cwd denied and audited | TestMaxTurnsIncomplete, TestWriteOutsideCwdDenied |
-| A24 | Reusable skill and embedded LLM help | DONE: askx skill, askx help (embedded) | assets/ |
+| A23 | Bounded loops, explicit permissions | DONE: max_turns; permissions block (bash allow/deny, workdir, destructive-command deny-list, profile deny regexes); --no-bash; every tool call and bash command audited | TestMaxTurnsIncomplete, TestWriteOutsideCwdDenied, TestDenyPatterns, TestBashRunsAndIsAudited, TestDestructiveBashDenied, TestProfileDenyCommand, TestNoBash, TestWorkdir |
+| A24 | Reusable skill and embedded LLM help | DONE: skills/askx/SKILL.md (npx skills add path) = embedded copy; askx skill, askx install/uninstall, askx help [topic] | TestInstallSkill, TestSkillCopiesMatch, TestHelpTopics |
+| A27 | Packaging per the CLI publish standard | PARTIAL: Taskfile (build/test/check/install/release:snapshot), .goreleaser.yaml (5 targets, Homebrew cask with skip_upload, release disabled), scripts/install.sh, scripts/install-skill.sh. No publishing: the repo is private, and the tap owner is an open question | task check, goreleaser check |
 | A25 | Tests against a mock local endpoint and the real ToolNexus | DONE: httptest OpenAI-compatible mock, real ToolNexus toolkit and loop | cli_test.go |
 | A26 | No company data, no secrets, no private endpoints; repo local and private, no push | DONE | |
 
@@ -53,14 +54,21 @@ and not an orchestration service. It is independent of CTX Suite, JevX and host 
 0 ok · 1 model, endpoint or tool runtime error · 2 usage (bad flag, no input) · 3 config/profile (missing profile, missing
 base_url/model, key env not set, bad MCP path) · 4 a limit stopped the run before an answer (max turns) · 5 file I/O.
 
-## 5. Permissions (current policy)
+## 5. Permissions (decided 2026-11-26: bash ON by default)
 
-- Tools on by default, as the brief requires. bash is on too, because the brief lists it as fundamental; a profile drops it
-  with `askx profile edit NAME --disable-tool bash` (ToolNexus DisableTools).
-- write / edit / notebook_edit outside the working directory are denied in a ToolNexus BeforeTool hook unless the profile sets
-  allow_outside_cwd true. The denial goes back to the model as a tool error and into the audit as decision "deny".
+Profile block `permissions`: {bash: allow|deny, workdir, deny_commands: [regex], no_default_deny}. CLI: --no-bash, --workdir.
+
+- bash is offered by default. `bash: deny` or --no-bash removes bash, bash_output and kill_shell from the toolkit.
+- workdir (default: where askx runs) is the process directory for the run; write/edit/notebook_edit outside it are refused
+  in a ToolNexus BeforeTool hook unless allow_outside_cwd is true.
+- Before bash runs, the command is checked against the built-in deny-list (rm -rf on / or ~, sudo/doas/su in command
+  position, network-to-shell pipes, sh $(curl ...), mkfs, dd of=/dev/, > /dev/disk, fork bomb, recursive chmod/chown on /,
+  shutdown/reboot/halt/poweroff) plus the profile's regexes. A match returns a tool error to the model; nothing runs.
+- The deny-list is a guard against obvious accidents, not a sandbox: a determined model can still hurt files inside the
+  workdir through bash. Run untrusted work with --no-bash or in a container.
+- Every tool call is audited with its decision; bash commands are stored with obvious secrets redacted (Bearer tokens,
+  NAME_KEY=value, --token value, sk-/ghp_/AKIA-style tokens), cut at 1000 characters.
 - A tool that asks for human input (ToolNexus §10 pending) ends the run with an error: askx is non-interactive.
-- Open question for the owner: should bash default to off for the "default" profile? Today it is on.
 
 ## 6. Auditor design (as built)
 
@@ -80,10 +88,24 @@ $ASKX_HOME (default $XDG_CONFIG_HOME/askx or ~/.config/askx): config.json (0600)
 {"default_profile": "...", "profiles": {NAME: {...}}}. JevX stores headers with $VAR references; askx stores only key_env.
 Credentials: run under sec, e.g. `sec run MY_KEY -- askx -p hosted "..."`.
 
-## 8. Not yet done (step 3+)
+## 8. Import design
 
-- Auto-import of Devin / Claude / Codex MCP and skills config (never their model credentials).
-- functiongemma structured fallback for local models without native tool calls (ToolNexus CreateLocalClient).
-- Anthropic-style profile tested only through ToolNexus; askx tests cover the OpenAI-compatible path.
-- Packaging/distribution like JevX (install script, release binaries). Today: go build ./cmd/askx.
+`askx profile import NAME --from claude|codex|devin|mcp [--path FILE] [--skills=false] [--dry-run]`
+- Sources: Claude ~/.claude.json (top-level mcpServers), Codex ~/.codex/config.toml ([mcp_servers.*]), Devin
+  ~/.config/devin/config.json (mcpServers), or any mcp.json. Skills: ~/.claude/skills, ~/.codex/skills, ~/.config/devin/skills.
+- Only the server map is read. Model, provider, OAuth account, API keys and hooks are ignored.
+- env entries whose NAME looks secret (KEY, TOKEN, SECRET, PASSWORD, AUTH, CREDENTIAL, COOKIE, SESSION) are dropped; ToolNexus
+  starts stdio servers with askx's environment, so exporting them (sec run NAME -- askx ...) is enough.
+- Header values that look secret become ${ASKX_MCP_<SERVER>_<HEADER>} (ToolNexus expands ${VAR} in headers); existing
+  ${VAR} references and Codex bearer_token_env_var are kept as references.
+- Output: $ASKX_HOME/mcp/NAME.json (0600) + the profile's mcp_config and skills_dirs; a new profile copies the default
+  profile's endpoint. The JSON report lists servers, skills_dirs, dropped, env_needed, skipped.
+
+## 9. Not yet done
+
+- functiongemma structured fallback (ToolNexus CreateLocalClient Format "functiongemma"): held back on purpose until it can be
+  validated by tests against a real small model; not wired.
+- Anthropic-style profiles go through ToolNexus untested by askx's own suite.
+- Publishing: GitHub release, Homebrew tap (owner to name the tap account), npm/scoop, blog post, demo video. Blocked on the
+  owner's approval to make the repo public.
 - Session list/delete commands (ToolNexus FileConversationStore has List/Delete).

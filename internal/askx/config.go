@@ -11,21 +11,22 @@ import (
 
 // Profile is one named completion setup. Credentials are env var NAMES only.
 type Profile struct {
-	BaseURL      string   `json:"base_url"`
-	Style        string   `json:"style,omitempty"` // openai (default) | anthropic
-	Model        string   `json:"model"`
-	KeyEnv       string   `json:"key_env,omitempty"` // NAME of the env var holding the key
-	SystemPrompt string   `json:"system_prompt,omitempty"`
-	MaxTurns     int      `json:"max_turns,omitempty"`
-	MaxTokens    int      `json:"max_tokens,omitempty"`
-	TimeoutMs    int      `json:"timeout_ms,omitempty"`
-	Tools        *bool    `json:"tools,omitempty"`             // nil = on
-	DisableTools []string `json:"disable_tools,omitempty"`     // final tool names to drop
-	AllowOutside bool     `json:"allow_outside_cwd,omitempty"` // write/edit outside cwd
-	McpConfig    string   `json:"mcp_config,omitempty"`        // path to a ToolNexus/agent mcp.json
-	SkillsDirs   []string `json:"skills_dirs,omitempty"`
-	Audit        *Audit   `json:"audit,omitempty"`
-	Note         string   `json:"note,omitempty"`
+	BaseURL      string       `json:"base_url"`
+	Style        string       `json:"style,omitempty"` // openai (default) | anthropic
+	Model        string       `json:"model"`
+	KeyEnv       string       `json:"key_env,omitempty"` // NAME of the env var holding the key
+	SystemPrompt string       `json:"system_prompt,omitempty"`
+	MaxTurns     int          `json:"max_turns,omitempty"`
+	MaxTokens    int          `json:"max_tokens,omitempty"`
+	TimeoutMs    int          `json:"timeout_ms,omitempty"`
+	Tools        *bool        `json:"tools,omitempty"`             // nil = on
+	DisableTools []string     `json:"disable_tools,omitempty"`     // final tool names to drop
+	AllowOutside bool         `json:"allow_outside_cwd,omitempty"` // write/edit outside cwd
+	McpConfig    string       `json:"mcp_config,omitempty"`        // path to a ToolNexus/agent mcp.json
+	SkillsDirs   []string     `json:"skills_dirs,omitempty"`
+	Audit        *Audit       `json:"audit,omitempty"`
+	Permissions  *Permissions `json:"permissions,omitempty"`
+	Note         string       `json:"note,omitempty"`
 }
 
 // Audit holds the auditor settings of a profile.
