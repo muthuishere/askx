@@ -329,7 +329,7 @@ func contains(l []string, s string) bool {
 
 var tokenValue = regexp.MustCompile("^(sk-|sk_|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[abps]-|AKIA|ASIA|AIza|ya29\\.|eyJ)[-_A-Za-z0-9.=]{8,}")
 var urlCreds = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9+.-]*://[^/@\\s:]*:[^/@\\s]+@")
-var kvSecret = regexp.MustCompile(`(?i)(^|[\s;&?,|])(password|passwd|pwd|pass|token|secret|api[_-]?key|access[_-]?key|client[_-]?secret|auth|sig|signature)\s*=\s*[^;&\s,]+`)
+var kvSecret = regexp.MustCompile(`(?i)(^|[\s;&?,|])(password|passwd|pwd|pass|token|secret|api[_-]?key|access[_-]?key|client[_-]?secret|auth|sig|signature)\s*[=:]\s*[^;&\s,]+`)
 var secretFlag = regexp.MustCompile("(?i)^--?[a-z0-9_-]*(key|token|secret|password|passwd|pat|auth|credential|cookie|dsn)[a-z0-9_-]*$")
 var secretParam = regexp.MustCompile("(?i)^(.*(key|token|secret|password|passwd|auth|credential|signature|sig|pat|code)|apikey|access_token|client_secret)$")
 

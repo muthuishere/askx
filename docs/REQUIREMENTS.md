@@ -145,3 +145,5 @@ Credentials: run under sec, e.g. `sec run MY_KEY -- askx -p hosted "..."`.
 - Publishing: GitHub release, Homebrew tap (owner to name the tap account), npm/scoop, blog post, demo video. Blocked on the
   owner's approval to make the repo public.
 - Session list/delete commands (ToolNexus FileConversationStore has List/Delete).
+
+Hardening after the dcbde45 PASS: writes to a regular file with more than one hard link are denied (exit 6; not checked on Windows), and import also scrubs the colon form (token:x, password: x). (TestHardlinkWriteDenied, TestImportScrubsColonSecrets)

@@ -324,6 +324,17 @@ func ask(args []string, o IO) int {
 			}
 			if ev.Name != "bash" && isDestructive(ev) && !pol.outside {
 				for _, tp := range toolPaths(ev.Args) {
+					abs := tp
+					if !filepath.IsAbs(abs) {
+						abs = filepath.Join(cwd, abs)
+					}
+					if insideReal(workReal, cwd, tp) && hardlinked(realPath(abs)) {
+						mu.Lock()
+						rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "hardlinked file", Path: tp})
+						denied = append(denied, denial{ev.Name, "hardlinked file: " + tp})
+						mu.Unlock()
+						return nil, errPolicyDenied
+					}
 					if !insideReal(workReal, cwd, tp) {
 						mu.Lock()
 						rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "outside working directory", Path: tp})
