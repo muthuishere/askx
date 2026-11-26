@@ -1,0 +1,220 @@
+package askx
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func out(o IO, v any) int {
+	b, _ := json.Marshal(v)
+	fmt.Fprintln(o.Stdout, string(b))
+	return ExitOK
+}
+
+// profileCmd: list | show [NAME] | create NAME [flags] | edit NAME [flags] | remove NAME | use NAME
+func profileCmd(args []string, o IO) int {
+	h := home(o.Env)
+	cfg, err := loadConfig(h)
+	if err != nil {
+		return fail(o, ExitConfig, "%v", err)
+	}
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	verb, rest := args[0], args[1:]
+	name := ""
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		name, rest = rest[0], rest[1:]
+	}
+	switch verb {
+	case "list", "ls":
+		type row struct {
+			Name    string `json:"name"`
+			Default bool   `json:"default"`
+			Model   string `json:"model"`
+			BaseURL string `json:"base_url"`
+		}
+		rows := []row{}
+		for _, n := range cfg.names() {
+			p := cfg.Profiles[n]
+			rows = append(rows, row{n, n == cfg.DefaultProfile, p.Model, p.BaseURL})
+		}
+		return out(o, map[string]any{"status": "ok", "profiles": rows})
+	case "show", "current":
+		if name == "" {
+			name = firstNonEmpty(o.Env("ASKX_PROFILE"), cfg.DefaultProfile)
+		}
+		p, ok := cfg.Profiles[name]
+		if !ok {
+			return fail(o, ExitConfig, "no profile %q", name)
+		}
+		return out(o, map[string]any{"status": "ok", "name": name, "default": name == cfg.DefaultProfile, "profile": p, "config": h})
+	case "create", "add", "edit", "set":
+		if name == "" {
+			return fail(o, ExitUsage, "usage: askx profile %s NAME [--base-url U] [--model M] ...", verb)
+		}
+		p, exists := cfg.Profiles[name]
+		creating := verb == "create" || verb == "add"
+		if creating && exists {
+			return fail(o, ExitConfig, "profile %q exists; use: askx profile edit %s", name, name)
+		}
+		if !creating && !exists {
+			return fail(o, ExitConfig, "no profile %q; use: askx profile create %s", name, name)
+		}
+		if p == nil {
+			p = &Profile{Style: "openai"}
+		}
+		if code := applyProfileFlags(p, rest, o); code != ExitOK {
+			return code
+		}
+		cfg.Profiles[name] = p
+		if len(cfg.Profiles) == 1 || cfg.DefaultProfile == "" {
+			cfg.DefaultProfile = name
+		}
+		if err := saveConfig(h, cfg); err != nil {
+			return fail(o, ExitIO, "%v", err)
+		}
+		return out(o, map[string]any{"status": "ok", "name": name, "profile": p})
+	case "remove", "rm", "delete":
+		if _, ok := cfg.Profiles[name]; !ok {
+			return fail(o, ExitConfig, "no profile %q", name)
+		}
+		if name == cfg.DefaultProfile {
+			return fail(o, ExitConfig, "%q is the default; askx profile use OTHER first", name)
+		}
+		delete(cfg.Profiles, name)
+		if err := saveConfig(h, cfg); err != nil {
+			return fail(o, ExitIO, "%v", err)
+		}
+		return out(o, map[string]any{"status": "ok", "removed": name})
+	case "use", "default":
+		if _, ok := cfg.Profiles[name]; !ok {
+			return fail(o, ExitConfig, "no profile %q", name)
+		}
+		cfg.DefaultProfile = name
+		if err := saveConfig(h, cfg); err != nil {
+			return fail(o, ExitIO, "%v", err)
+		}
+		return out(o, map[string]any{"status": "ok", "default": name})
+	}
+	return fail(o, ExitUsage, "unknown: askx profile %s (list|show|create|edit|remove|use)", verb)
+}
+
+func applyProfileFlags(p *Profile, args []string, o IO) int {
+	fs := flag.NewFlagSet("profile", flag.ContinueOnError)
+	fs.SetOutput(o.Stderr)
+	str := func(n string, dst *string, u string) { fs.Func(n, u, func(s string) error { *dst = s; return nil }) }
+	str("base-url", &p.BaseURL, "endpoint, e.g. http://127.0.0.1:8080/v1")
+	str("model", &p.Model, "model id")
+	str("style", &p.Style, "openai | anthropic")
+	str("key-env", &p.KeyEnv, "NAME of the env var with the key (never the value)")
+	str("system", &p.SystemPrompt, "system prompt")
+	str("mcp-config", &p.McpConfig, "path to an mcp.json (ToolNexus / agent format)")
+	str("note", &p.Note, "free text")
+	fs.Func("skills-dir", "skills directory (repeatable)", func(s string) error { p.SkillsDirs = append(p.SkillsDirs, s); return nil })
+	fs.Func("clear-skills", "drop all skills dirs (true)", func(string) error { p.SkillsDirs = nil; return nil })
+	fs.Func("disable-tool", "drop a tool by name (repeatable)", func(s string) error { p.DisableTools = append(p.DisableTools, s); return nil })
+	fs.Func("enable-tool", "undo --disable-tool", func(s string) error {
+		var k []string
+		for _, t := range p.DisableTools {
+			if t != s {
+				k = append(k, t)
+			}
+		}
+		p.DisableTools = k
+		return nil
+	})
+	intf := func(n string, dst *int) {
+		fs.Func(n, n, func(s string) error { v, err := strconv.Atoi(s); *dst = v; return err })
+	}
+	intf("max-turns", &p.MaxTurns)
+	intf("max-tokens", &p.MaxTokens)
+	intf("timeout-ms", &p.TimeoutMs)
+	fs.Func("tools", "on | off", func(s string) error {
+		v := s == "on" || s == "true"
+		p.Tools = &v
+		return nil
+	})
+	fs.Func("allow-outside-cwd", "true | false", func(s string) error { p.AllowOutside = s == "true"; return nil })
+	aud := func() *Audit {
+		if p.Audit == nil {
+			p.Audit = &Audit{}
+		}
+		return p.Audit
+	}
+	fs.Func("audit", "on | off", func(s string) error { aud().Disabled = s == "off"; return nil })
+	fs.Func("audit-content", "true | false: log prompt and answer text", func(s string) error { aud().LogContent = s == "true"; return nil })
+	fs.Func("audit-retention-days", "days to keep audit files (0 = forever)", func(s string) error {
+		v, err := strconv.Atoi(s)
+		aud().RetentionDays = v
+		return err
+	})
+	if err := fs.Parse(args); err != nil {
+		return fail(o, ExitUsage, "%v", err)
+	}
+	if strings.Contains(strings.ToLower(p.KeyEnv), "=") || looksLikeSecret(p.KeyEnv) {
+		return fail(o, ExitConfig, "--key-env takes an env var NAME, not a key value")
+	}
+	if p.McpConfig != "" {
+		if _, err := os.Stat(p.McpConfig); err != nil {
+			return fail(o, ExitConfig, "mcp config %s: %v", p.McpConfig, err)
+		}
+	}
+	return ExitOK
+}
+
+func looksLikeSecret(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if !(r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
+			return true
+		}
+	}
+	return strings.HasPrefix(s, "sk-") || len(s) > 64
+}
+
+// auditCmd: list [-n N] | show REQUEST_ID | path
+func auditCmd(args []string, o IO) int {
+	h := home(o.Env)
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	recs, err := readAudit(h)
+	if err != nil {
+		return fail(o, ExitIO, "%v", err)
+	}
+	switch args[0] {
+	case "path":
+		return out(o, map[string]any{"status": "ok", "dir": auditDir(h)})
+	case "list", "tail":
+		fs := flag.NewFlagSet("audit", flag.ContinueOnError)
+		n := fs.Int("n", 20, "last N records")
+		if err := fs.Parse(args[1:]); err != nil {
+			return fail(o, ExitUsage, "%v", err)
+		}
+		if len(recs) > *n {
+			recs = recs[len(recs)-*n:]
+		}
+		if recs == nil {
+			recs = []Record{}
+		}
+		return out(o, map[string]any{"status": "ok", "records": recs})
+	case "show":
+		if len(args) < 2 {
+			return fail(o, ExitUsage, "usage: askx audit show REQUEST_ID")
+		}
+		for _, r := range recs {
+			if r.RequestID == args[1] || r.SessionID == args[1] {
+				return out(o, map[string]any{"status": "ok", "record": r})
+			}
+		}
+		return fail(o, ExitError, "no audit record %q", args[1])
+	}
+	return fail(o, ExitUsage, "unknown: askx audit %s (list|show|path)", args[0])
+}

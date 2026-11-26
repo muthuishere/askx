@@ -1,0 +1,449 @@
+// Package askx is the askx completion CLI: one request in, compact JSON out.
+package askx
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	tn "github.com/muthuishere/toolnexus/golang"
+)
+
+// Exit codes.
+const (
+	ExitOK         = 0
+	ExitError      = 1 // model / endpoint / tool runtime failure
+	ExitUsage      = 2 // bad flags or no input
+	ExitConfig     = 3 // profile / config problem
+	ExitIncomplete = 4 // a limit (max turns) stopped the run before an answer
+	ExitIO         = 5 // reading input or writing output failed
+)
+
+// Version is set at build time.
+var Version = "0.1.0-dev"
+
+// IO is the process boundary, injectable for tests.
+type IO struct {
+	Stdin      io.Reader
+	StdinPiped bool
+	Stdout     io.Writer
+	Stderr     io.Writer
+	Env        func(string) string // nil = os.Getenv
+}
+
+type response struct {
+	Status string   `json:"status"`
+	Answer *string  `json:"answer,omitempty"`
+	Files  []string `json:"files,omitempty"`
+	Error  string   `json:"error,omitempty"`
+	// Session is echoed only when the caller passed --session.
+	Session string `json:"session,omitempty"`
+}
+
+func emit(w io.Writer, r response) {
+	b, _ := json.Marshal(r)
+	fmt.Fprintln(w, string(b))
+}
+
+func fail(o IO, code int, format string, a ...any) int {
+	emit(o.Stdout, response{Status: "error", Error: fmt.Sprintf(format, a...)})
+	return code
+}
+
+// Main runs askx with args (without the program name) and returns the exit code.
+func Main(args []string, o IO) int {
+	if o.Env == nil {
+		o.Env = os.Getenv
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "profile", "profiles":
+			return profileCmd(args[1:], o)
+		case "audit":
+			return auditCmd(args[1:], o)
+		case "help", "-h", "--help":
+			fmt.Fprint(o.Stdout, helpText)
+			return ExitOK
+		case "skill":
+			fmt.Fprint(o.Stdout, skillText)
+			return ExitOK
+		case "version", "--version":
+			fmt.Fprintln(o.Stdout, "askx "+Version)
+			return ExitOK
+		case "ask":
+			args = args[1:]
+		}
+	}
+	return ask(args, o)
+}
+
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, ",") }
+func (m *multi) Set(s string) error { *m = append(*m, s); return nil }
+
+// parseInterspersed lets flags and positionals mix (askx "q" -o out.txt).
+func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return pos, nil
+		}
+		if args[0] == "--" {
+			return append(pos, args[1:]...), nil
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+}
+
+type askFlags struct {
+	profile, model, baseURL, style, keyEnv, out, session, system, mcp string
+	files, skills, disable                                            multi
+	noTools, withTools, verbose                                       bool
+	maxTurns, maxTokens, timeoutMs                                    int
+}
+
+func ask(args []string, o IO) int {
+	var f askFlags
+	fs := flag.NewFlagSet("askx", flag.ContinueOnError)
+	fs.SetOutput(o.Stderr)
+	fs.StringVar(&f.profile, "profile", "", "profile name (default: the configured default)")
+	fs.StringVar(&f.profile, "p", "", "short for --profile")
+	fs.StringVar(&f.model, "model", "", "override the profile's model")
+	fs.StringVar(&f.baseURL, "base-url", "", "override the profile's endpoint")
+	fs.StringVar(&f.style, "style", "", "openai | anthropic")
+	fs.StringVar(&f.keyEnv, "key-env", "", "NAME of the env var holding the API key")
+	fs.Var(&f.files, "f", "input file (repeatable)")
+	fs.Var(&f.files, "file", "input file (repeatable)")
+	fs.StringVar(&f.out, "o", "", "write the answer to this file; stdout gets {status, files}")
+	fs.StringVar(&f.out, "out", "", "same as -o")
+	fs.StringVar(&f.session, "session", "", "session id: continue (or start) a stored conversation")
+	fs.StringVar(&f.system, "system", "", "extra system instruction (e.g. output format)")
+	fs.StringVar(&f.mcp, "with-mcp", "", "path to an mcp.json to add for this call")
+	fs.Var(&f.skills, "skills-dir", "skills directory to add (repeatable)")
+	fs.Var(&f.disable, "disable-tool", "drop a tool by name (repeatable)")
+	fs.BoolVar(&f.noTools, "no-tools", false, "completion only: no tools at all")
+	fs.BoolVar(&f.withTools, "with-tools", false, "accepted for compatibility; tools are on by default")
+	fs.BoolVar(&f.verbose, "v", false, "diagnostics (tool trace, usage) on stderr")
+	fs.IntVar(&f.maxTurns, "max-turns", 0, "cap on model round trips")
+	fs.IntVar(&f.maxTokens, "max-tokens", 0, "cap on tokens per completion (default: model default)")
+	fs.IntVar(&f.timeoutMs, "timeout-ms", 0, "whole-request deadline")
+	pos, err := parseInterspersed(fs, args)
+	if err != nil {
+		return fail(o, ExitUsage, "%v (askx help)", err)
+	}
+
+	h := home(o.Env)
+	cfg, err := loadConfig(h)
+	if err != nil {
+		return fail(o, ExitConfig, "%v", err)
+	}
+	name := firstNonEmpty(f.profile, o.Env("ASKX_PROFILE"), cfg.DefaultProfile, "default")
+	pp, ok := cfg.Profiles[name]
+	if !ok {
+		return fail(o, ExitConfig, "no profile %q (askx profile list)", name)
+	}
+	p := *pp
+	// precedence: flag > env > profile
+	p.BaseURL = firstNonEmpty(f.baseURL, o.Env("ASKX_BASE_URL"), p.BaseURL)
+	p.Model = firstNonEmpty(f.model, o.Env("ASKX_MODEL"), p.Model)
+	p.Style = firstNonEmpty(f.style, p.Style, "openai")
+	p.KeyEnv = firstNonEmpty(f.keyEnv, p.KeyEnv)
+	if f.maxTurns > 0 {
+		p.MaxTurns = f.maxTurns
+	}
+	if f.maxTokens > 0 {
+		p.MaxTokens = f.maxTokens
+	}
+	if f.timeoutMs > 0 {
+		p.TimeoutMs = f.timeoutMs
+	}
+	if p.BaseURL == "" || p.Model == "" {
+		return fail(o, ExitConfig, "profile %q needs base_url and model (askx profile edit %s --base-url URL --model M)", name, name)
+	}
+	if p.KeyEnv != "" && o.Env(p.KeyEnv) == "" {
+		return fail(o, ExitConfig, "env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...", p.KeyEnv, name, p.KeyEnv)
+	}
+	toolsOn := p.toolsOn() && !f.noTools
+	if f.withTools {
+		toolsOn = true
+	}
+
+	prompt, perr := buildPrompt(pos, f.files, o)
+	if perr != nil {
+		return fail(o, ExitIO, "%v", perr)
+	}
+	if strings.TrimSpace(prompt) == "" {
+		return fail(o, ExitUsage, "no input: give a prompt, -f FILE, or pipe stdin")
+	}
+
+	rid := newID()
+	rec := Record{TS: time.Now().UTC().Format(time.RFC3339), RequestID: rid, SessionID: f.session,
+		Profile: name, Model: p.Model, Endpoint: hostOnly(p.BaseURL), Tools: toolsOn}
+	start := time.Now()
+	finish := func(code int, r response) int {
+		rec.DurationMs = time.Since(start).Milliseconds()
+		rec.Status, rec.Exit, rec.Error = r.Status, code, r.Error
+		if f.session != "" {
+			r.Session = f.session
+		}
+		if p.Audit != nil && p.Audit.LogContent {
+			rec.Prompt = prompt
+			if r.Answer != nil {
+				rec.Answer = *r.Answer
+			}
+		}
+		if err := writeAudit(h, p.Audit, rec); err != nil {
+			fmt.Fprintln(o.Stderr, "askx: audit write failed:", err)
+		}
+		if f.verbose {
+			fmt.Fprintf(o.Stderr, "askx: request=%s profile=%s model=%s turns=%d tools=%d %dms\n", rid, name, p.Model, rec.Turns, len(rec.ToolCalls), rec.DurationMs)
+		}
+		emit(o.Stdout, r)
+		return code
+	}
+
+	ctx := context.Background()
+	var tk *tn.Toolkit
+	if toolsOn {
+		opts := tn.Options{DisableTools: append(append([]string{}, p.DisableTools...), f.disable...)}
+		if m := firstNonEmpty(f.mcp, p.McpConfig); m != "" {
+			opts.McpConfig = m
+		}
+		opts.SkillsDir = append(append([]string{}, p.SkillsDirs...), f.skills...)
+		tk, err = tn.CreateToolkit(ctx, opts)
+		if err != nil {
+			return finish(ExitConfig, response{Status: "error", Error: "toolkit: " + err.Error()})
+		}
+		defer tk.Close()
+	}
+
+	cwd, _ := os.Getwd()
+	var mu sync.Mutex
+	changed := map[string]bool{}
+	hooks := &tn.Hooks{
+		BeforeTool: func(_ context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
+			path := argPath(ev.Args)
+			if (ev.Name == "write" || ev.Name == "edit") && !p.AllowOutside && path != "" && !inside(cwd, path) {
+				mu.Lock()
+				rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "outside working directory", Path: path})
+				mu.Unlock()
+				return &tn.ToolOverride{Result: &tn.ToolResult{IsError: true, Output: "denied by askx policy: " + path + " is outside the working directory"}}, nil
+			}
+			return nil, nil
+		},
+		AfterTool: func(_ context.Context, ev tn.AfterToolEvent) (*tn.ToolOverride, error) {
+			path := argPath(ev.Args)
+			te := ToolEvent{Name: ev.Name, OK: !ev.Result.IsError, Decision: "allow", Path: path}
+			if ev.Result.IsError {
+				te.Error = firstLine(ev.Result.Output, 200)
+			}
+			mu.Lock()
+			rec.ToolCalls = append(rec.ToolCalls, te)
+			if !ev.Result.IsError && path != "" && (ev.Name == "write" || ev.Name == "edit" || ev.Name == "notebook_edit") {
+				changed[relTo(cwd, path)] = true
+			}
+			mu.Unlock()
+			if f.verbose {
+				fmt.Fprintf(o.Stderr, "askx: tool %s ok=%v %s\n", ev.Name, te.OK, path)
+			}
+			return nil, nil
+		},
+	}
+
+	sys := firstNonEmpty(p.SystemPrompt, defaultSystem)
+	if f.out != "" {
+		sys += " Your reply is written verbatim to the file " + filepath.Base(f.out) + ": reply with only the file content, no commentary and no code fences."
+	}
+	if f.system != "" {
+		sys += " " + f.system
+	}
+	co := tn.ClientOptions{BaseURL: p.BaseURL, Style: tn.ClientStyle(p.Style), Model: p.Model, APIKeyEnv: p.KeyEnv,
+		SystemPrompt: sys, MaxTurns: p.MaxTurns, TimeoutMs: p.TimeoutMs, Hooks: hooks, StopRecovery: true}
+	if p.KeyEnv == "" && !knownHost(p.BaseURL) {
+		co.APIKey = "askx-no-key" // local servers need none; toolnexus refuses an empty key for unknown hosts
+	}
+	if p.MaxTokens > 0 {
+		co.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
+	}
+	if f.session != "" {
+		st, err := tn.NewFileConversationStore(filepath.Join(h, "sessions"))
+		if err != nil {
+			return finish(ExitConfig, response{Status: "error", Error: "session store: " + err.Error()})
+		}
+		co.Store = st
+	}
+	client := tn.CreateClient(co)
+	var res tn.RunResult
+	if f.session != "" {
+		res, err = client.Ask(ctx, prompt, tk, f.session)
+	} else {
+		res, err = client.Run(ctx, prompt, tk)
+	}
+	rec.Turns, rec.Usage = res.Turns, res.Usage
+	for k := range changed {
+		rec.Files = append(rec.Files, k)
+	}
+	sort.Strings(rec.Files)
+	if err != nil {
+		return finish(ExitError, response{Status: "error", Error: concise(err)})
+	}
+	if res.Status == "incomplete" {
+		return finish(ExitIncomplete, response{Status: "error", Error: "stopped by limit " + res.Limit + " before an answer; raise --max-turns", Files: rec.Files})
+	}
+	if res.Status == "pending" {
+		return finish(ExitError, response{Status: "error", Error: "a tool asked for input; askx is non-interactive"})
+	}
+	if f.out != "" {
+		if err := writeFile(f.out, res.Text); err != nil {
+			return finish(ExitIO, response{Status: "error", Error: err.Error()})
+		}
+		rel := relTo(cwd, f.out)
+		if !changed[rel] {
+			rec.Files = append(rec.Files, rel)
+		}
+		return finish(ExitOK, response{Status: "ok", Files: rec.Files})
+	}
+	if len(rec.Files) > 0 && strings.TrimSpace(res.Text) == "" {
+		return finish(ExitOK, response{Status: "ok", Files: rec.Files})
+	}
+	ans := strings.TrimSpace(res.Text)
+	return finish(ExitOK, response{Status: "ok", Answer: &ans, Files: rec.Files})
+}
+
+const defaultSystem = "Answer briefly and naturally; never pad. Use a tool only when the task needs it (reading or changing files, running a command); a plain question gets a plain answer. When you create or change files, do it with the tools and reply with one short line."
+
+func buildPrompt(pos []string, files []string, o IO) (string, error) {
+	var b strings.Builder
+	b.WriteString(strings.Join(pos, " "))
+	for _, p := range files {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return "", fmt.Errorf("read input %s: %v", p, err)
+		}
+		fmt.Fprintf(&b, "\n\n<file path=%q>\n%s\n</file>", p, data)
+	}
+	if o.StdinPiped && o.Stdin != nil {
+		data, err := io.ReadAll(o.Stdin)
+		if err != nil {
+			return "", fmt.Errorf("read stdin: %v", err)
+		}
+		if s := strings.TrimSpace(string(data)); s != "" {
+			if b.Len() == 0 {
+				b.WriteString(s)
+			} else {
+				fmt.Fprintf(&b, "\n\n<stdin>\n%s\n</stdin>", s)
+			}
+		}
+	}
+	return strings.TrimSpace(b.String()), nil
+}
+
+func writeFile(p, s string) error {
+	if d := filepath.Dir(p); d != "" {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return fmt.Errorf("write %s: %v", p, err)
+		}
+	}
+	if s != "" && !strings.HasSuffix(s, "\n") {
+		s += "\n"
+	}
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		return fmt.Errorf("write %s: %v", p, err)
+	}
+	return nil
+}
+
+func argPath(a map[string]any) string {
+	for _, k := range []string{"path", "file_path", "notebook_path"} {
+		if s, ok := a[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func inside(cwd, p string) bool {
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(cwd, p)
+	}
+	r, err := filepath.Rel(cwd, filepath.Clean(p))
+	return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
+}
+
+func relTo(cwd, p string) string {
+	if !filepath.IsAbs(p) {
+		return filepath.Clean(p)
+	}
+	if r, err := filepath.Rel(cwd, p); err == nil && !strings.HasPrefix(r, "..") {
+		return r
+	}
+	return p
+}
+
+func hostOnly(u string) string {
+	x, err := url.Parse(u)
+	if err != nil || x.Host == "" {
+		return ""
+	}
+	return x.Scheme + "://" + x.Host
+}
+
+func knownHost(u string) bool {
+	h := hostOnly(u)
+	return h == "https://api.openai.com" || h == "https://api.anthropic.com" || h == "https://openrouter.ai"
+}
+
+func concise(err error) string {
+	var pe *tn.ProviderError
+	if errors.As(err, &pe) {
+		return firstLine(pe.Error(), 400)
+	}
+	return firstLine(err.Error(), 400)
+}
+
+func firstLine(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > n {
+		s = s[:n] + "..."
+	}
+	return s
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, s := range v {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func newID() string {
+	b := make([]byte, 8)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+var _ = strconv.Itoa

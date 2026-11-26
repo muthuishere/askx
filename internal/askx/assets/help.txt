@@ -1,0 +1,37 @@
+askx: one completion request in, compact JSON out. Built on ToolNexus.
+
+USAGE
+  askx [ask] [PROMPT...] [flags]        run one request
+  askx profile list|show|create|edit|remove|use [NAME] [flags]
+  askx audit list [-n N] | show ID | path
+  askx skill                             the agent skill (how to call askx)
+  askx help | version
+
+INPUT   PROMPT words, -f FILE (repeatable), and piped stdin are joined in that order.
+OUTPUT  stdout is ONE JSON line, always:
+          {"status":"ok","answer":"..."}
+          {"status":"ok","files":["out.md"]}            (-o FILE, or tools changed files)
+          {"status":"error","error":"..."}
+        diagnostics go to stderr (-v). File content is never echoed.
+TOOLS   ToolNexus builtins (read, write, edit, bash, grep, glob, ...) are ON by default;
+        the model calls one only when needed. --no-tools = completion only.
+        write/edit outside the working directory are denied unless the profile
+        sets allow_outside_cwd. Add MCP / skills: --with-mcp FILE, --skills-dir DIR.
+
+ASK FLAGS
+  -p, --profile NAME   --model M   --base-url U   --style openai|anthropic   --key-env NAME
+  -f, --file FILE      -o, --out FILE   --session ID   --system TEXT
+  --no-tools   --with-mcp FILE   --skills-dir DIR   --disable-tool NAME
+  --max-turns N   --max-tokens N   --timeout-ms N   -v
+
+PRECEDENCE  flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > built-in default.
+CREDENTIALS profiles store an env var NAME (key_env), never a value. Run with
+            sec run NAME -- askx ...   Local endpoints need no key.
+
+PROFILE FLAGS (create/edit)
+  --base-url --model --style --key-env --system --mcp-config --skills-dir --clear-skills
+  --disable-tool --enable-tool --tools on|off --max-turns --max-tokens --timeout-ms
+  --allow-outside-cwd true|false --audit on|off --audit-content true|false --audit-retention-days N
+
+EXIT  0 ok  1 model/endpoint/tool error  2 usage  3 config/profile  4 stopped by a limit  5 file I/O
+FILES $ASKX_HOME (default ~/.config/askx): config.json, sessions/, audit/YYYY-MM-DD.jsonl
