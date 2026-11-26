@@ -70,8 +70,9 @@ Profile block `permissions`: {bash: allow|deny, workdir, deny_commands: [regex],
 - Before bash runs, the command is checked against the built-in deny-list (rm -rf on / or ~, sudo/doas/su in command
   position, network-to-shell pipes, sh $(curl ...), mkfs, dd of=/dev/, > /dev/disk, fork bomb, recursive chmod/chown on /,
   shutdown/reboot/halt/poweroff) plus the profile's regexes. A match stops the run with exit 6 (section 4); nothing runs.
-- The deny-list is a guard against obvious accidents, not a sandbox: a determined model can still hurt files inside the
-  workdir through bash. Run untrusted work with --no-bash or in a container.
+- The deny-list is a guard against obvious accidents, NOT a sandbox: through bash a model can still read, change or delete
+  any file the user can, inside OR outside the workdir. Workdir confinement applies to the file tools only. Run untrusted
+  work with --no-bash or in a container.
 - Every tool call is audited with its decision; bash commands are stored with obvious secrets redacted (Bearer tokens,
   NAME_KEY=value, --token value, sk-/ghp_/AKIA-style tokens), cut at 1000 characters.
 - A tool that asks for human input (ToolNexus §10 pending) ends the run with an error: askx is non-interactive.
@@ -97,6 +98,13 @@ Profile block `permissions`: {bash: allow|deny, workdir, deny_commands: [regex],
 6. A secret-looking --key-env on ask (or in a profile) is refused with exit 2 / 3 and never echoed. (TestSecretKeyEnvOnAskRefused)
 
 Each test was checked to fail on fb836af and pass after the fix.
+
+Re-review of f9e0772: a dangling symlink (workdir g.txt -> /outside/g.txt, target missing) escaped, because path
+resolution used EvalSymlinks, which fails on a missing target, and then judged the link's own location (ToolNexus
+canonicalPath has the same gap). realPath now walks components with Lstat and follows each link with Readlink even when the
+target is missing; loops and unreadable links resolve to an impossible path and are denied. Import also replaces values that
+carry key=value secrets (Password=, pwd=, token=, api_key=, ...) under non-secret names.
+(TestDanglingSymlinkDenied, TestImportScrubsEmbeddedKeyValueSecrets)
 
 ## 6. Auditor design (as built)
 

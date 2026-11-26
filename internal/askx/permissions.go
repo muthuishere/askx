@@ -2,6 +2,7 @@ package askx
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -212,22 +213,42 @@ func redactCommand(cmd string) string {
 	return cmd
 }
 
-// realPath resolves symlinks of the longest existing prefix of p, so a path through a
-// symlink that points out of the workdir is seen at its real location.
+// realPath resolves p component by component with Lstat/Readlink, so a symlink is
+// followed even when its target does not exist (a dangling link to an outside file
+// is judged at its target, not at the link). Loops resolve to an impossible path.
 func realPath(p string) string {
-	p = filepath.Clean(p)
-	rest := ""
-	for cur := p; ; {
-		if r, err := filepath.EvalSymlinks(cur); err == nil {
-			return filepath.Join(r, rest)
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return p
-		}
-		rest = filepath.Join(filepath.Base(cur), rest)
-		cur = parent
+	return resolvePath(filepath.Clean(p), 0)
+}
+
+func resolvePath(p string, depth int) string {
+	if depth > 40 {
+		return string(filepath.Separator) + "askx-symlink-loop" + string(filepath.Separator) + "denied"
 	}
+	vol := filepath.VolumeName(p)
+	parts := strings.Split(strings.TrimPrefix(p[len(vol):], string(filepath.Separator)), string(filepath.Separator))
+	cur := vol + string(filepath.Separator)
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		next := filepath.Join(cur, part)
+		fi, err := os.Lstat(next)
+		if err != nil { // missing: the rest cannot contain links yet
+			return filepath.Join(append([]string{next}, parts[i+1:]...)...)
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			t, err := os.Readlink(next)
+			if err != nil {
+				return string(filepath.Separator) + "askx-unreadable-link" + string(filepath.Separator) + "denied"
+			}
+			if !filepath.IsAbs(t) {
+				t = filepath.Join(cur, t)
+			}
+			return resolvePath(filepath.Clean(filepath.Join(append([]string{t}, parts[i+1:]...)...)), depth+1)
+		}
+		cur = next
+	}
+	return cur
 }
 
 var patchPathRe = regexp.MustCompile("(?m)^\\*\\*\\*\\s*(Add File|Update File|Delete File|Move to):\\s*(.+?)\\s*$")
