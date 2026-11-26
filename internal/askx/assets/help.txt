@@ -35,6 +35,10 @@ PERMISSIONS
   Destructive commands are refused before they run: rm -rf on / or ~, sudo/doas/su, curl|sh,
   sh $(curl ...), mkfs, dd of=/dev/..., > /dev/disk, fork bomb, chmod/chown -R on /, shutdown/reboot.
   Profiles add regexes (--deny-command) or turn the built-in list off (--default-deny off).
+  This is NOT a sandbox: the deny-list catches obvious accidents, and bash can still change
+  anything the user can inside or outside the workdir. Use --no-bash or a container for
+  untrusted work. File tools (write, edit, apply_patch, notebook_edit and any tool hinted
+  destructive) are confined to the real workdir path, symlinks resolved.
   A denial stops the run at once: the response is status error with "denied" and exit 6,
   never status ok and never the model's own account of it. The denial is in the audit.
 

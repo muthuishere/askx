@@ -38,13 +38,13 @@ type importReport struct {
 	McpConfig  string   `json:"mcp_config,omitempty"`
 	Servers    []string `json:"servers"`
 	SkillsDirs []string `json:"skills_dirs"`
-	Dropped    []string `json:"dropped,omitempty"`    // server.env.NAME removed (secret-looking)
+	Replaced   []string `json:"replaced,omitempty"`   // server.field values replaced by env refs
 	EnvNeeded  []string `json:"env_needed,omitempty"` // set these in askx's env for those servers
 	Skipped    []string `json:"skipped,omitempty"`    // servers askx could not express
 	DryRun     bool     `json:"dry_run,omitempty"`
 }
 
-var secretName = regexp.MustCompile(`(?i)(KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PW$|AUTH|CREDENTIAL|COOKIE|SESSION)`)
+var secretName = regexp.MustCompile(`(?i)(KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PW$|AUTH|CREDENTIAL|COOKIE|SESSION|(^|_)PAT($|_)|DSN|PRIVATE)`)
 var envRef = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*\}`)
 
 func sourceDefaults(from, userHome string) (cfg string, skills []string, err error) {
@@ -156,15 +156,20 @@ func sanitize(name string, raw map[string]any, rep *importReport) (importServer,
 		env = strMap(raw["environment"])
 	}
 	for k, v := range env {
-		if secretName.MatchString(k) && !envRef.MatchString(v) {
-			delete(env, k)
-			rep.Dropped = append(rep.Dropped, name+".env."+k)
-			rep.EnvNeeded = append(rep.EnvNeeded, k)
+		if envRef.MatchString(v) {
+			continue
+		}
+		if secretName.MatchString(k) || valueSecret(v) {
+			env[k] = "${" + envName(k) + "}" // askx expands it from its own env at load time
+			rep.Replaced = append(rep.Replaced, name+".env."+k)
+			rep.EnvNeeded = append(rep.EnvNeeded, envName(k))
 		}
 	}
 	if len(env) > 0 {
 		s.Env = env
 	}
+	s.Args = scrubArgs(name, s.Args, rep)
+	s.URL = scrubURL(name, s.URL, rep)
 	hdr := strMap(raw["headers"])
 	if hdr == nil {
 		hdr = strMap(raw["http_headers"])
@@ -173,13 +178,13 @@ func sanitize(name string, raw map[string]any, rep *importReport) (importServer,
 		if envRef.MatchString(v) {
 			continue
 		}
-		if secretName.MatchString(k) || strings.EqualFold(k, "Authorization") || looksLikeTokenValue(v) {
+		if secretName.MatchString(k) || strings.EqualFold(k, "Authorization") || looksLikeTokenValue(v) || valueSecret(v) {
 			ref := envName("ASKX_MCP", name, k)
 			hdr[k] = "${" + ref + "}"
 			if strings.EqualFold(k, "Authorization") && strings.HasPrefix(strings.ToLower(v), "bearer ") {
 				hdr[k] = "Bearer ${" + ref + "}"
 			}
-			rep.Dropped = append(rep.Dropped, name+".headers."+k)
+			rep.Replaced = append(rep.Replaced, name+".headers."+k)
 			rep.EnvNeeded = append(rep.EnvNeeded, ref)
 		}
 	}
@@ -255,7 +260,7 @@ func importCmd(cfg *Config, h, name string, args []string, o IO) int {
 		}
 	}
 	sort.Strings(rep.Servers)
-	sort.Strings(rep.Dropped)
+	sort.Strings(rep.Replaced)
 	sort.Strings(rep.Skipped)
 	rep.EnvNeeded = uniqSorted(rep.EnvNeeded)
 	if *skills {
@@ -320,4 +325,158 @@ func contains(l []string, s string) bool {
 		}
 	}
 	return false
+}
+
+var tokenValue = regexp.MustCompile("^(sk-|sk_|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[abps]-|AKIA|ASIA|AIza|ya29\\.|eyJ)[-_A-Za-z0-9.=]{8,}")
+var urlCreds = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9+.-]*://[^/@\\s:]*:[^/@\\s]+@")
+var secretFlag = regexp.MustCompile("(?i)^--?[a-z0-9_-]*(key|token|secret|password|passwd|pat|auth|credential|cookie|dsn)[a-z0-9_-]*$")
+var secretParam = regexp.MustCompile("(?i)^(.*(key|token|secret|password|passwd|auth|credential|signature|sig|pat|code)|apikey|access_token|client_secret)$")
+
+// valueSecret: a value that looks like a credential whatever its name.
+func valueSecret(v string) bool {
+	v = strings.TrimSpace(v)
+	if tokenValue.MatchString(v) || urlCreds.MatchString(v) {
+		return true
+	}
+	if len(v) < 24 || strings.ContainsAny(v, " \t/\\:@.") {
+		return false
+	}
+	var up, lo, dg bool
+	for _, r := range v {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			up = true
+		case r >= 'a' && r <= 'z':
+			lo = true
+		case r >= '0' && r <= '9':
+			dg = true
+		case r == '-' || r == '_' || r == '+' || r == '=':
+		default:
+			return false
+		}
+	}
+	return up && lo && dg
+}
+
+func ref(rep *importReport, field string, parts ...string) string {
+	n := envName(append([]string{"ASKX_MCP"}, parts...)...)
+	rep.Replaced = append(rep.Replaced, field)
+	rep.EnvNeeded = append(rep.EnvNeeded, n)
+	return "${" + n + "}"
+}
+
+// scrubArgs replaces credential values in a server's argv with ${VAR} refs.
+func scrubArgs(server string, args []string, rep *importReport) []string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		out[i] = a
+		if envRef.MatchString(a) {
+			continue
+		}
+		field := fmt.Sprintf("%s.args[%d]", server, i)
+		if k, v, ok := strings.Cut(a, "="); ok && strings.HasPrefix(k, "-") && secretFlag.MatchString(k) && v != "" {
+			out[i] = k + "=" + ref(rep, field, server, strings.TrimLeft(k, "-"))
+			continue
+		}
+		if i > 0 && secretFlag.MatchString(args[i-1]) && !strings.HasPrefix(a, "-") {
+			out[i] = ref(rep, field, server, strings.TrimLeft(args[i-1], "-"))
+			continue
+		}
+		if strings.Contains(a, "://") {
+			out[i] = scrubURL(server, a, rep)
+			continue
+		}
+		if valueSecret(a) {
+			out[i] = ref(rep, field, server, fmt.Sprintf("ARG%d", i))
+		}
+	}
+	return out
+}
+
+// scrubURL replaces a URL password and secret-looking query values with ${VAR} refs.
+func scrubURL(server, u string, rep *importReport) string {
+	if u == "" {
+		return u
+	}
+	if m := urlCreds.FindString(u); m != "" && !envRef.MatchString(m) {
+		scheme, rest, _ := strings.Cut(m, "://")
+		user, _, _ := strings.Cut(strings.TrimSuffix(rest, "@"), ":")
+		u = scheme + "://" + user + ":" + ref(rep, server+".url.password", server, "URL_PASSWORD") + "@" + u[len(m):]
+	}
+	head, query, ok := strings.Cut(u, "?")
+	if !ok {
+		return u
+	}
+	frag := ""
+	if q, f, ok := strings.Cut(query, "#"); ok {
+		query, frag = q, "#"+f
+	}
+	parts := strings.Split(query, "&")
+	for i, kv := range parts {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || v == "" || envRef.MatchString(v) {
+			continue
+		}
+		if secretParam.MatchString(k) || valueSecret(v) {
+			parts[i] = k + "=" + ref(rep, server+".url.query."+k, server, k)
+		}
+	}
+	return head + "?" + strings.Join(parts, "&") + frag
+}
+
+var envRefFull = regexp.MustCompile("\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}")
+
+func expandRefs(s string) string {
+	return envRefFull.ReplaceAllStringFunc(s, func(m string) string {
+		return os.Getenv(envRefFull.FindStringSubmatch(m)[1])
+	})
+}
+
+// loadMcpExpanded reads an mcp.json and expands ${VAR} refs in command, args, env, url and cwd
+// from askx's environment (ToolNexus expands headers itself). Values never reach stdout or the audit.
+func loadMcpExpanded(path string) (map[string]any, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("mcp config: %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, fmt.Errorf("mcp config %s: %v", path, err)
+	}
+	for _, key := range []string{"mcpServers", "servers", "mcp"} {
+		servers, ok := doc[key].(map[string]any)
+		if !ok {
+			continue
+		}
+		for _, sv := range servers {
+			s, ok := sv.(map[string]any)
+			if !ok {
+				continue
+			}
+			for _, f := range []string{"command", "url", "cwd"} {
+				if v, ok := s[f].(string); ok {
+					s[f] = expandRefs(v)
+				}
+			}
+			for _, f := range []string{"command", "args"} {
+				if l, ok := s[f].([]any); ok {
+					for i, x := range l {
+						if v, ok := x.(string); ok {
+							l[i] = expandRefs(v)
+						}
+					}
+				}
+			}
+			for _, f := range []string{"env", "environment"} {
+				if m, ok := s[f].(map[string]any); ok {
+					for k, x := range m {
+						if v, ok := x.(string); ok {
+							m[k] = expandRefs(v)
+						}
+					}
+				}
+			}
+		}
+	}
+	return doc, nil
 }

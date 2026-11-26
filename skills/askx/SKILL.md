@@ -45,10 +45,11 @@ Never parse stderr: it carries diagnostics only (-v adds a trace).
 
 ## Permissions
 
-- write/edit stay inside the working directory (or the profile's workdir); outside paths are refused.
+- File tools (write, edit, apply_patch, notebook_edit, any destructive tool) stay inside the real workdir, symlinks resolved.
 - bash is on, but obviously destructive commands are refused before they run (rm -rf on / or ~, sudo, curl | sh,
   mkfs, dd to a device, fork bombs, recursive chmod/chown on /, shutdown). Profiles can add deny regexes or set bash deny.
 - Any denial stops the run and returns status error, exit 6, with the denials listed.
+- This is NOT a sandbox: bash can still reach anything the user can. Use --no-bash or a container for untrusted work.
 - Every tool call, and every bash command (with secrets redacted), goes into the audit.
 
 ## Profiles

@@ -193,7 +193,13 @@ func ask(args []string, o IO) int {
 	p.BaseURL = firstNonEmpty(f.baseURL, o.Env("ASKX_BASE_URL"), p.BaseURL)
 	p.Model = firstNonEmpty(f.model, o.Env("ASKX_MODEL"), p.Model)
 	p.Style = firstNonEmpty(f.style, p.Style, "openai")
+	if f.keyEnv != "" && looksLikeSecret(f.keyEnv) {
+		return fail(o, ExitUsage, "--key-env takes an env var NAME, not a key value (value not shown)")
+	}
 	p.KeyEnv = firstNonEmpty(f.keyEnv, p.KeyEnv)
+	if looksLikeSecret(p.KeyEnv) {
+		return fail(o, ExitConfig, "profile %q key_env is not an env var NAME (value not shown); fix with askx profile edit %s --key-env NAME", name, name)
+	}
 	if f.maxTurns > 0 {
 		p.MaxTurns = f.maxTurns
 	}
@@ -248,24 +254,6 @@ func ask(args []string, o IO) int {
 		return code
 	}
 
-	ctx := context.Background()
-	var tk *tn.Toolkit
-	if toolsOn {
-		opts := tn.Options{DisableTools: append(append([]string{}, p.DisableTools...), f.disable...)}
-		if f.noBash || (p.Permissions != nil && strings.EqualFold(p.Permissions.Bash, "deny")) {
-			opts.DisableTools = append(opts.DisableTools, "bash", "bash_output", "kill_shell")
-		}
-		if m := firstNonEmpty(f.mcp, p.McpConfig); m != "" {
-			opts.McpConfig = m
-		}
-		opts.SkillsDir = append(append([]string{}, p.SkillsDirs...), f.skills...)
-		tk, err = tn.CreateToolkit(ctx, opts)
-		if err != nil {
-			return finish(ExitConfig, response{Status: "error", Error: "toolkit: " + err.Error()})
-		}
-		defer tk.Close()
-	}
-
 	cwd, _ := os.Getwd()
 	if f.workdir != "" {
 		if p.Permissions == nil {
@@ -287,12 +275,43 @@ func ask(args []string, o IO) int {
 		defer os.Chdir(cwd)
 		cwd = pol.workdir
 	}
+	workReal := realPath(cwd)
+	ctx := context.Background()
+	var tk *tn.Toolkit
+	if toolsOn {
+		opts := tn.Options{DisableTools: append(append([]string{}, p.DisableTools...), f.disable...),
+			// ToolNexus resolves every file builtin's paths (apply_patch text included) against
+			// the workdir and, confined, refuses canonical paths outside it, symlinks included.
+			Builtins: tn.BuiltinsConfig{BaseDir: cwd, ConfineToBaseDir: !pol.outside}}
+		if f.noBash || (p.Permissions != nil && strings.EqualFold(p.Permissions.Bash, "deny")) {
+			opts.DisableTools = append(opts.DisableTools, "bash", "bash_output", "kill_shell")
+		}
+		if m := firstNonEmpty(f.mcp, p.McpConfig); m != "" {
+			mc, err := loadMcpExpanded(m)
+			if err != nil {
+				return finish(ExitConfig, response{Status: "error", Error: err.Error()})
+			}
+			opts.McpConfig = mc
+		}
+		opts.SkillsDir = append(append([]string{}, p.SkillsDirs...), f.skills...)
+		tk, err = tn.CreateToolkit(ctx, opts)
+		if err != nil {
+			return finish(ExitConfig, response{Status: "error", Error: "toolkit: " + err.Error()})
+		}
+		defer tk.Close()
+	}
+
 	var mu sync.Mutex
 	changed := map[string]bool{}
 	var denied []denial
+	destructiveCall := map[string]bool{}
 	hooks := &tn.Hooks{
 		BeforeTool: func(_ context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
-			path := argPath(ev.Args)
+			if isDestructive(ev) {
+				mu.Lock()
+				destructiveCall[ev.ID] = true
+				mu.Unlock()
+			}
 			if ev.Name == "bash" {
 				cmd, _ := ev.Args["command"].(string)
 				if why := pol.checkCommand(cmd); why != "" {
@@ -303,12 +322,16 @@ func ask(args []string, o IO) int {
 					return nil, errPolicyDenied
 				}
 			}
-			if (ev.Name == "write" || ev.Name == "edit") && !pol.outside && path != "" && !inside(cwd, path) {
-				mu.Lock()
-				rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "outside working directory", Path: path})
-				denied = append(denied, denial{ev.Name, "outside working directory: " + path})
-				mu.Unlock()
-				return nil, errPolicyDenied
+			if ev.Name != "bash" && isDestructive(ev) && !pol.outside {
+				for _, tp := range toolPaths(ev.Args) {
+					if !insideReal(workReal, cwd, tp) {
+						mu.Lock()
+						rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "outside working directory", Path: tp})
+						denied = append(denied, denial{ev.Name, "outside working directory: " + tp})
+						mu.Unlock()
+						return nil, errPolicyDenied
+					}
+				}
 			}
 			return nil, nil
 		},
@@ -320,12 +343,14 @@ func ask(args []string, o IO) int {
 				te.Command = redactCommand(cmd)
 			}
 			if ev.Result.IsError {
-				te.Error = firstLine(ev.Result.Output, 200)
+				te.Error = redactCommand(firstLine(ev.Result.Output, 200))
 			}
 			mu.Lock()
 			rec.ToolCalls = append(rec.ToolCalls, te)
-			if !ev.Result.IsError && path != "" && (ev.Name == "write" || ev.Name == "edit" || ev.Name == "notebook_edit") {
-				changed[relTo(cwd, path)] = true
+			if !ev.Result.IsError && ev.Name != "bash" && (destructiveCall[ev.ID] || fileWriters[ev.Name]) {
+				for _, tp := range toolPaths(ev.Args) {
+					changed[relTo(cwd, tp)] = true
+				}
 			}
 			mu.Unlock()
 			if f.verbose {
@@ -523,3 +548,23 @@ func newID() string {
 }
 
 var _ = strconv.Itoa
+
+// fileWriters are the ToolNexus builtins that change files, whatever their hints say.
+var fileWriters = map[string]bool{"write": true, "edit": true, "multiedit": true, "apply_patch": true, "notebook_edit": true}
+
+// isDestructive: any tool ToolNexus hints Destructive, plus the known file writers.
+func isDestructive(ev tn.BeforeToolEvent) bool {
+	return fileWriters[ev.Name] || (ev.Hints != nil && ev.Hints.Destructive)
+}
+
+// insideReal reports whether p (relative to cwd) really lies inside workReal, after symlinks.
+func insideReal(workReal, cwd, p string) bool {
+	if strings.HasPrefix(p, "~") {
+		return false
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(cwd, p)
+	}
+	r, err := filepath.Rel(workReal, realPath(p))
+	return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
+}

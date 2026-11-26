@@ -76,6 +76,28 @@ Profile block `permissions`: {bash: allow|deny, workdir, deny_commands: [regex],
   NAME_KEY=value, --token value, sk-/ghp_/AKIA-style tokens), cut at 1000 characters.
 - A tool that asks for human input (ToolNexus §10 pending) ends the run with an error: askx is non-interactive.
 
+### Review fixes (review of fb836af, 2026-11-26)
+
+1. File confinement covers EVERY destructive tool: write, edit, multiedit, apply_patch, notebook_edit, and any tool ToolNexus
+   hints Destructive. Paths come from the usual path arguments and from apply_patch patch text (Add/Update/Delete File,
+   Move to). apply_patch changes are tracked in files. (TestApplyPatchOutsideWorkdirDenied, TestApplyPatchInsideTracked)
+2. Real paths: askx resolves symlinks of the longest existing prefix before checking, and ToolNexus runs with
+   BuiltinsConfig{BaseDir: workdir, ConfineToBaseDir: true} as a second layer (off only with allow_outside_cwd).
+   (TestSymlinkEscapeDenied)
+3. Import replaces every credential VALUE with a ${VAR} ref and reports it under "replaced" and "env_needed": arg values
+   (after a secret-named flag, --flag=value, URL passwords, token-shaped or high-entropy values), env values (secret names
+   incl. *_PAT, DSN, or secret-looking values such as DATABASE_URL with a password), URL passwords and secret query params,
+   and header values. askx expands ${VAR} in command, args, env, url and cwd from its own environment when it loads the
+   mcp config (ToolNexus expands headers). (TestImportScrubsCredentialValues)
+4. Deny-list hardened: rm -rf ~/ and $HOME forms, --recursive --force, cd / or ~ then rm on . or *, bash -c / sh -c / eval
+   wrappers (commands are checked raw and unquoted), /usr/bin/sudo, command sudo, \sudo, env/VAR=x sudo, base64 | sh and
+   any pipe into a shell or interpreter, download-then-execute, find / or ~ with -delete or -exec rm, rm -rf on system dirs.
+   The help and the skill say NOT a sandbox. (TestDenyListReviewCases, TestNotASandboxStated)
+5. Tool error text in the audit is redacted like commands. (TestToolErrorRedactedInAudit)
+6. A secret-looking --key-env on ask (or in a profile) is refused with exit 2 / 3 and never echoed. (TestSecretKeyEnvOnAskRefused)
+
+Each test was checked to fail on fb836af and pass after the fix.
+
 ## 6. Auditor design (as built)
 
 - One JSONL record per request at $ASKX_HOME/audit/YYYY-MM-DD.jsonl (0600, dir 0700), written after the response is decided.
