@@ -11,11 +11,14 @@ USAGE
   topics: output tools permissions profiles import audit exit
 
 OUTPUT
-  stdout is ONE JSON line, always:
+  Default is PLAIN TEXT: the answer, nothing else. Scripts pass --json for the
+  one JSON line:
     {"status":"ok","answer":"..."}
     {"status":"ok","files":["out.md"]}            (-o FILE, or tools changed files)
     {"status":"error","error":"..."}
     {"status":"error","error":"policy denied: <reason>","denied":[{"tool":"bash","reason":"..."}]}   (exit 6)
+  In text mode errors go to stderr and the exit code decides. --full implies
+  --json and adds profile, model, turns, duration_ms, usage and tool_calls.
   "session" is echoed when --session was passed. Diagnostics go to stderr (-v).
   File content is never echoed. Nothing is truncated: max_tokens is unset unless you set it,
   and replies cut by the model's length limit are continued.
@@ -44,9 +47,23 @@ PERMISSIONS
   never status ok and never the model's own account of it. The denial is in the audit.
 
 PROFILES
-  askx profile create NAME --base-url U --model M [--key-env NAME]
+  Profiles live in $ASKX_HOME/profiles.yaml (config.json migrates on first save):
+    default_profile: mine
+    profiles:
+      mine:
+        endpoint: https://api.openai.com/v1     # or base_url:
+        style: openai                            # openai | anthropic
+        model: gpt-4o-mini
+        token: ${MY_TOKEN}                       # raw value, or a ${VAR} reference
+        mcp_config: ~/mcp.json                   # mcp settings json
+        skills_dirs: [~/skills]                  # skills paths
+  token takes a raw value (stored in profiles.yaml, mode 0600) or a ${VAR} ref;
+  key_env: NAME is the old style. ${VAR} resolves from the process env, then
+  $ASKX_HOME/.env, then ~/.env; paths (mcp_config, skills_dirs, workdir, -o,
+  -f) expand the same way. askx profile show never prints a raw token.
+  CLI: askx profile create NAME --base-url U --model M [--token T|--key-env NAME]
   askx profile edit NAME [flags]   askx profile use NAME   askx profile show [NAME]
-  flags: --base-url --model --style openai|anthropic --key-env --system --mcp-config
+  flags: --base-url --model --style openai|anthropic --token --key-env --system --mcp-config
          --skills-dir --clear-skills --disable-tool --enable-tool --tools on|off
          --max-turns --max-tokens --timeout-ms --allow-outside-cwd true|false
          --bash allow|deny --workdir DIR --deny-command REGEX --default-deny on|off

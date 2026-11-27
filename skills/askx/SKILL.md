@@ -1,13 +1,14 @@
 ---
 name: askx
-description: Hand a generation, summarization, transformation or small file edit to a cheap local or approved completion model through the askx CLI, and get one JSON line back. Use when the work is routine text work that does not need your own reasoning (summarize a long file or log, draft a file from inputs, rewrite or translate text, apply a mechanical edit), to save your own tokens and context. Trigger: summarize this cheaply, generate this file with the local model, transform this text, delegate to askx, ask the small model.
+description: Hand a generation, summarization, transformation or small file edit to a cheap local or approved completion model through the askx CLI, and get the answer as plain text (or one JSON line with --json). Use when the work is routine text work that does not need your own reasoning (summarize a long file or log, draft a file from inputs, rewrite or translate text, apply a mechanical edit), to save your own tokens and context. Trigger: summarize this cheaply, generate this file with the local model, transform this text, delegate to askx, ask the small model.
 ---
 
 # askx: delegate routine generation to a small model
 
 askx sends ONE request to a profile's completion endpoint (by default a local OpenAI-compatible server) and prints
-ONE JSON line on stdout. ToolNexus's fundamental tools (read, write, edit, bash, grep, glob, ...) are on by default, so
-the model can read inputs and write files itself; it calls a tool only when the task needs one.
+the answer as PLAIN TEXT on stdout. ToolNexus's fundamental tools (read, write, edit, bash, grep, glob, ...) are on by
+default, so the model can read inputs and write files itself; it calls a tool only when the task needs one.
+`--json` gives one JSON line instead; `--full` adds tool calls, usage and timing to that line.
 
 ## When to use it
 
@@ -34,6 +35,9 @@ Input order: prompt words, then each -f FILE, then piped stdin. Add output instr
 
 ## Read the result
 
+Text is the default: success prints just the answer (or nothing when -o wrote a file); errors go to stderr and the
+exit code decides. With --json you get one JSON line:
+
     {"status":"ok","answer":"..."}
     {"status":"ok","files":["README.md"]}                 paths only; read the file if you need the content
     {"status":"ok","answer":"done","files":["src/foo.go"]}
@@ -55,12 +59,27 @@ Never parse stderr: it carries diagnostics only (-v adds a trace).
 
 ## Profiles
 
+Profiles live in $ASKX_HOME/profiles.yaml; each has an endpoint, style (openai|anthropic), model, token or key_env,
+an mcp_config path and skills_dirs:
+
+    default_profile: mine
+    profiles:
+      mine:
+        endpoint: https://api.openai.com/v1
+        style: openai
+        model: gpt-4o-mini
+        token: ${MY_TOKEN}          # raw value or ${VAR} ref; key_env: NAME also works
+        mcp_config: ~/mcp.json
+        skills_dirs: [~/skills]
+
+${VAR} resolves from the process env, then $ASKX_HOME/.env, then ~/.env; paths expand the same way.
+
     askx profile list | show [NAME] | use NAME
-    askx profile create NAME --base-url URL --model M [--key-env ENV_NAME]
+    askx profile create NAME --base-url URL --model M [--token T|--key-env ENV_NAME]
     askx profile edit NAME --bash deny --deny-command 'git push' --max-turns 6
     askx profile import NAME --from claude|codex|devin [--dry-run]      MCP servers + skills dirs, never credentials
 
-Keys: a profile stores only an env var NAME. Run hosted profiles under sec: sec run ENV_NAME -- askx -p NAME "..."
+profile show redacts a raw token ("[set, hidden]"); a ${VAR} ref stays visible.
 Precedence: flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > built-in default.
 
 ## Audit

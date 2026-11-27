@@ -5,7 +5,8 @@ Status column: DONE = implemented and covered by a test in internal/askx/cli_tes
 
 ## 1. What askx is
 
-askx is to generative/completion models what JevX is to decision models: one request in, one compact JSON answer out.
+askx is to generative/completion models what JevX is to decision models: one request in, the answer out as plain text
+(--json for one compact JSON line, --full for everything).
 It is a thin CLI over ToolNexus (Go module github.com/muthuishere/toolnexus/golang, v0.30.0). It is not a new tool engine
 and not an orchestration service. It is independent of CTX Suite, JevX and host agents; CTX Suite will later call it.
 
@@ -25,7 +26,7 @@ and not an orchestration service. It is independent of CTX Suite, JevX and host 
 | A10 | CLI settings override; documented precedence: flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > built-in | DONE | TestProfileLifecycle (--model beats profile) |
 | A11 | Small local/approved models are the default target (default profile = local OpenAI-compatible server) | DONE | seedConfig |
 | A12 | Native tool calls via ToolNexus; structured fallback only if validated | DONE native; fallback: ToolNexus CreateLocalClient Format "functiongemma" exists, not wired (needs validation) | TODO |
-| A13 | JSON by default: {status, answer} / {status, files} / {status, error}; one line on stdout; diagnostics on stderr | DONE | every test asserts exactly one JSON line |
+| A13 | Text by default: just the answer; --json: {status, answer} / {status, files} / {status, error}, one line on stdout; --full adds profile, model, turns, duration_ms, usage, tool_calls; errors on stderr with exit codes in text mode; diagnostics on stderr | DONE | TestTextDefaultAndJSON, TestFullJSONDetail |
 | A14 | Never echo file content; -o writes the answer to a file and returns files | DONE | TestOutFile |
 | A15 | Files changed by tools are reported as paths | DONE | TestToolWritesFile |
 | A16 | No traces, chain-of-thought or token stats in the normal response; -v sends them to stderr | DONE | |
@@ -120,9 +121,12 @@ carry key=value secrets (Password=, pwd=, token=, api_key=, ...) under non-secre
 
 ## 7. Configuration
 
-$ASKX_HOME (default $XDG_CONFIG_HOME/askx or ~/.config/askx): config.json (0600), sessions/, audit/. Shape follows JevX:
-{"default_profile": "...", "profiles": {NAME: {...}}}. JevX stores headers with $VAR references; askx stores only key_env.
-Credentials: run under sec, e.g. `sec run MY_KEY -- askx -p hosted "..."`.
+$ASKX_HOME (default $XDG_CONFIG_HOME/askx or ~/.config/askx): profiles.yaml (0600, the store of record; a legacy
+config.json is renamed config.json.migrated on first yaml save), mcp/, sessions/, audit/. Shape follows JevX:
+{"default_profile": "...", "profiles": {NAME: {...}}}. Each profile: endpoint (or base_url), style, model, token
+(raw value or ${VAR} reference; shown redacted) or key_env, mcp_config, skills_dirs. ${VAR} resolves from the process
+env, then $ASKX_HOME/.env, then ~/.env; paths expand the same way. Credentials: run under sec, e.g.
+`sec run MY_KEY -- askx -p hosted "..."`.
 
 ## 8. Import design
 

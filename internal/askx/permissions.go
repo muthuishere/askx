@@ -11,10 +11,10 @@ import (
 // Permissions is the profile's tool policy. Zero value = bash allowed, workdir = cwd,
 // built-in deny-list on.
 type Permissions struct {
-	Bash          string   `json:"bash,omitempty"`          // allow (default) | deny
-	Workdir       string   `json:"workdir,omitempty"`       // "" = the directory askx runs in
-	DenyCommands  []string `json:"deny_commands,omitempty"` // extra regexes, added to the built-in list
-	NoDefaultDeny bool     `json:"no_default_deny,omitempty"`
+	Bash          string   `json:"bash,omitempty" yaml:"bash,omitempty"`
+	Workdir       string   `json:"workdir,omitempty" yaml:"workdir,omitempty"`
+	DenyCommands  []string `json:"deny_commands,omitempty" yaml:"deny_commands,omitempty"`
+	NoDefaultDeny bool     `json:"no_default_deny,omitempty" yaml:"no_default_deny,omitempty"`
 }
 
 // defaultDeny are obviously destructive shell patterns, refused before bash runs.

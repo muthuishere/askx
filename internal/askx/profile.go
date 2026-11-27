@@ -52,7 +52,7 @@ func profileCmd(args []string, o IO) int {
 		if !ok {
 			return fail(o, ExitConfig, "no profile %q", name)
 		}
-		return out(o, map[string]any{"status": "ok", "name": name, "default": name == cfg.DefaultProfile, "profile": p, "config": h})
+		return out(o, map[string]any{"status": "ok", "name": name, "default": name == cfg.DefaultProfile, "profile": redactProfile(p), "config": h})
 	case "create", "add", "edit", "set":
 		if name == "" {
 			return fail(o, ExitUsage, "usage: askx profile %s NAME [--base-url U] [--model M] ...", verb)
@@ -78,7 +78,7 @@ func profileCmd(args []string, o IO) int {
 		if err := saveConfig(h, cfg); err != nil {
 			return fail(o, ExitIO, "%v", err)
 		}
-		return out(o, map[string]any{"status": "ok", "name": name, "profile": p})
+		return out(o, map[string]any{"status": "ok", "name": name, "profile": redactProfile(p)})
 	case "import":
 		return importCmd(cfg, h, name, rest, o)
 	case "remove", "rm", "delete":
@@ -114,6 +114,7 @@ func applyProfileFlags(p *Profile, args []string, o IO) int {
 	str("model", &p.Model, "model id")
 	str("style", &p.Style, "openai | anthropic")
 	str("key-env", &p.KeyEnv, "NAME of the env var with the key (never the value)")
+	str("token", &p.Token, "token: a raw value (stored in profiles.yaml, mode 0600) or a ${VAR} reference")
 	str("system", &p.SystemPrompt, "system prompt")
 	str("mcp-config", &p.McpConfig, "path to an mcp.json (ToolNexus / agent format)")
 	str("note", &p.Note, "free text")
@@ -203,6 +204,17 @@ func looksLikeSecret(s string) bool {
 		}
 	}
 	return strings.HasPrefix(s, "sk-") || len(s) > 64
+}
+
+// redactProfile hides a raw token in output; a ${VAR} reference is not a
+// secret and stays visible.
+func redactProfile(p *Profile) *Profile {
+	if p.Token != "" && !strings.Contains(p.Token, "$") {
+		cp := *p
+		cp.Token = "[set, hidden]"
+		return &cp
+	}
+	return p
 }
 
 // auditCmd: list [-n N] | show REQUEST_ID | path

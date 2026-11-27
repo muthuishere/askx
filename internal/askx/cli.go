@@ -54,6 +54,13 @@ type response struct {
 	Denied []denial `json:"denied,omitempty"`
 	// Session is echoed only when the caller passed --session.
 	Session string `json:"session,omitempty"`
+	// --full adds these.
+	Profile    string      `json:"profile,omitempty"`
+	Model      string      `json:"model,omitempty"`
+	Turns      int         `json:"turns,omitempty"`
+	DurationMs *int64      `json:"duration_ms,omitempty"`
+	Usage      any         `json:"usage,omitempty"`
+	ToolCalls  []ToolEvent `json:"tool_calls,omitempty"`
 }
 
 func emit(w io.Writer, r response) {
@@ -143,7 +150,7 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 type askFlags struct {
 	profile, model, baseURL, style, keyEnv, out, session, system, mcp string
 	files, skills, disable                                            multi
-	noTools, withTools, verbose, noBash                               bool
+	noTools, withTools, verbose, noBash, jsonOut, full, text          bool
 	workdir                                                           string
 	maxTurns, maxTokens, timeoutMs                                    int
 }
@@ -172,6 +179,9 @@ func ask(args []string, o IO) int {
 	fs.StringVar(&f.workdir, "workdir", "", "run in this directory; write/edit stay inside it")
 	fs.BoolVar(&f.withTools, "with-tools", false, "accepted for compatibility; tools are on by default")
 	fs.BoolVar(&f.verbose, "v", false, "diagnostics (tool trace, usage) on stderr")
+	fs.BoolVar(&f.jsonOut, "json", false, "one JSON line on stdout (scripts); the default is plain text")
+	fs.BoolVar(&f.full, "full", false, "JSON with everything: tool calls, usage, timing, files (implies --json)")
+	fs.BoolVar(&f.text, "text", false, "plain text output (the default; accepted for explicitness)")
 	fs.IntVar(&f.maxTurns, "max-turns", 0, "cap on model round trips")
 	fs.IntVar(&f.maxTokens, "max-tokens", 0, "cap on tokens per completion (default: model default)")
 	fs.IntVar(&f.timeoutMs, "timeout-ms", 0, "whole-request deadline")
@@ -180,27 +190,64 @@ func ask(args []string, o IO) int {
 		return fail(o, ExitUsage, "%v (askx help)", err)
 	}
 
+	jsonMode := f.jsonOut || f.full
+	// bad reports an ask-path error: text on stderr in text mode, JSON on stdout in --json.
+	bad := func(code int, format string, a ...any) int {
+		msg := fmt.Sprintf(format, a...)
+		if jsonMode {
+			emit(o.Stdout, response{Status: "error", Error: msg})
+		} else {
+			fmt.Fprintln(o.Stderr, "askx:", msg)
+		}
+		return code
+	}
 	h := home(o.Env)
 	cfg, err := loadConfig(h)
 	if err != nil {
-		return fail(o, ExitConfig, "%v", err)
+		return bad(ExitConfig, "%v", err)
+	}
+	lookup := envLookup(o.Env, loadEnvFiles(o.Env))
+	expandVal(&f.workdir, lookup)
+	expandVal(&f.out, lookup)
+	expandVal(&f.mcp, lookup)
+	for i := range f.skills {
+		expandVal(&f.skills[i], lookup)
+	}
+	for i := range f.files {
+		expandVal(&f.files[i], lookup)
 	}
 	name := firstNonEmpty(f.profile, o.Env("ASKX_PROFILE"), cfg.DefaultProfile, "default")
 	pp, ok := cfg.Profiles[name]
 	if !ok {
-		return fail(o, ExitConfig, "no profile %q (askx profile list)", name)
+		return bad(ExitConfig, "no profile %q (askx profile list)", name)
 	}
 	p := *pp
+	// env expansion + credential resolution: raw token, ${VAR} or key_env NAME.
+	expandVal(&p.BaseURL, lookup)
+	expandVal(&p.Model, lookup)
+	expandVal(&p.Token, lookup)
+	expandVal(&p.SystemPrompt, lookup)
+	expandVal(&p.McpConfig, lookup)
+	for i := range p.SkillsDirs {
+		expandVal(&p.SkillsDirs[i], lookup)
+	}
+	if p.Permissions != nil {
+		expandVal(&p.Permissions.Workdir, lookup)
+	}
+	token := p.Token
+	if token == "" && p.KeyEnv != "" {
+		token = lookup(p.KeyEnv)
+	}
 	// precedence: flag > env > profile
 	p.BaseURL = firstNonEmpty(f.baseURL, o.Env("ASKX_BASE_URL"), p.BaseURL)
 	p.Model = firstNonEmpty(f.model, o.Env("ASKX_MODEL"), p.Model)
 	p.Style = firstNonEmpty(f.style, p.Style, "openai")
 	if f.keyEnv != "" && looksLikeSecret(f.keyEnv) {
-		return fail(o, ExitUsage, "--key-env takes an env var NAME, not a key value (value not shown)")
+		return bad(ExitUsage, "--key-env takes an env var NAME, not a key value (value not shown)")
 	}
 	p.KeyEnv = firstNonEmpty(f.keyEnv, p.KeyEnv)
 	if looksLikeSecret(p.KeyEnv) {
-		return fail(o, ExitConfig, "profile %q key_env is not an env var NAME (value not shown); fix with askx profile edit %s --key-env NAME", name, name)
+		return bad(ExitConfig, "profile %q key_env is not an env var NAME (value not shown); fix with askx profile edit %s --key-env NAME", name, name)
 	}
 	if f.maxTurns > 0 {
 		p.MaxTurns = f.maxTurns
@@ -212,10 +259,10 @@ func ask(args []string, o IO) int {
 		p.TimeoutMs = f.timeoutMs
 	}
 	if p.BaseURL == "" || p.Model == "" {
-		return fail(o, ExitConfig, "profile %q needs base_url and model (askx profile edit %s --base-url URL --model M)", name, name)
+		return bad(ExitConfig, "profile %q needs base_url and model (askx profile edit %s --base-url URL --model M)", name, name)
 	}
-	if p.KeyEnv != "" && o.Env(p.KeyEnv) == "" {
-		return fail(o, ExitConfig, "env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...", p.KeyEnv, name, p.KeyEnv)
+	if p.KeyEnv != "" && token == "" && o.Env(p.KeyEnv) == "" {
+		return bad(ExitConfig, "env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...", p.KeyEnv, name, p.KeyEnv)
 	}
 	toolsOn := p.toolsOn() && !f.noTools
 	if f.withTools {
@@ -224,10 +271,10 @@ func ask(args []string, o IO) int {
 
 	prompt, perr := buildPrompt(pos, f.files, o)
 	if perr != nil {
-		return fail(o, ExitIO, "%v", perr)
+		return bad(ExitIO, "%v", perr)
 	}
 	if strings.TrimSpace(prompt) == "" {
-		return fail(o, ExitUsage, "no input: give a prompt, -f FILE, or pipe stdin")
+		return bad(ExitUsage, "no input: give a prompt, -f FILE, or pipe stdin")
 	}
 
 	rid := newID()
@@ -252,7 +299,28 @@ func ask(args []string, o IO) int {
 		if f.verbose {
 			fmt.Fprintf(o.Stderr, "askx: request=%s profile=%s model=%s turns=%d tools=%d %dms\n", rid, name, p.Model, rec.Turns, len(rec.ToolCalls), rec.DurationMs)
 		}
-		emit(o.Stdout, r)
+		if jsonMode {
+			if f.full {
+				dms := rec.DurationMs
+				r.Profile, r.Model, r.Turns, r.DurationMs, r.Usage, r.ToolCalls =
+					name, p.Model, rec.Turns, &dms, rec.Usage, rec.ToolCalls
+			}
+			emit(o.Stdout, r)
+			return code
+		}
+		// text mode: the answer on stdout; errors and denials on stderr, exit code decides.
+		if code == ExitOK {
+			if r.Answer != nil {
+				fmt.Fprintln(o.Stdout, *r.Answer)
+			}
+			return code
+		}
+		if r.Error != "" {
+			fmt.Fprintln(o.Stderr, "askx:", r.Error)
+		}
+		for _, d := range r.Denied {
+			fmt.Fprintf(o.Stderr, "askx: denied %s: %s\n", d.Tool, d.Reason)
+		}
 		return code
 	}
 
@@ -382,7 +450,10 @@ func ask(args []string, o IO) int {
 	}
 	co := tn.ClientOptions{BaseURL: p.BaseURL, Style: tn.ClientStyle(p.Style), Model: p.Model, APIKeyEnv: p.KeyEnv,
 		SystemPrompt: sys, MaxTurns: p.MaxTurns, TimeoutMs: p.TimeoutMs, Hooks: hooks, StopRecovery: true}
-	if p.KeyEnv == "" && !knownHost(p.BaseURL) {
+	if token != "" {
+		co.APIKey, co.APIKeyEnv = token, "" // raw or ${VAR} token resolved from env/.env
+	}
+	if token == "" && p.KeyEnv == "" && !knownHost(p.BaseURL) {
 		co.APIKey = "askx-no-key" // local servers need none; toolnexus refuses an empty key for unknown hosts
 	}
 	if p.MaxTokens > 0 {

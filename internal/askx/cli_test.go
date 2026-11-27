@@ -87,8 +87,28 @@ func newEnv(t *testing.T, replies ...map[string]any) *env {
 	return e
 }
 
+// askPath reports whether args hit the ask command (the default), which needs
+// --json prepended in tests: the harness parses one JSON line.
+func askPath(args []string) bool {
+	switch len(args) {
+	case 0:
+		return true
+	}
+	switch args[0] {
+	case "ask":
+		return true
+	case "profile", "profiles", "audit", "session", "help", "-h", "--help",
+		"install", "uninstall", "skill", "version", "--version":
+		return false
+	}
+	return true
+}
+
 func (e *env) run(stdin string, args ...string) (map[string]any, int) {
 	e.t.Helper()
+	if askPath(args) {
+		args = append([]string{"--json"}, args...)
+	}
 	var so, se bytes.Buffer
 	code := Main(args, IO{Stdin: strings.NewReader(stdin), StdinPiped: stdin != "", Stdout: &so, Stderr: &se,
 		Env: func(k string) string { return e.vars[k] }})
@@ -435,5 +455,134 @@ func TestAuditContentOptIn(t *testing.T) {
 	r := recs[len(recs)-1]
 	if r.Prompt != "the-question" || r.Answer != "the-answer" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestTextDefaultAndJSON(t *testing.T) {
+	e := newEnv(t, text("Paris."))
+	// default: the bare answer on stdout, one line
+	var so, se bytes.Buffer
+	code := Main([]string{"hi"}, IO{Stdin: strings.NewReader(""), Stdout: &so, Stderr: &se,
+		Env: func(k string) string { return e.vars[k] }})
+	if code != 0 || so.String() != "Paris.\n" || se.String() != "" {
+		t.Fatalf("text default: code=%d stdout=%q stderr=%q", code, so.String(), se.String())
+	}
+	// --json: the old contract, one JSON line
+	so.Reset()
+	code = Main([]string{"--json", "hi"}, IO{Stdin: strings.NewReader(""), Stdout: &so, Stderr: &se,
+		Env: func(k string) string { return e.vars[k] }})
+	if code != 0 || !strings.Contains(so.String(), `"answer":"Paris."`) {
+		t.Fatalf("json: code=%d %q", code, so.String())
+	}
+	// text errors go to stderr, not stdout
+	e2 := newEnv(t, text("x"))
+	so.Reset()
+	code = Main([]string{"-p", "nope", "hi"}, IO{Stdin: strings.NewReader(""), Stdout: &so, Stderr: &se,
+		Env: func(k string) string { return e2.vars[k] }})
+	if code != ExitConfig || so.String() != "" || !strings.Contains(se.String(), "no profile") {
+		t.Fatalf("text error: code=%d stdout=%q stderr=%q", code, so.String(), se.String())
+	}
+}
+
+func TestFullJSONDetail(t *testing.T) {
+	e := newEnv(t, toolCall("read", map[string]any{"path": "a.txt"}), text("done"))
+	os.WriteFile(filepath.Join(e.work, "a.txt"), []byte("hello"), 0o644)
+	m, code := e.run("", "--full", "use the read tool on a.txt")
+	if code != 0 || m["status"] != "ok" {
+		t.Fatalf("%v %d", m, code)
+	}
+	for _, k := range []string{"usage", "duration_ms", "tool_calls"} {
+		if _, ok := m[k]; !ok {
+			t.Fatalf("no %s in --full: %v", k, m)
+		}
+	}
+	// plain --json must NOT carry the full detail
+	m2, _ := e.run("", "--json", "use the read tool on a.txt")
+	for _, k := range []string{"usage", "tool_calls", "duration_ms"} {
+		if _, ok := m2[k]; ok {
+			t.Fatalf("--json leaked %s: %v", k, m2)
+		}
+	}
+}
+
+func TestProfilesYAML(t *testing.T) {
+	e := newEnv(t, text("hi"))
+	y := `default_profile: mine
+profiles:
+  mine:
+    endpoint: ` + e.srv.URL + `/v1
+    style: openai
+    model: yaml-model
+`
+	if err := os.WriteFile(filepath.Join(e.home, "profiles.yaml"), []byte(y), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, code := e.run("", "hi")
+	if code != 0 {
+		t.Fatal("ask with yaml profile failed")
+	}
+	if e.llm.reqs[0]["model"] != "yaml-model" {
+		t.Fatalf("yaml profile not used: %v", e.llm.reqs[0]["model"])
+	}
+	// a save flips the store of record: config.json migrates, profiles.yaml persists
+	os.WriteFile(filepath.Join(e.home, "config.json"), []byte(`{"default_profile":"mine","profiles":{}}`), 0o600)
+	e.run("", "profile", "use", "mine")
+	if _, err := os.Stat(filepath.Join(e.home, "config.json")); !os.IsNotExist(err) {
+		t.Fatal("config.json should be retired after a yaml save")
+	}
+	if _, err := os.Stat(filepath.Join(e.home, "config.json.migrated")); err != nil {
+		t.Fatal("config.json.migrated missing")
+	}
+}
+
+func TestTokenFromVarAndDotenv(t *testing.T) {
+	e := newEnv(t, text("x"), text("x"))
+	y := `default_profile: default
+profiles:
+  default:
+    endpoint: ` + e.srv.URL + `/v1
+    model: mock
+    token: ${TEST_TOK}
+`
+	os.WriteFile(filepath.Join(e.home, "profiles.yaml"), []byte(y), 0o600)
+	e.vars["TEST_TOK"] = "raw-secret-value"
+	if _, code := e.run("", "hi"); code != 0 {
+		t.Fatal("token from env failed")
+	}
+	if got := e.llm.headers[0].Get("Authorization"); got != "Bearer raw-secret-value" {
+		t.Fatalf("auth header: %q", got)
+	}
+	// token from ~/.env when the process env does not have it
+	delete(e.vars, "TEST_TOK")
+	e.vars["HOME"] = e.home
+	old, _ := os.ReadFile(filepath.Join(e.home, ".env"))
+	os.WriteFile(filepath.Join(e.home, ".env"), []byte("TEST_TOK=dotenv-token\n"), 0o600)
+	t.Cleanup(func() { os.WriteFile(filepath.Join(e.home, ".env"), old, 0o600) })
+	if _, code := e.run("", "hi"); code != 0 {
+		t.Fatal("token from ~/.env failed")
+	}
+	if got := e.llm.headers[len(e.llm.headers)-1].Get("Authorization"); got != "Bearer dotenv-token" {
+		t.Fatalf("dotenv auth header: %q", got)
+	}
+}
+
+func TestProfileShowRedactsToken(t *testing.T) {
+	e := newEnv(t, text("x"))
+	e.vars["TOKVAR"] = "dontprint"
+	e.run("", "profile", "edit", "default", "--token", "${TOKVAR}")
+	m, _ := e.run("", "profile", "show", "default")
+	tok := m["profile"].(map[string]any)["token"].(string)
+	if tok != "${TOKVAR}" {
+		t.Fatalf("ref should stay visible: %q", tok)
+	}
+	e.run("", "profile", "edit", "default", "--token", "rawvalue123")
+	m, _ = e.run("", "profile", "show", "default")
+	tok = m["profile"].(map[string]any)["token"].(string)
+	if tok != "[set, hidden]" {
+		t.Fatalf("raw token must be redacted: %q", tok)
+	}
+	b, _ := os.ReadFile(filepath.Join(e.home, "profiles.yaml"))
+	if !strings.Contains(string(b), "rawvalue123") {
+		t.Fatal("raw token must be persisted to profiles.yaml")
 	}
 }
