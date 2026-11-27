@@ -4,6 +4,7 @@ USAGE
   askx [ask] [PROMPT...] [flags]        run one request
   askx profile list|show|create|edit|import|remove|use [NAME] [flags]
   askx audit list [-n N] | show ID | path
+  askx session list [--long] | delete ID | path
   askx install [--dir DIR]... | uninstall   put the agent skill where agents read skills
   askx skill                             print the agent skill
   askx help [TOPIC] | version

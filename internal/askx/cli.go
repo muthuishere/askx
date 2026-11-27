@@ -77,6 +77,8 @@ func Main(args []string, o IO) int {
 			return profileCmd(args[1:], o)
 		case "audit":
 			return auditCmd(args[1:], o)
+		case "session":
+			return sessionCmd(args[1:], o)
 		case "help", "-h", "--help":
 			t := ""
 			if len(args) > 1 {

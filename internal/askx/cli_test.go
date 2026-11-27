@@ -358,6 +358,52 @@ func TestSessionResume(t *testing.T) {
 	}
 }
 
+func TestSessionCLI(t *testing.T) {
+	e := newEnv(t, text("first"), text("second"), text("third"))
+	e.run("", "--session", "s1", "one")
+	e.run("", "--session", "s2", "two")
+	e.run("", "three") // no session
+	m, _ := e.run("", "session", "list")
+	list := m["sessions"].([]any)
+	if len(list) != 2 {
+		t.Fatalf("expected 2 sessions, got %v", m)
+	}
+	s := list[0].(map[string]any)
+	if s["id"] != "s1" && s["id"] != "s2" {
+		t.Fatalf("bad id: %v", s)
+	}
+	if _, ok := s["updated_at"]; !ok {
+		t.Fatalf("missing updated_at: %v", s)
+	}
+	m, _ = e.run("", "session", "list", "--long")
+	for _, it := range m["sessions"].([]any) {
+		s := it.(map[string]any)
+		if s["messages"].(float64) < 2 { // at least the user prompt + assistant reply
+			t.Fatalf("expected 2 messages in %v", s)
+		}
+	}
+	if _, code := e.run("", "session", "delete", "s1"); code != ExitOK {
+		t.Fatal("delete s1 failed")
+	}
+	m, _ = e.run("", "session", "list")
+	if n := len(m["sessions"].([]any)); n != 1 {
+		t.Fatalf("expected 1 session after delete, got %d", n)
+	}
+	if _, code := e.run("", "session", "delete", "s1"); code != ExitOK {
+		t.Fatal("deleting a missing session must not error (idempotent)")
+	}
+	if _, code := e.run("", "session", "delete"); code != ExitUsage {
+		t.Fatal("delete without an id must be usage")
+	}
+	if _, code := e.run("", "session", "bogus"); code != ExitUsage {
+		t.Fatal("unknown subcommand must be usage")
+	}
+	m, _ = e.run("", "session", "path")
+	if !strings.Contains(m["dir"].(string), "sessions") {
+		t.Fatalf("%v", m)
+	}
+}
+
 func TestAuditCLI(t *testing.T) {
 	e := newEnv(t, text("x"))
 	e.run("", "hi")

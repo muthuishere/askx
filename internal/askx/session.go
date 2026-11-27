@@ -1,0 +1,69 @@
+package askx
+
+import (
+	"flag"
+	"path/filepath"
+	"time"
+
+	tn "github.com/muthuishere/toolnexus/golang"
+)
+
+// sessionDir is where --session transcripts live, under $ASKX_HOME.
+func sessionDir(h string) string { return filepath.Join(h, "sessions") }
+
+// sessionCmd manages stored conversations (--session): list, delete, path.
+func sessionCmd(args []string, o IO) int {
+	h := home(o.Env)
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	st, err := tn.NewFileConversationStore(sessionDir(h))
+	if err != nil {
+		return fail(o, ExitConfig, "session store: %v", err)
+	}
+	switch args[0] {
+	case "path":
+		return out(o, map[string]any{"status": "ok", "dir": sessionDir(h)})
+	case "list":
+		fs := flag.NewFlagSet("session list", flag.ContinueOnError)
+		var long bool
+		fs.BoolVar(&long, "long", false, "include the message count")
+		if err := fs.Parse(args[1:]); err != nil {
+			return fail(o, ExitUsage, "%v", err)
+		}
+		items, err := st.List()
+		if err != nil {
+			return fail(o, ExitIO, "%v", err)
+		}
+		type sess struct {
+			ID        string `json:"id"`
+			UpdatedAt string `json:"updated_at"`
+			Messages  int    `json:"messages,omitempty"`
+		}
+		var outList []sess
+		for _, it := range items {
+			s := sess{ID: it.ID, UpdatedAt: it.UpdatedAt.UTC().Format(time.RFC3339)}
+			if long {
+				msgs, err := st.Get(it.ID)
+				if err != nil {
+					return fail(o, ExitIO, "read session %s: %v", it.ID, err)
+				}
+				s.Messages = len(msgs)
+			}
+			outList = append(outList, s)
+		}
+		if outList == nil {
+			outList = []sess{}
+		}
+		return out(o, map[string]any{"status": "ok", "sessions": outList})
+	case "delete", "remove":
+		if len(args) < 2 {
+			return fail(o, ExitUsage, "usage: askx session delete SESSION_ID")
+		}
+		if err := st.Delete(args[1]); err != nil {
+			return fail(o, ExitIO, "delete session: %v", err)
+		}
+		return out(o, map[string]any{"status": "ok", "deleted": args[1]})
+	}
+	return fail(o, ExitUsage, "unknown: askx session %s (list|delete|path)", args[0])
+}

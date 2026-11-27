@@ -28,6 +28,7 @@ Do not use it for decisions that need your judgement, or for work that needs a s
     askx --no-bash "..."                                                # tools without the shell
     askx -p hosted "..."                                                # another profile
     askx --session s1 "draft the intro"; askx --session s1 "shorter"    # resume a conversation
+    askx session list --long; askx session delete s1                     # manage stored sessions
 
 Input order: prompt words, then each -f FILE, then piped stdin. Add output instructions with --system "...".
 
