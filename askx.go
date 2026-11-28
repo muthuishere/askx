@@ -52,6 +52,7 @@ type (
 	DoctorCheck       = iaskx.DoctorCheck
 	Template          = iaskx.Template
 	TemplateInfo      = iaskx.TemplateInfo
+	CatalogEntry      = iaskx.CatalogEntry
 	WarmOptions       = iaskx.WarmOptions
 	WarmStatus        = iaskx.WarmStatus
 	WarmSessionInfo   = iaskx.WarmSessionInfo
@@ -120,6 +121,19 @@ func ListTemplates(homeDir string) ([]TemplateInfo, error) {
 // LoadTemplate loads a named prompt template from $ASKX_HOME/templates/<name>.md.
 func LoadTemplate(homeDir, name string) (*Template, error) {
 	return iaskx.LoadTemplate(homeDir, name)
+}
+
+// Catalog returns all configured profiles and templates with their routing
+// metadata (category, description, when_to_use, tags), optionally filtered by
+// category.
+func Catalog(homeDir, category string) ([]CatalogEntry, error) {
+	return iaskx.BuildCatalog(homeDir, category)
+}
+
+// RenderSubagentSkill renders a standard SKILL.md document for a single
+// configured profile subagent.
+func RenderSubagentSkill(name string, p *Profile) string {
+	return iaskx.RenderSubagentSkill(name, p)
 }
 
 // StartWarmServer starts a local per-ASKX_HOME warm daemon in-process.

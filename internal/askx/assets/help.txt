@@ -8,9 +8,10 @@ USAGE
   askx audit list [-n N] | show ID | path
   askx session list [--long] | delete ID | path
   askx template list | show NAME | path
+  askx catalog [--category CAT]          list reusable subagent profiles & templates by category
   askx warm start [--ttl 10m] | stop | status  local daemon holding warm ACP/CLI sessions
-  askx install [--dir DIR]... | uninstall   put the agent skill where agents read skills
-  askx skill                             print the agent skill
+  askx install [--dir DIR]... [--subagents] | uninstall [--subagents]   install main + subagent skills
+  askx skill [--profile NAME]            print the main agent skill or one profile's subagent skill
   askx help [TOPIC] | version
   topics: output tools permissions profiles templates import audit warm exit
 
@@ -121,6 +122,7 @@ PROFILES
   flags: --base-url --model --style openai|anthropic|acp|cli --preset --command --arg --clear-args
          --mode --repairs --stdin true|false --env K=V --token --key-env --system --mcp-config
          --skills-dir --clear-skills --fallback NAME --clear-fallback --disable-tool --enable-tool --tools on|off
+         --description TEXT --when-to-use TEXT --category CAT --tag TAG --clear-tags
          --max-turns --max-tokens --max-tokens-budget --max-cost --cost-per-1m-in --cost-per-1m-out
          --timeout-ms --allow-outside-cwd true|false
          --bash allow|deny --workdir DIR --deny-command REGEX --default-deny on|off

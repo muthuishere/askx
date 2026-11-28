@@ -44,6 +44,10 @@ type Profile struct {
 	Audit           *Audit            `json:"audit,omitempty" yaml:"audit,omitempty"`
 	Permissions     *Permissions      `json:"permissions,omitempty" yaml:"permissions,omitempty"`
 	Fallback        []string          `json:"fallback,omitempty" yaml:"fallback,omitempty"` // ordered fallback profile names
+	Description     string            `json:"description,omitempty" yaml:"description,omitempty"`
+	WhenToUse       string            `json:"when_to_use,omitempty" yaml:"when_to_use,omitempty"`
+	Category        string            `json:"category,omitempty" yaml:"category,omitempty"`
+	Tags            []string          `json:"tags,omitempty" yaml:"tags,omitempty"`
 	Note            string            `json:"note,omitempty" yaml:"note,omitempty"`
 }
 

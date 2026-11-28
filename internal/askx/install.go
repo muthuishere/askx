@@ -38,12 +38,14 @@ func skillTargets(userHome string) []string {
 	}
 }
 
-// installCmd: askx install [--dir DIR]... | askx uninstall [--dir DIR]...
+// installCmd: askx install [--dir DIR]... [--subagents] | askx uninstall [--dir DIR]... [--subagents]
 func installCmd(args []string, o IO, remove bool) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(o.Stderr)
 	var dirs multi
+	var subagents bool
 	fs.Var(&dirs, "dir", "skills root to use instead of the detected agents (repeatable)")
+	fs.BoolVar(&subagents, "subagents", false, "also install/remove askx-<profile>/SKILL.md for profiles with description or when_to_use")
 	if err := fs.Parse(args); err != nil {
 		return fail(o, ExitUsage, "%v", err)
 	}
@@ -59,6 +61,14 @@ func installCmd(args []string, o IO, remove bool) int {
 			}
 		}
 	}
+	var cfg *Config
+	if subagents {
+		var err error
+		cfg, err = loadConfig(home(o.Env))
+		if err != nil {
+			return fail(o, ExitConfig, "%v", err)
+		}
+	}
 	done := []string{}
 	for _, r := range roots {
 		d := filepath.Join(r, "askx")
@@ -69,6 +79,19 @@ func installCmd(args []string, o IO, remove bool) int {
 				}
 				done = append(done, d)
 			}
+			if subagents {
+				if entries, err := os.ReadDir(r); err == nil {
+					for _, e := range entries {
+						if e.IsDir() && strings.HasPrefix(e.Name(), "askx-") {
+							sd := filepath.Join(r, e.Name())
+							if err := os.RemoveAll(sd); err != nil {
+								return fail(o, ExitIO, "%v", err)
+							}
+							done = append(done, sd)
+						}
+					}
+				}
+			}
 			continue
 		}
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -78,6 +101,27 @@ func installCmd(args []string, o IO, remove bool) int {
 			return fail(o, ExitIO, "%v", err)
 		}
 		done = append(done, filepath.Join(d, "SKILL.md"))
+		if subagents && cfg != nil {
+			for _, name := range cfg.names() {
+				p := cfg.Profiles[name]
+				if strings.TrimSpace(p.Description) == "" && strings.TrimSpace(p.WhenToUse) == "" {
+					continue
+				}
+				slug := SubagentSkillSlug(name)
+				if slug == "" {
+					continue
+				}
+				sd := filepath.Join(r, slug)
+				if err := os.MkdirAll(sd, 0o755); err != nil {
+					return fail(o, ExitIO, "%v", err)
+				}
+				target := filepath.Join(sd, "SKILL.md")
+				if err := os.WriteFile(target, []byte(RenderSubagentSkill(name, p)), 0o644); err != nil {
+					return fail(o, ExitIO, "%v", err)
+				}
+				done = append(done, target)
+			}
+		}
 	}
 	key := "installed"
 	if remove {

@@ -903,3 +903,32 @@ func TestLibraryAskStream(t *testing.T) {
 		t.Fatalf("expected single error event for cli stream, got %+v", cliEvs)
 	}
 }
+
+func TestLibraryCatalogAndSubagentSkill(t *testing.T) {
+	homeDir := t.TempDir()
+	cfg := &askx.Config{
+		DefaultProfile: "reviewer",
+		Profiles: map[string]*askx.Profile{
+			"reviewer": {
+				BaseURL:     "http://127.0.0.1:11434/v1",
+				Style:       "openai",
+				Model:       "qwen3.5:4b",
+				Category:    "review",
+				Description: "Fast local diff reviewer",
+				WhenToUse:   "When reviewing small diffs before commit",
+				Tags:        []string{"diff", "review"},
+			},
+		},
+	}
+	if err := askx.SaveConfig(homeDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := askx.Catalog(homeDir, "review")
+	if err != nil || len(entries) != 1 || entries[0].Name != "reviewer" || entries[0].SkillName != "askx-reviewer" {
+		t.Fatalf("Catalog: err=%v entries=%+v", err, entries)
+	}
+	md := askx.RenderSubagentSkill("reviewer", cfg.Profiles["reviewer"])
+	if !contains(md, "name: askx-reviewer") || !contains(md, "Category: review") || !contains(md, "askx -p reviewer") {
+		t.Fatalf("unexpected RenderSubagentSkill output:\n%s", md)
+	}
+}

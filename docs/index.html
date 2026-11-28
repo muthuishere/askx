@@ -233,6 +233,10 @@ askx -p ollama -f screenshot.png "what is on this screen?"  # multimodal image &
           <p>Keep local ACP and stream-json CLI sessions warm across separate invocations over <code>0600</code> local IPC (Unix socket on macOS/Linux, authenticated loopback TCP on Windows).</p>
         </div>
         <div class="card">
+          <h3>Reusable Subagent Skills <span class="pill">catalog</span></h3>
+          <p>Annotate profiles/templates with <code>category</code>, <code>description</code>, <code>when_to_use</code>, and <code>tags</code>. Run <code>askx catalog</code> or <code>askx install --subagents</code> to export each profile as a standard <code>SKILL.md</code> any coding agent auto-routes to.</p>
+        </div>
+        <div class="card">
           <h3>Guardrails, Budgets &amp; Audit <span class="pill">exit 4 / 6</span></h3>
           <p>Workdir symlink/hardlink confinement, destructive-bash deny-list (hard stop exit 6), <code>--max-tokens-budget</code> / <code>--max-cost</code> (exit 4), and JSONL audit logs with partial usage preserved on aborts.</p>
         </div>

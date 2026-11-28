@@ -33,12 +33,14 @@ func profileCmd(args []string, o IO) int {
 	switch verb {
 	case "list", "ls":
 		type row struct {
-			Name     string   `json:"name"`
-			Default  bool     `json:"default"`
-			Style    string   `json:"style,omitempty"`
-			Model    string   `json:"model"`
-			BaseURL  string   `json:"base_url"`
-			Fallback []string `json:"fallback,omitempty"`
+			Name        string   `json:"name"`
+			Default     bool     `json:"default"`
+			Style       string   `json:"style,omitempty"`
+			Model       string   `json:"model"`
+			BaseURL     string   `json:"base_url"`
+			Category    string   `json:"category,omitempty"`
+			Description string   `json:"description,omitempty"`
+			Fallback    []string `json:"fallback,omitempty"`
 		}
 		rows := []row{}
 		for _, n := range cfg.names() {
@@ -47,7 +49,7 @@ func profileCmd(args []string, o IO) int {
 			if base == "" && isAdapterStyle(p.Style) {
 				base = adapterEndpointLabel(*p)
 			}
-			rows = append(rows, row{n, n == cfg.DefaultProfile, p.Style, p.Model, base, p.Fallback})
+			rows = append(rows, row{n, n == cfg.DefaultProfile, p.Style, p.Model, base, p.Category, p.Description, p.Fallback})
 		}
 		return out(o, map[string]any{"status": "ok", "profiles": rows})
 	case "show", "current":
@@ -126,7 +128,18 @@ func applyProfileFlags(p *Profile, args []string, o IO) int {
 	str("token", &p.Token, "token: a raw value (stored in profiles.yaml, mode 0600) or a ${VAR} reference")
 	str("system", &p.SystemPrompt, "system prompt")
 	str("mcp-config", &p.McpConfig, "path to an mcp.json (ToolNexus / agent format)")
+	str("description", &p.Description, "one-line description of what this subagent profile does")
+	str("when-to-use", &p.WhenToUse, "routing hint explaining when a parent agent or human should invoke this profile")
+	str("category", &p.Category, "category (e.g. summarize, vision, review, extract, edit, ops, general)")
 	str("note", &p.Note, "free text")
+	fs.Func("tag", "subagent tag/keyword (repeatable)", func(s string) error {
+		s = strings.TrimSpace(s)
+		if s != "" {
+			p.Tags = append(p.Tags, s)
+		}
+		return nil
+	})
+	fs.Func("clear-tags", "drop all tags (true)", func(string) error { p.Tags = nil; return nil })
 	fs.Func("arg", "adapter argument (repeatable; cli supports {{file}} and {{prompt}})", func(s string) error { p.Args = append(p.Args, s); return nil })
 	fs.Func("clear-args", "drop all adapter args (true)", func(string) error { p.Args = nil; return nil })
 	fs.Func("stdin", "cli adapter: feed prompt on stdin (true | false)", func(s string) error {

@@ -103,6 +103,9 @@ ${VAR} resolves from the process env, then $ASKX_HOME/.env, then ~/.env; paths e
     askx init                                                       auto-discover Ollama, CLIs and API keys
     askx doctor                                                     check all configured profiles
     askx profile list | show [NAME] | use NAME
+    askx catalog [--category CAT]                                   list reusable subagent profiles & templates
+    askx skill --profile NAME                                       print a standalone SKILL.md for one profile
+    askx install --subagents                                        export profiles with description/when_to_use as agent skills
     askx profile create NAME --base-url URL --model M [--token T|--key-env ENV_NAME]
     askx profile create NAME --style acp --preset devin|opencode [--model M] [--mode bypass]
     askx profile create NAME --style cli --preset claude|devin|opencode|copilot|gemini [--model M]

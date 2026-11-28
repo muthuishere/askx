@@ -14,27 +14,33 @@ import (
 
 // Template is a named prompt template loaded from $ASKX_HOME/templates/<name>.md.
 type Template struct {
-	Name        string `json:"name" yaml:"-"`
-	Path        string `json:"path,omitempty" yaml:"-"`
-	Description string `json:"description,omitempty" yaml:"description,omitempty"`
-	Profile     string `json:"profile,omitempty" yaml:"profile,omitempty"`
-	Schema      string `json:"schema,omitempty" yaml:"schema,omitempty"`
-	Tools       *bool  `json:"tools,omitempty" yaml:"tools,omitempty"`
-	System      string `json:"system,omitempty" yaml:"system,omitempty"`
-	MaxTurns    int    `json:"max_turns,omitempty" yaml:"max_turns,omitempty"`
-	Body        string `json:"body" yaml:"-"`
+	Name        string   `json:"name" yaml:"-"`
+	Path        string   `json:"path,omitempty" yaml:"-"`
+	Description string   `json:"description,omitempty" yaml:"description,omitempty"`
+	WhenToUse   string   `json:"when_to_use,omitempty" yaml:"when_to_use,omitempty"`
+	Category    string   `json:"category,omitempty" yaml:"category,omitempty"`
+	Tags        []string `json:"tags,omitempty" yaml:"tags,omitempty"`
+	Profile     string   `json:"profile,omitempty" yaml:"profile,omitempty"`
+	Schema      string   `json:"schema,omitempty" yaml:"schema,omitempty"`
+	Tools       *bool    `json:"tools,omitempty" yaml:"tools,omitempty"`
+	System      string   `json:"system,omitempty" yaml:"system,omitempty"`
+	MaxTurns    int      `json:"max_turns,omitempty" yaml:"max_turns,omitempty"`
+	Body        string   `json:"body" yaml:"-"`
 }
 
 // TemplateInfo is the summary returned by template list.
 type TemplateInfo struct {
-	Name        string `json:"name"`
-	Path        string `json:"path"`
-	Description string `json:"description,omitempty"`
-	Profile     string `json:"profile,omitempty"`
-	Schema      string `json:"schema,omitempty"`
-	Tools       *bool  `json:"tools,omitempty"`
-	System      string `json:"system,omitempty"`
-	MaxTurns    int    `json:"max_turns,omitempty"`
+	Name        string   `json:"name"`
+	Path        string   `json:"path"`
+	Description string   `json:"description,omitempty"`
+	WhenToUse   string   `json:"when_to_use,omitempty"`
+	Category    string   `json:"category,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	Profile     string   `json:"profile,omitempty"`
+	Schema      string   `json:"schema,omitempty"`
+	Tools       *bool    `json:"tools,omitempty"`
+	System      string   `json:"system,omitempty"`
+	MaxTurns    int      `json:"max_turns,omitempty"`
 }
 
 // templatesDir is where named templates live, under $ASKX_HOME.
@@ -80,6 +86,9 @@ func templatePath(homeDir, name string) (string, error) {
 
 type templateFrontmatter struct {
 	Description string    `yaml:"description"`
+	WhenToUse   string    `yaml:"when_to_use"`
+	Category    string    `yaml:"category"`
+	Tags        []string  `yaml:"tags"`
 	Profile     string    `yaml:"profile"`
 	Schema      yamlValue `yaml:"schema"`
 	Tools       *bool     `yaml:"tools"`
@@ -160,6 +169,9 @@ func parseTemplate(name, path string, data []byte) (*Template, error) {
 			return nil, fmt.Errorf("template %q: invalid frontmatter: max_turns must be >= 0", name)
 		}
 		tpl.Description = strings.TrimSpace(fm.Description)
+		tpl.WhenToUse = strings.TrimSpace(fm.WhenToUse)
+		tpl.Category = strings.TrimSpace(fm.Category)
+		tpl.Tags = fm.Tags
 		tpl.Profile = strings.TrimSpace(fm.Profile)
 		tpl.Schema = strings.TrimSpace(string(fm.Schema))
 		tpl.Tools = fm.Tools
@@ -225,6 +237,9 @@ func listTemplates(homeDir string) ([]TemplateInfo, error) {
 			Name:        tpl.Name,
 			Path:        tpl.Path,
 			Description: tpl.Description,
+			WhenToUse:   tpl.WhenToUse,
+			Category:    tpl.Category,
+			Tags:        tpl.Tags,
 			Profile:     tpl.Profile,
 			Schema:      tpl.Schema,
 			Tools:       tpl.Tools,

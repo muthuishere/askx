@@ -96,6 +96,8 @@ func Main(args []string, o IO) int {
 			return sessionCmd(args[1:], o)
 		case "template", "templates":
 			return templateCmd(args[1:], o)
+		case "catalog":
+			return catalogCmd(args[1:], o)
 		case "warm":
 			return warmCmd(args[1:], o)
 		case "help", "-h", "--help":
@@ -115,8 +117,7 @@ func Main(args []string, o IO) int {
 		case "uninstall":
 			return installCmd(args[1:], o, true)
 		case "skill":
-			fmt.Fprint(o.Stdout, skillText)
-			return ExitOK
+			return skillCmd(args[1:], o)
 		case "version", "--version":
 			fmt.Fprintln(o.Stdout, "askx "+Version)
 			return ExitOK
