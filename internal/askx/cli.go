@@ -494,6 +494,7 @@ func ask(args []string, o IO) int {
 		}
 		store = st
 	}
+	var metrics runMetrics
 	var client *tn.Client
 	switch p.Style {
 	case "acp":
@@ -515,6 +516,7 @@ func ask(args []string, o IO) int {
 			TimeoutMs:    p.TimeoutMs,
 			Hooks:        hooks,
 			Store:        store,
+			OnMetric:     metrics.onMetric,
 		}
 		if p.MaxTokens > 0 {
 			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
@@ -534,6 +536,7 @@ func ask(args []string, o IO) int {
 			TimeoutMs:    p.TimeoutMs,
 			Hooks:        hooks,
 			Store:        store,
+			OnMetric:     metrics.onMetric,
 		}
 		if p.MaxTokens > 0 {
 			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
@@ -541,7 +544,8 @@ func ask(args []string, o IO) int {
 		client = tn.CreateInProcessClient(ioOpts)
 	default:
 		co := tn.ClientOptions{BaseURL: p.BaseURL, Style: tn.ClientStyle(p.Style), Model: p.Model, APIKeyEnv: p.KeyEnv,
-			SystemPrompt: sys, MaxTurns: p.MaxTurns, TimeoutMs: p.TimeoutMs, Hooks: hooks, StopRecovery: true, Store: store}
+			SystemPrompt: sys, MaxTurns: p.MaxTurns, TimeoutMs: p.TimeoutMs, Hooks: hooks, StopRecovery: true, Store: store,
+			OnMetric: metrics.onMetric}
 		if token != "" {
 			co.APIKey, co.APIKeyEnv = token, "" // raw or ${VAR} token resolved from env/.env
 		}
@@ -554,7 +558,7 @@ func ask(args []string, o IO) int {
 		client = tn.CreateClient(co)
 	}
 	res, err := runClientInput(ctx, client, inp, tk, f.session)
-	rec.Turns, rec.Usage = res.Turns, res.Usage
+	rec.Turns, rec.Usage = metrics.resolve(res)
 	for k := range changed {
 		rec.Files = append(rec.Files, k)
 	}
@@ -570,7 +574,7 @@ func ask(args []string, o IO) int {
 		return finish(ExitDenied, response{Status: "error", Error: "policy denied: " + strings.Join(rs, "; "), Denied: dn, Files: rec.Files})
 	}
 	if err != nil {
-		return finish(ExitError, response{Status: "error", Error: concise(err)})
+		return finish(ExitError, response{Status: "error", Error: concise(err), Files: rec.Files})
 	}
 	if res.Status == "incomplete" {
 		return finish(ExitIncomplete, response{Status: "error", Error: "stopped by limit " + res.Limit + " before an answer; raise --max-turns", Files: rec.Files})
@@ -589,6 +593,7 @@ func ask(args []string, o IO) int {
 		validJSON, val, verr := sc.validate(res.Text)
 		for attempt := 0; verr != nil && attempt < repairs; attempt++ {
 			rp := sc.repairPrompt(res.Text, verr)
+			metrics.reset()
 			var r2 tn.RunResult
 			var rerr error
 			if f.session != "" {
@@ -596,8 +601,9 @@ func ask(args []string, o IO) int {
 			} else {
 				r2, rerr = client.Run(ctx, rp, nil)
 			}
-			rec.Turns += r2.Turns
-			rec.Usage = addUsage(rec.Usage, r2.Usage)
+			t2, u2 := metrics.resolve(r2)
+			rec.Turns += t2
+			rec.Usage = addUsage(rec.Usage, u2)
 			if rerr != nil {
 				return finish(ExitError, response{Status: "error", Error: concise(rerr), Files: rec.Files})
 			}

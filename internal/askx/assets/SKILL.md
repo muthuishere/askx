@@ -103,7 +103,8 @@ Precedence: flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > bui
 ## Audit
 
     askx audit list -n 5      askx audit show REQUEST_ID
-Records ids, profile, model, timing, tool calls with allow/deny, bash commands (redacted), changed files and errors.
+Records ids, profile, model, timing, turns, token usage, tool calls with allow/deny, bash commands (redacted), changed files and errors.
+Partial turns, usage and tool calls from completed turns are preserved in both audit records and `--full` output even when a run aborts mid-way (policy denial, endpoint error or `--max-turns` limit).
 No prompt or answer text unless the profile sets --audit-content true.
 
 ## Help

@@ -20,7 +20,8 @@ OUTPUT
     {"status":"error","error":"..."}
     {"status":"error","error":"policy denied: <reason>","denied":[{"tool":"bash","reason":"..."}]}   (exit 6)
   In text mode errors go to stderr and the exit code decides. --full implies
-  --json and adds profile, model, turns, duration_ms, usage and tool_calls.
+  --json and adds profile, model, turns, duration_ms, usage and tool_calls
+  (including partial turns, usage and tool_calls when a run aborts mid-way).
   --schema FILE|JSON validates the final answer against a JSON Schema (with
   automatic repair retries) across every backend; in --json mode the parsed
   value is also returned in "data".
@@ -108,8 +109,10 @@ IMPORT
 AUDIT
   One JSONL record per request in $ASKX_HOME/audit/YYYY-MM-DD.jsonl: ids, profile, model,
   endpoint host, timing, status, exit, turns, token usage, tool calls (allow/deny, path,
-  bash command with secrets redacted), changed files, errors. Prompt/answer only with
-  --audit-content true. --audit-retention-days N prunes old files.
+  bash command with secrets redacted), changed files, errors. Partial turns, usage and tool
+  calls from completed turns are preserved even when a run aborts (policy denial, endpoint
+  error or --max-turns limit). Prompt/answer only with --audit-content true.
+  --audit-retention-days N prunes old files.
   askx audit list [-n N] | show REQUEST_ID|SESSION_ID | path
 
 EXIT

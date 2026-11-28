@@ -17,6 +17,8 @@ func addUsage(a any, b tn.Usage) tn.Usage {
 		PromptTokens:     cur.PromptTokens + b.PromptTokens,
 		CompletionTokens: cur.CompletionTokens + b.CompletionTokens,
 		TotalTokens:      cur.TotalTokens + b.TotalTokens,
+		CacheReadTokens:  cur.CacheReadTokens + b.CacheReadTokens,
+		CacheWriteTokens: cur.CacheWriteTokens + b.CacheWriteTokens,
 	}
 }
 
