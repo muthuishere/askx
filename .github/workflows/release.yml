@@ -1,0 +1,80 @@
+# Release: tag vX.Y.Z (or workflow_dispatch) -> build binaries via GoReleaser
+# -> publish @muthuishere/askx to npm via OIDC Trusted Publishing (tokenless).
+#
+# One-time setup on npmjs.com (Package -> Settings -> Trusted Publisher -> GitHub Actions):
+#   Organization/User: muthuishere
+#   Repository:        askx
+#   Workflow filename: release.yml
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish to npm (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write # goreleaser publishes GitHub Release + binaries
+  id-token: write # OIDC trusted publishing for npm (tokenless)
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # OIDC trusted publishing requires npm >= 11.5.
+      - run: npm install -g npm@latest && npm --version
+
+      - name: gate
+        run: go vet ./... && go test -count=1 ./...
+
+      - name: resolve tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "ver=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: build all platforms + publish GitHub Release
+        if: github.event_name == 'push'
+        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        with:
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: sync npm package version & README
+        run: |
+          cd npm
+          npm version "${{ steps.tag.outputs.ver }}" --no-git-tag-version --allow-same-version
+          cp ../README.md README.md
+
+      - name: publish @muthuishere/askx via OIDC
+        run: |
+          VER="${{ steps.tag.outputs.ver }}"
+          if npm view "@muthuishere/askx@$VER" version >/dev/null 2>&1; then
+            echo "= @muthuishere/askx@$VER already published — skipping"
+            exit 0
+          fi
+          cd npm
+          npm publish --access public --provenance
