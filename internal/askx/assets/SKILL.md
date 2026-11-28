@@ -121,6 +121,14 @@ Records ids, profile, model, timing, turns, token usage, tool calls with allow/d
 Partial turns, usage and tool calls from completed turns are preserved in both audit records and `--full` output even when a run aborts mid-way (policy denial, endpoint error or `--max-turns` limit).
 No prompt or answer text unless the profile sets --audit-content true.
 
+## Warm daemon
+
+    askx warm start [--ttl 10m]     start the per-$ASKX_HOME warm daemon (auto-exits after idle TTL)
+    askx warm status                inspect daemon state and warm ACP/CLI sessions
+    askx warm stop                  stop the daemon and clean up child process groups
+
+When the warm daemon is running, `askx -p <acp-or-claude-profile>` reuses a persistent warm ACP or stream-json CLI child process over a local `0600` IPC socket instead of paying cold-start latency on every call; concurrent calls to the same profile are serialized safely. When stopped, `askx` transparently falls back to a cold spawn.
+
 ## Help
 
-askx help [output|tools|permissions|profiles|templates|import|audit|exit]
+askx help [output|tools|permissions|profiles|templates|import|audit|warm|exit]

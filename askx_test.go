@@ -421,6 +421,37 @@ func TestLibraryBudgetGuardrails(t *testing.T) {
 	}
 }
 
+func TestLibraryWarmServerLifecycle(t *testing.T) {
+	homeDir := t.TempDir()
+
+	st, err := askx.GetWarmStatus(context.Background(), homeDir)
+	if err != nil || st.Running {
+		t.Fatalf("expected stopped initially, got st=%+v err=%v", st, err)
+	}
+
+	ws, err := askx.StartWarmServer(context.Background(), askx.WarmOptions{Home: homeDir})
+	if err != nil {
+		t.Fatalf("StartWarmServer: %v", err)
+	}
+	defer ws.Stop()
+
+	st, err = askx.GetWarmStatus(context.Background(), homeDir)
+	if err != nil || !st.Running || st.PID == 0 {
+		t.Fatalf("expected running warm server, got st=%+v err=%v", st, err)
+	}
+
+	stopRes, err := askx.WarmStop(context.Background(), homeDir)
+	if err != nil || !stopRes.Stopped {
+		t.Fatalf("WarmStop: res=%+v err=%v", stopRes, err)
+	}
+	<-ws.Done()
+
+	st, err = askx.GetWarmStatus(context.Background(), homeDir)
+	if err != nil || st.Running {
+		t.Fatalf("expected stopped after WarmStop, got st=%+v err=%v", st, err)
+	}
+}
+
 func contains(s, sub string) bool {
 	return len(s) >= len(sub) && (s == sub || indexStr(s, sub) >= 0)
 }

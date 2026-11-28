@@ -8,10 +8,11 @@ USAGE
   askx audit list [-n N] | show ID | path
   askx session list [--long] | delete ID | path
   askx template list | show NAME | path
+  askx warm start [--ttl 10m] | stop | status  local daemon holding warm ACP/CLI sessions
   askx install [--dir DIR]... | uninstall   put the agent skill where agents read skills
   askx skill                             print the agent skill
   askx help [TOPIC] | version
-  topics: output tools permissions profiles templates import audit exit
+  topics: output tools permissions profiles templates import audit warm exit
 
 OUTPUT
   Default is PLAIN TEXT: the answer, nothing else. Scripts pass --json for the
@@ -134,6 +135,17 @@ AUDIT
   run aborts (policy denial, endpoint error, --max-turns or budget limit). Prompt/answer only
   with --audit-content true. --audit-retention-days N prunes old files.
   askx audit list [-n N] | show REQUEST_ID|SESSION_ID | path
+
+WARM
+  askx warm start [--ttl 10m] [--foreground]   start the per-$ASKX_HOME warm daemon
+  askx warm status                             show daemon state and active warm sessions
+  askx warm stop                               stop the daemon and clean up child process groups
+  When running, askx routes ACP profiles (devin acp, opencode acp, custom ACP) and warm
+  stream-json CLI profiles (claude preset / stream-json) through the local IPC daemon
+  (0600 Unix domain socket on Linux/macOS; 127.0.0.1 loopback + 0600 token file on Windows)
+  to amortise cold-start latency. Concurrent requests to the same profile are serialized.
+  When the daemon is not running, askx transparently falls back to a cold spawn. The daemon
+  auto-exits after the idle --ttl (default 10m).
 
 EXIT
   0 ok  1 model/endpoint/tool error  2 usage  3 config/profile  4 stopped by a limit (max turns / budget)  5 file I/O

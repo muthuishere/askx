@@ -692,15 +692,22 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	var client *tn.Client
 	switch p.Style {
 	case "acp":
-		acpClient, modelLabel, err := buildACPClient(ctx, p, effectiveDir, req.Verbose)
-		if err != nil {
-			return finish(ExitError, "", nil, nil, err)
+		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
+		var modelLabel string
+		if wg, ml, ok := tryWarmGenerate(ctx, h, name, p, effectiveDir); ok {
+			gen, modelLabel = wg, ml
+		} else {
+			acpClient, ml, err := buildACPClient(ctx, p, effectiveDir, req.Verbose)
+			if err != nil {
+				return finish(ExitError, "", nil, nil, err)
+			}
+			defer acpClient.Close()
+			gen, modelLabel = acpClient.Generate, ml
 		}
-		defer acpClient.Close()
 		p.Model, rec.Model = modelLabel, modelLabel
 		ioOpts := tn.InProcessOptions{
 			Model:        modelLabel,
-			Generate:     acpClient.Generate,
+			Generate:     gen,
 			SystemPrompt: sys,
 			MaxTurns:     p.MaxTurns,
 			TimeoutMs:    p.TimeoutMs,
@@ -713,14 +720,21 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 		}
 		client = tn.CreateInProcessClient(ioOpts)
 	case "cli":
-		ca, modelLabel, err := buildCLIAdapter(p, effectiveDir)
-		if err != nil {
-			return finish(ExitConfig, "", nil, nil, fmt.Errorf("%w: %v", ErrConfig, err))
+		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
+		var modelLabel string
+		if wg, ml, ok := tryWarmGenerate(ctx, h, name, p, effectiveDir); ok {
+			gen, modelLabel = wg, ml
+		} else {
+			ca, ml, err := buildCLIAdapter(p, effectiveDir)
+			if err != nil {
+				return finish(ExitConfig, "", nil, nil, fmt.Errorf("%w: %v", ErrConfig, err))
+			}
+			gen, modelLabel = ca.Generate, ml
 		}
 		p.Model, rec.Model = modelLabel, modelLabel
 		ioOpts := tn.InProcessOptions{
 			Model:        modelLabel,
-			Generate:     ca.Generate,
+			Generate:     gen,
 			SystemPrompt: sys,
 			MaxTurns:     p.MaxTurns,
 			TimeoutMs:    p.TimeoutMs,
