@@ -1,0 +1,95 @@
+// Package askx provides a Go library API for running completion and tool-using
+// requests across OpenAI/Anthropic HTTP endpoints, ToolNexus ACP agents, and
+// custom CLI adapters — with host-owned tools, MCP servers, skills, permission
+// guardrails, validated JSON Schema output, and audit logging.
+package askx
+
+import (
+	"context"
+
+	iaskx "github.com/muthuishere/askx/internal/askx"
+)
+
+// Exit codes matching the askx CLI.
+const (
+	ExitOK         = iaskx.ExitOK
+	ExitError      = iaskx.ExitError
+	ExitUsage      = iaskx.ExitUsage
+	ExitConfig     = iaskx.ExitConfig
+	ExitIncomplete = iaskx.ExitIncomplete
+	ExitIO         = iaskx.ExitIO
+	ExitDenied     = iaskx.ExitDenied
+)
+
+// Sentinel errors returned by library functions.
+var (
+	ErrPolicyDenied = iaskx.ErrPolicyDenied
+	ErrConfig       = iaskx.ErrConfig
+	ErrIncomplete   = iaskx.ErrIncomplete
+	ErrIO           = iaskx.ErrIO
+	ErrUsage        = iaskx.ErrUsage
+)
+
+// Core configuration, request, and result types.
+type (
+	Config            = iaskx.Config
+	Profile           = iaskx.Profile
+	Permissions       = iaskx.Permissions
+	Audit             = iaskx.Audit
+	ToolEvent         = iaskx.ToolEvent
+	Record            = iaskx.Record
+	Denial            = iaskx.Denial
+	PolicyDeniedError = iaskx.PolicyDeniedError
+	Request           = iaskx.Request
+	Result            = iaskx.Result
+	SessionInfo       = iaskx.SessionInfo
+	InitOptions       = iaskx.InitOptions
+	InitResult        = iaskx.InitResult
+	DoctorOptions     = iaskx.DoctorOptions
+	DoctorResult      = iaskx.DoctorResult
+	DoctorCheck       = iaskx.DoctorCheck
+)
+
+// DefaultHome returns the default askx config directory ($ASKX_HOME,
+// $XDG_CONFIG_HOME/askx, or ~/.config/askx).
+func DefaultHome(env func(string) string) string { return iaskx.DefaultHome(env) }
+
+// LoadConfig loads profiles.yaml (or migrates config.json / returns seed defaults).
+func LoadConfig(homeDir string) (*Config, error) { return iaskx.LoadConfigFile(homeDir) }
+
+// SaveConfig writes profiles.yaml with 0600 permissions.
+func SaveConfig(homeDir string, cfg *Config) error { return iaskx.SaveConfigFile(homeDir, cfg) }
+
+// Init auto-discovers local OpenAI-compatible servers, installed agent CLIs,
+// and standard API key env vars and writes them into profiles.yaml.
+func Init(ctx context.Context, opts InitOptions) (*InitResult, error) {
+	return iaskx.RunInitLib(ctx, opts)
+}
+
+// Doctor checks every configured profile for reachability, binaries, env vars,
+// MCP config, and skills directories.
+func Doctor(ctx context.Context, opts DoctorOptions) (*DoctorResult, error) {
+	return iaskx.RunDoctorLib(ctx, opts)
+}
+
+// Ask executes one completion/agent request using the configured profile,
+// host-owned tools/MCP/skills, permission policy, optional JSON Schema
+// validation, and audit logging. Safe for concurrent use.
+func Ask(ctx context.Context, req Request) (*Result, error) {
+	return iaskx.Execute(ctx, req)
+}
+
+// ListSessions lists stored conversation sessions in homeDir.
+func ListSessions(homeDir string, includeCount bool) ([]SessionInfo, error) {
+	return iaskx.ListSessions(homeDir, includeCount)
+}
+
+// DeleteSession deletes a stored conversation session by id (idempotent).
+func DeleteSession(homeDir, id string) error {
+	return iaskx.DeleteSession(homeDir, id)
+}
+
+// ReadAudit returns all audit records stored under homeDir.
+func ReadAudit(homeDir string) ([]Record, error) {
+	return iaskx.ReadAuditRecords(homeDir)
+}
