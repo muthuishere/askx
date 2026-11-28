@@ -28,6 +28,8 @@ Do not use it for decisions that need your judgement, or for work that needs a s
     askx "write a README for this package" -f main.go -o README.md      # {"status":"ok","files":["README.md"]}
     askx "rename Foo to Bar in src/foo.go"                              # the model edits; you get files back
     askx --no-tools "translate to French: ..."                          # completion only
+    askx --stream "summarize in 3 bullets" -f notes.md                  # stream plain text deltas (zero ANSI)
+    askx --stream-json "inspect repo"                                   # NDJSON events: text, tool_call, tool_result, denied, done/error
     askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check this"
     askx --no-bash "..."                                                # tools without the shell
     askx --max-tokens-budget 4000 --max-cost 0.05 "..."                 # hard-stop with exit 4 on budget overrun
@@ -49,6 +51,11 @@ exit code decides. With --json you get one JSON line:
     {"status":"ok","answer":"done","files":["src/foo.go"]}
     {"status":"error","error":"..."}                      one actionable line
     {"status":"error","error":"policy denied: ...","denied":[{"tool":"bash","reason":"..."}]}   exit 6
+
+For real-time output, use `--stream` (plain text deltas on stdout, zero ANSI escapes, trailing newline; errors on stderr)
+or `--stream-json` (one typed JSON event per line: `text`, `tool_call`, `tool_result`, `denied`, and final `done` or `error`).
+Streaming works on `openai`, `anthropic`, and `acp` profiles; one-shot `style: cli` profiles refuse streaming honestly (exit 3).
+Audit logs are still written cleanly at the end of streamed runs.
 
 Exit codes: 0 ok, 1 model/endpoint/tool error, 2 usage, 3 config/profile, 4 stopped by a limit (max turns or token/cost budget), 5 file I/O,
 6 a permission policy denied a tool call (the run stopped; do not retry the same action).

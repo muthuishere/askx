@@ -27,6 +27,14 @@ OUTPUT
   --max-tokens-budget N and --max-cost USD hard-stop multi-turn runs with exit 4
   (reason: "budget_exceeded") once cumulative tokens or estimated cost exceed the limit.
   CLI/ACP profiles that report zero token usage never falsely trigger a budget abort.
+  --stream streams assistant text deltas directly to stdout as they arrive
+  (plain text, zero ANSI escapes, trailing newline; errors on stderr).
+  --stream-json emits valid NDJSON (one JSON event per line) for CI and
+  orchestrators: {"type":"text","delta":"..."}, {"type":"tool_call",...},
+  {"type":"tool_result",...}, {"type":"denied",...}, and terminal
+  {"type":"done",...} or {"type":"error",...}. Streaming uses ToolNexus for
+  openai, anthropic, and acp profiles; one-shot style: cli profiles refuse
+  streaming honestly (exit 3).
   --schema FILE|JSON validates the final answer against a JSON Schema (with
   automatic repair retries) across every backend; in --json mode the parsed
   value is also returned in "data".

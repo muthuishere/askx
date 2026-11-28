@@ -92,8 +92,12 @@ type acpAdapter struct {
 func (a *acpAdapter) Close() error { return a.client.Close() }
 
 func (a *acpAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, error) {
+	return a.generateCtx(context.Background(), req)
+}
+
+func (a *acpAdapter) generateCtx(ctx context.Context, req tn.InProcessRequest) (tn.InProcessResponse, error) {
 	if len(req.Tools) == 0 {
-		return a.client.Generate(req)
+		return a.client.GenerateCtx(ctx, req)
 	}
 	sanitizedBody, mediaBlocks := extractMediaFromBody(req.Body)
 	body, err := json.MarshalIndent(sanitizedBody, "", "  ")
@@ -111,7 +115,7 @@ func (a *acpAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 			blocks = append(blocks, mediaBlocks...)
 			content = blocks
 		}
-		res, err := a.client.Generate(tn.InProcessRequest{
+		res, err := a.client.GenerateCtx(ctx, tn.InProcessRequest{
 			Model:    req.Model,
 			Messages: []any{map[string]any{"role": "user", "content": content}},
 		})
@@ -197,6 +201,20 @@ func extractMediaFromBody(body map[string]any) (map[string]any, []any) {
 	}
 	out["messages"] = clonedMsgs
 	return out, media
+}
+
+func (a *acpAdapter) GenerateStream(ctx context.Context, req tn.InProcessRequest, emit func(tn.StreamEvent)) (tn.InProcessResponse, error) {
+	if len(req.Tools) == 0 {
+		return a.client.GenerateStream(ctx, req, emit)
+	}
+	res, err := a.generateCtx(ctx, req)
+	if err != nil {
+		return tn.InProcessResponse{}, err
+	}
+	if emit != nil && res.Content != "" && len(res.ToolCalls) == 0 {
+		emit(tn.StreamEvent{Type: "text", Delta: res.Content})
+	}
+	return res, nil
 }
 
 // buildACPClient starts a warm ToolNexus ACP session from a profile.

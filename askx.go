@@ -42,6 +42,7 @@ type (
 	PolicyDeniedError = iaskx.PolicyDeniedError
 	Request           = iaskx.Request
 	Result            = iaskx.Result
+	StreamEvent       = iaskx.StreamEvent
 	SessionInfo       = iaskx.SessionInfo
 	InitOptions       = iaskx.InitOptions
 	InitResult        = iaskx.InitResult
@@ -83,6 +84,15 @@ func Doctor(ctx context.Context, opts DoctorOptions) (*DoctorResult, error) {
 // host-owned tools/MCP/skills, permission policy, optional JSON Schema
 // validation, and audit logging. Safe for concurrent use.
 func Ask(ctx context.Context, req Request) (*Result, error) {
+	return iaskx.Execute(ctx, req)
+}
+
+// AskStream executes one streaming request, invoking onEvent for each
+// incremental event (text, tool_call, tool_result, denied) and a final
+// done or error event, while still returning the complete Result.
+// Safe for concurrent use.
+func AskStream(ctx context.Context, req Request, onEvent func(StreamEvent)) (*Result, error) {
+	req.OnEvent = onEvent
 	return iaskx.Execute(ctx, req)
 }
 
