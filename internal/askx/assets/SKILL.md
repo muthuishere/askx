@@ -22,6 +22,8 @@ Do not use it for decisions that need your judgement, or for work that needs a s
 ## Call it
 
     askx "summarize in 3 bullets" -f notes.md
+    askx "describe this diagram" -f diagram.png                         # image attachment (png/jpg/jpeg/webp/gif)
+    askx "extract key terms" -f notes.md -f spec.pdf                    # mix text files, images and PDFs in order
     git diff | askx "write a one-paragraph commit message"
     askx "write a README for this package" -f main.go -o README.md      # {"status":"ok","files":["README.md"]}
     askx "rename Foo to Bar in src/foo.go"                              # the model edits; you get files back
@@ -32,7 +34,7 @@ Do not use it for decisions that need your judgement, or for work that needs a s
     askx --session s1 "draft the intro"; askx --session s1 "shorter"    # resume a conversation
     askx session list --long; askx session delete s1                     # manage stored sessions
 
-Input order: prompt words, then each -f FILE, then piped stdin. Add output instructions with --system "...".
+Input order: prompt words, then each -f FILE (text files inlined, images `.png`/`.jpg`/`.jpeg`/`.webp`/`.gif` and `.pdf` sent as multimodal parts), then piped stdin. Audit logs never dump base64 payloads. Add output instructions with --system "...".
 
 ## Read the result
 

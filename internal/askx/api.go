@@ -412,11 +412,11 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	if req.Prompt != "" {
 		pos = []string{req.Prompt}
 	}
-	prompt, perr := buildPrompt(pos, files, IO{})
+	inp, perr := buildInput(pos, files, IO{})
 	if perr != nil {
 		return &Result{ExitCode: ExitIO}, fmt.Errorf("%w: %v", ErrIO, perr)
 	}
-	if strings.TrimSpace(prompt) == "" {
+	if inp.empty() {
 		return &Result{ExitCode: ExitUsage}, fmt.Errorf("%w: prompt or files required", ErrUsage)
 	}
 
@@ -445,7 +445,7 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			rec.Error = errOut.Error()
 		}
 		if p.Audit != nil && p.Audit.LogContent {
-			rec.Prompt = prompt
+			rec.Prompt = inp.auditPrompt()
 			rec.Answer = ans
 		}
 		_ = writeAudit(h, p.Audit, rec)
@@ -659,12 +659,7 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 		client = tn.CreateClient(co)
 	}
 
-	var res tn.RunResult
-	if req.Session != "" {
-		res, err = client.Ask(ctx, prompt, tk, req.Session)
-	} else {
-		res, err = client.Run(ctx, prompt, tk)
-	}
+	res, err := runClientInput(ctx, client, inp, tk, req.Session)
 	rec.Turns, rec.Usage = res.Turns, res.Usage
 	for k := range changed {
 		rec.Files = append(rec.Files, k)

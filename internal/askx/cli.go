@@ -170,8 +170,8 @@ func ask(args []string, o IO) int {
 	fs.StringVar(&f.baseURL, "base-url", "", "override the profile's endpoint")
 	fs.StringVar(&f.style, "style", "", "openai | anthropic | acp | cli")
 	fs.StringVar(&f.keyEnv, "key-env", "", "NAME of the env var holding the API key")
-	fs.Var(&f.files, "f", "input file (repeatable)")
-	fs.Var(&f.files, "file", "input file (repeatable)")
+	fs.Var(&f.files, "f", "input file: text, image (.png/.jpg/.jpeg/.webp/.gif), or .pdf (repeatable)")
+	fs.Var(&f.files, "file", "input file: text, image (.png/.jpg/.jpeg/.webp/.gif), or .pdf (repeatable)")
 	fs.StringVar(&f.out, "o", "", "write the answer to this file; stdout gets {status, files}")
 	fs.StringVar(&f.out, "out", "", "same as -o")
 	fs.StringVar(&f.session, "session", "", "session id: continue (or start) a stored conversation")
@@ -300,11 +300,11 @@ func ask(args []string, o IO) int {
 		toolsOn = true
 	}
 
-	prompt, perr := buildPrompt(pos, f.files, o)
+	inp, perr := buildInput(pos, f.files, o)
 	if perr != nil {
 		return bad(ExitIO, "%v", perr)
 	}
-	if strings.TrimSpace(prompt) == "" {
+	if inp.empty() {
 		return bad(ExitUsage, "no input: give a prompt, -f FILE, or pipe stdin")
 	}
 
@@ -323,7 +323,7 @@ func ask(args []string, o IO) int {
 			r.Session = f.session
 		}
 		if p.Audit != nil && p.Audit.LogContent {
-			rec.Prompt = prompt
+			rec.Prompt = inp.auditPrompt()
 			if r.Answer != nil {
 				rec.Answer = *r.Answer
 			}
@@ -553,12 +553,7 @@ func ask(args []string, o IO) int {
 		}
 		client = tn.CreateClient(co)
 	}
-	var res tn.RunResult
-	if f.session != "" {
-		res, err = client.Ask(ctx, prompt, tk, f.session)
-	} else {
-		res, err = client.Run(ctx, prompt, tk)
-	}
+	res, err := runClientInput(ctx, client, inp, tk, f.session)
 	rec.Turns, rec.Usage = res.Turns, res.Usage
 	for k := range changed {
 		rec.Files = append(rec.Files, k)
@@ -633,32 +628,6 @@ func ask(args []string, o IO) int {
 }
 
 const defaultSystem = "Answer briefly and naturally; never pad. Use a tool only when the task needs it (reading or changing files, running a command); a plain question gets a plain answer. When you create or change files, do it with the tools and reply with one short line."
-
-func buildPrompt(pos []string, files []string, o IO) (string, error) {
-	var b strings.Builder
-	b.WriteString(strings.Join(pos, " "))
-	for _, p := range files {
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return "", fmt.Errorf("read input %s: %v", p, err)
-		}
-		fmt.Fprintf(&b, "\n\n<file path=%q>\n%s\n</file>", p, data)
-	}
-	if o.StdinPiped && o.Stdin != nil {
-		data, err := io.ReadAll(o.Stdin)
-		if err != nil {
-			return "", fmt.Errorf("read stdin: %v", err)
-		}
-		if s := strings.TrimSpace(string(data)); s != "" {
-			if b.Len() == 0 {
-				b.WriteString(s)
-			} else {
-				fmt.Fprintf(&b, "\n\n<stdin>\n%s\n</stdin>", s)
-			}
-		}
-	}
-	return strings.TrimSpace(b.String()), nil
-}
 
 func writeFile(p, s string) error {
 	if d := filepath.Dir(p); d != "" {

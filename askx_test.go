@@ -196,6 +196,82 @@ func TestLibraryConcurrentAskRaceSafe(t *testing.T) {
 	}
 }
 
+func TestLibraryMultimodalFiles(t *testing.T) {
+	homeDir := t.TempDir()
+	workDir := t.TempDir()
+	notesPath := filepath.Join(workDir, "notes.txt")
+	imgPath := filepath.Join(workDir, "diagram.png")
+	pdfPath := filepath.Join(workDir, "spec.pdf")
+	if err := os.WriteFile(notesPath, []byte("context notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(imgPath, []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pdfPath, []byte("%PDF-1.4\n%%EOF\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var gotParts []any
+	srv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
+		msgs, _ := body["messages"].([]any)
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if m, ok := msgs[i].(map[string]any); ok && m["role"] == "user" {
+				gotParts, _ = m["content"].([]any)
+				break
+			}
+		}
+		return map[string]any{"role": "assistant", "content": "multimodal-lib-ok"}
+	})
+
+	cfg := &askx.Config{
+		DefaultProfile: "mock",
+		Profiles: map[string]*askx.Profile{
+			"mock": {
+				BaseURL: srv.URL + "/v1",
+				Style:   "openai",
+				Model:   "mock-model",
+				Audit:   &askx.Audit{LogContent: true},
+			},
+		},
+	}
+	if err := askx.SaveConfig(homeDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := askx.Ask(context.Background(), askx.Request{
+		Home:    homeDir,
+		Workdir: workDir,
+		NoTools: true,
+		Prompt:  "analyze",
+		Files:   []string{notesPath, imgPath, pdfPath},
+	})
+	if err != nil || res.Answer != "multimodal-lib-ok" {
+		t.Fatalf("Ask multimodal: err=%v res=%#v", err, res)
+	}
+	if len(gotParts) != 3 {
+		t.Fatalf("expected 3 parts [text, image_url, file], got %d: %#v", len(gotParts), gotParts)
+	}
+	if p1, _ := gotParts[1].(map[string]any); p1["type"] != "image_url" {
+		t.Fatalf("part[1] expected image_url, got %#v", p1)
+	}
+	if p2, _ := gotParts[2].(map[string]any); p2["type"] != "file" {
+		t.Fatalf("part[2] expected file, got %#v", p2)
+	}
+
+	// Missing attachment returns ErrIO and ExitIO.
+	badRes, badErr := askx.Ask(context.Background(), askx.Request{
+		Home:    homeDir,
+		Workdir: workDir,
+		NoTools: true,
+		Prompt:  "analyze",
+		Files:   []string{filepath.Join(workDir, "nope.png")},
+	})
+	if !errors.Is(badErr, askx.ErrIO) || badRes.ExitCode != askx.ExitIO {
+		t.Fatalf("expected ErrIO/ExitIO, got err=%v code=%d", badErr, badRes.ExitCode)
+	}
+}
+
 func contains(s, sub string) bool {
 	return len(s) >= len(sub) && (s == sub || indexStr(s, sub) >= 0)
 }

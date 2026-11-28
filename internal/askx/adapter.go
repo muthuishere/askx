@@ -95,7 +95,8 @@ func (a *acpAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 	if len(req.Tools) == 0 {
 		return a.client.Generate(req)
 	}
-	body, err := json.MarshalIndent(req.Body, "", "  ")
+	sanitizedBody, mediaBlocks := extractMediaFromBody(req.Body)
+	body, err := json.MarshalIndent(sanitizedBody, "", "  ")
 	if err != nil {
 		return tn.InProcessResponse{}, fmt.Errorf("acp adapter: encode request: %w", err)
 	}
@@ -103,9 +104,16 @@ func (a *acpAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 	var lastCause error
 	for attempt := 0; attempt <= a.repairs; attempt++ {
 		prompt := buildCLIAdapterPrompt(body, lastBad, lastCause)
+		var content any = prompt
+		if len(mediaBlocks) > 0 {
+			blocks := make([]any, 0, 1+len(mediaBlocks))
+			blocks = append(blocks, map[string]any{"type": "text", "text": prompt})
+			blocks = append(blocks, mediaBlocks...)
+			content = blocks
+		}
 		res, err := a.client.Generate(tn.InProcessRequest{
 			Model:    req.Model,
-			Messages: []any{map[string]any{"role": "user", "content": prompt}},
+			Messages: []any{map[string]any{"role": "user", "content": content}},
 		})
 		if err != nil {
 			return tn.InProcessResponse{}, err
@@ -118,6 +126,77 @@ func (a *acpAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 		lastBad, lastCause = res.Content, parseErr
 	}
 	return tn.InProcessResponse{}, fmt.Errorf("acp adapter: reply failed validation after %d repair(s): %w", a.repairs, lastCause)
+}
+
+// extractMediaFromBody returns a copy of body where OpenAI multimodal content
+// blocks (image_url, file, input_audio) are replaced with concise text
+// placeholders so base64 data never inflates the JSON prompt, and returns those
+// blocks separately so ACPClient.Generate can emit native ACP image/resource
+// blocks.
+func extractMediaFromBody(body map[string]any) (map[string]any, []any) {
+	if body == nil {
+		return nil, nil
+	}
+	msgs, ok := body["messages"].([]any)
+	if !ok || len(msgs) == 0 {
+		return body, nil
+	}
+	var media []any
+	clonedMsgs := make([]any, len(msgs))
+	changed := false
+	for i, raw := range msgs {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			clonedMsgs[i] = raw
+			continue
+		}
+		parts, ok := m["content"].([]any)
+		if !ok {
+			clonedMsgs[i] = raw
+			continue
+		}
+		var newParts []any
+		msgChanged := false
+		for _, item := range parts {
+			blk, ok := item.(map[string]any)
+			if !ok {
+				newParts = append(newParts, item)
+				continue
+			}
+			t, _ := blk["type"].(string)
+			switch t {
+			case "image_url", "file", "input_audio":
+				media = append(media, blk)
+				newParts = append(newParts, map[string]any{
+					"type": "text",
+					"text": fmt.Sprintf("[attached %s block]", t),
+				})
+				msgChanged = true
+			default:
+				newParts = append(newParts, item)
+			}
+		}
+		if msgChanged {
+			cp := make(map[string]any, len(m))
+			for k, v := range m {
+				cp[k] = v
+			}
+			cp["content"] = newParts
+			clonedMsgs[i] = cp
+			changed = true
+		} else {
+			clonedMsgs[i] = raw
+		}
+	}
+	if !changed {
+		return body, nil
+	}
+	out := make(map[string]any, len(body))
+	for k, v := range body {
+		out[k] = v
+	}
+	out["messages"] = clonedMsgs
+	return out, media
 }
 
 // buildACPClient starts a warm ToolNexus ACP session from a profile.

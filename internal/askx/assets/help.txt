@@ -28,6 +28,10 @@ OUTPUT
   File content is never echoed. Nothing is truncated: max_tokens is unset unless you set it,
   and replies cut by the model's length limit are continued.
   INPUT: PROMPT words, -f FILE (repeatable) and piped stdin are joined in that order.
+  -f detects images (.png, .jpg, .jpeg, .webp, .gif) and PDFs (.pdf) and attaches them
+  as structured multimodal parts (base64 + MIME type, including native ACP blocks) rather
+  than inlining binary bytes as text. Other files are inlined as text unchanged. Audit logs
+  never record base64 attachment payloads.
 
 TOOLS
   ToolNexus builtins (read, write, edit, bash, grep, glob, ...) are ON by default; the model
