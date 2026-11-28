@@ -2,3 +2,7 @@
 /dist/
 npm/bin/askx
 npm/bin/askx.exe
+site/node_modules/
+site/dist/
+site/.astro/
+
