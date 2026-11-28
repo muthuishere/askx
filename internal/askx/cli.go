@@ -91,6 +91,8 @@ func Main(args []string, o IO) int {
 			return auditCmd(args[1:], o)
 		case "session":
 			return sessionCmd(args[1:], o)
+		case "warm":
+			return warmCmd(args[1:], o)
 		case "help", "-h", "--help":
 			t := ""
 			if len(args) > 1 {
@@ -497,19 +499,26 @@ func ask(args []string, o IO) int {
 	var client *tn.Client
 	switch p.Style {
 	case "acp":
-		var acpStderr io.Writer
-		if f.verbose {
-			acpStderr = o.Stderr
+		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
+		var modelLabel string
+		if wg, ml, ok := tryWarmGenerate(ctx, h, name, p, cwd); ok {
+			gen, modelLabel = wg, ml
+		} else {
+			var acpStderr io.Writer
+			if f.verbose {
+				acpStderr = o.Stderr
+			}
+			acpClient, ml, err := buildACPClient(ctx, p, cwd, acpStderr)
+			if err != nil {
+				return finish(ExitError, response{Status: "error", Error: concise(err)})
+			}
+			defer acpClient.Close()
+			gen, modelLabel = acpClient.Generate, ml
 		}
-		acpClient, modelLabel, err := buildACPClient(ctx, p, cwd, acpStderr)
-		if err != nil {
-			return finish(ExitError, response{Status: "error", Error: concise(err)})
-		}
-		defer acpClient.Close()
 		p.Model, rec.Model = modelLabel, modelLabel
 		ioOpts := tn.InProcessOptions{
 			Model:        modelLabel,
-			Generate:     acpClient.Generate,
+			Generate:     gen,
 			SystemPrompt: sys,
 			MaxTurns:     p.MaxTurns,
 			TimeoutMs:    p.TimeoutMs,
@@ -521,14 +530,21 @@ func ask(args []string, o IO) int {
 		}
 		client = tn.CreateInProcessClient(ioOpts)
 	case "cli":
-		ca, modelLabel, err := buildCLIAdapter(p, cwd)
-		if err != nil {
-			return finish(ExitConfig, response{Status: "error", Error: err.Error()})
+		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
+		var modelLabel string
+		if wg, ml, ok := tryWarmGenerate(ctx, h, name, p, cwd); ok {
+			gen, modelLabel = wg, ml
+		} else {
+			ca, ml, err := buildCLIAdapter(p, cwd)
+			if err != nil {
+				return finish(ExitConfig, response{Status: "error", Error: err.Error()})
+			}
+			gen, modelLabel = ca.Generate, ml
 		}
 		p.Model, rec.Model = modelLabel, modelLabel
 		ioOpts := tn.InProcessOptions{
 			Model:        modelLabel,
-			Generate:     ca.Generate,
+			Generate:     gen,
 			SystemPrompt: sys,
 			MaxTurns:     p.MaxTurns,
 			TimeoutMs:    p.TimeoutMs,

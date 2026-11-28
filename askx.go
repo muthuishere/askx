@@ -48,6 +48,11 @@ type (
 	DoctorOptions     = iaskx.DoctorOptions
 	DoctorResult      = iaskx.DoctorResult
 	DoctorCheck       = iaskx.DoctorCheck
+	WarmOptions       = iaskx.WarmOptions
+	WarmStatus        = iaskx.WarmStatus
+	WarmSessionInfo   = iaskx.WarmSessionInfo
+	WarmStopResult    = iaskx.WarmStopResult
+	WarmServer        = iaskx.WarmServer
 )
 
 // DefaultHome returns the default askx config directory ($ASKX_HOME,
@@ -92,4 +97,24 @@ func DeleteSession(homeDir, id string) error {
 // ReadAudit returns all audit records stored under homeDir.
 func ReadAudit(homeDir string) ([]Record, error) {
 	return iaskx.ReadAuditRecords(homeDir)
+}
+
+// StartWarmServer starts a local per-ASKX_HOME warm daemon in-process.
+func StartWarmServer(ctx context.Context, opts WarmOptions) (*WarmServer, error) {
+	return iaskx.StartWarmServer(ctx, opts)
+}
+
+// WarmStart ensures a background warm daemon is running for opts.Home.
+func WarmStart(ctx context.Context, opts WarmOptions) (*WarmStatus, error) {
+	return iaskx.WarmStartLib(ctx, opts)
+}
+
+// GetWarmStatus returns the live status of the warm daemon for homeDir.
+func GetWarmStatus(ctx context.Context, homeDir string) (*WarmStatus, error) {
+	return iaskx.WarmStatusLib(ctx, homeDir)
+}
+
+// WarmStop stops the warm daemon for homeDir and cleans up its child processes.
+func WarmStop(ctx context.Context, homeDir string) (*WarmStopResult, error) {
+	return iaskx.WarmStopLib(ctx, homeDir)
 }

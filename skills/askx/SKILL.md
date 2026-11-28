@@ -104,6 +104,14 @@ Precedence: flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > bui
 Records ids, profile, model, timing, tool calls with allow/deny, bash commands (redacted), changed files and errors.
 No prompt or answer text unless the profile sets --audit-content true.
 
+## Warm daemon
+
+    askx warm start [--ttl 10m]     start the per-$ASKX_HOME warm daemon (auto-exits after idle TTL)
+    askx warm status                inspect daemon state and warm ACP/CLI sessions
+    askx warm stop                  stop the daemon and clean up child process groups
+
+When the warm daemon is running, `askx -p <acp-or-claude-profile>` reuses a persistent warm ACP or stream-json CLI child process over a local `0600` IPC socket instead of paying cold-start latency on every call; concurrent calls to the same profile are serialized safely. When stopped, `askx` transparently falls back to a cold spawn.
+
 ## Help
 
-askx help [output|tools|permissions|profiles|import|audit|exit]
+askx help [output|tools|permissions|profiles|import|audit|warm|exit]
