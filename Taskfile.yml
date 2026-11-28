@@ -22,11 +22,13 @@ tasks:
       - cp internal/askx/assets/SKILL.md skills/askx/SKILL.md
 
   check:
-    desc: local gate (format, vet, tests, skill copies in sync)
+    desc: local gate (format, vet, skill copies in sync, cross-compile windows/linux, tests)
     cmds:
       - test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - go vet ./...
       - cmp internal/askx/assets/SKILL.md skills/askx/SKILL.md
+      - GOOS=windows GOARCH=amd64 go build ./...
+      - GOOS=linux GOARCH=amd64 go build ./...
       - task: test
 
   install:

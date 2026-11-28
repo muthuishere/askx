@@ -85,6 +85,8 @@ Profiles live in $ASKX_HOME/profiles.yaml; each has a style (`openai` | `anthrop
 
 ${VAR} resolves from the process env, then $ASKX_HOME/.env, then ~/.env; paths expand the same way.
 
+    askx init                                                       auto-discover Ollama, CLIs and API keys
+    askx doctor                                                     check all configured profiles
     askx profile list | show [NAME] | use NAME
     askx profile create NAME --base-url URL --model M [--token T|--key-env ENV_NAME]
     askx profile create NAME --style acp --preset devin|opencode [--model M] [--mode bypass]
