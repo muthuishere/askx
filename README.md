@@ -1,42 +1,84 @@
 # askx
 
-One completion request in, the answer out (plain text; `--json` for one JSON line). A thin CLI over ToolNexus for
-small local or approved models. Profiles live in `~/.config/askx/profiles.yaml`: endpoint, style, model, token
-(raw or `${VAR}`) or key_env, an mcp settings json and skills paths.
-Fundamental tools (read, write, edit, bash, grep, glob) are on by default, behind a permission policy and an audit log.
+[![Release](https://img.shields.io/github/v/release/muthuishere/askx)](https://github.com/muthuishere/askx/releases/latest)
+[![Go Reference](https://pkg.go.dev/badge/github.com/muthuishere/askx.svg)](https://pkg.go.dev/github.com/muthuishere/askx)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-38bdf8)](https://muthuishere.github.io/askx/)
 
-    scripts/install.sh                      # go install + agent skill (or: task install)
-    askx init && askx doctor                # auto-discover Ollama, CLIs, API keys & check health
-    askx profile edit default --base-url http://127.0.0.1:8080/v1 --model local --token '${MY_TOKEN}'
-    askx "summarize in 3 bullets" -f notes.md          # plain text answer
-    askx --json "summarize in 3 bullets" -f notes.md   # {"status":"ok","answer":"..."}
-    askx --full "rename Foo to Bar in src/foo.go"      # JSON with tool calls, usage, timing
-    askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check"
-    cat log.txt | askx "what failed?"
-    askx "write a README for this package" -f main.go -o README.md
-    askx profile import mine --from claude --dry-run
-    askx help [output|tools|permissions|profiles|import|audit|exit]
+**One completion CLI and Go library across OpenAI, Anthropic, Ollama, ACP agents (`devin`, `opencode`), and custom CLI adapters (`claude`, `devin`, `opencode`, `copilot`, `gemini`)** — with host-owned tools, MCP servers, skills, validated JSON Schema output, fallback chains, streaming, multimodal attachments, warm sessions, permission guardrails, and JSONL audit logs.
+
+Built on [ToolNexus](https://github.com/muthuishere/toolnexus). Single static `CGO_ENABLED=0` binary for **macOS, Linux, and Windows**.
+
+Docs site: **https://muthuishere.github.io/askx/**
+
+---
+
+## Install
+
+```sh
+go install github.com/muthuishere/askx/cmd/askx@v0.1.0
+askx init && askx doctor    # auto-discovers Ollama, installed CLIs & API keys
+```
+
+Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`), and Windows (`amd64`) are on the [Releases page](https://github.com/muthuishere/askx/releases/latest).
+
+## Quickstart
+
+```sh
+askx "summarize in 3 bullets" -f notes.md                    # plain text answer
+askx --json "summarize in 3 bullets" -f notes.md             # {"status":"ok","answer":"..."}
+askx --full "rename Foo to Bar in src/foo.go"                # JSON with tool calls, usage, timing
+askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check"
+askx --stream-json -p ollama "explain this diff"             # clean NDJSON events for CI
+askx -p ollama -f screenshot.png "what is on this screen?"   # multimodal image & PDF attachments
+askx -t pr-review -f diff.patch                              # named prompt templates
+askx warm start --ttl 10m                                    # keep ACP/CLI sessions warm
+cat log.txt | askx "what failed?"
+askx "write a README for this package" -f main.go -o README.md
+```
+
+## Features
+
+- **Unified multi-backend profiles (`~/.config/askx/profiles.yaml`)**: `openai`, `anthropic`, `acp` (warm JSON-RPC stdio via `toolnexus.LoadACP`), and `cli` (presets `claude`, `devin`, `opencode`, `copilot`, `gemini`, or any custom `command` + `args`).
+- **Host-owned tools, MCP & skills**: builtins (`read`, `write`, `edit`, `bash`, `grep`, `glob`), `mcp_config`, and `skills_dirs` always run on the host Toolkit under `askx`'s policy hooks — regardless of which backend answers.
+- **Validated structured output (`--schema FILE|JSON`)**: validates against JSON Schema with automatic repair retries across every backend; returns parsed `"data"` in `--json`/`--full`.
+- **Zero-config onboarding**: `askx init` probes local Ollama/OpenAI endpoints, installed CLIs, and standard env vars (storing `key_env` names only, never raw secrets); `askx doctor` checks every profile.
+- **Profile fallback chains**: `fallback: [ollama, claude-cli, openai]` retries on transport/provider/balance errors — never on policy denial (exit 6).
+- **Streaming**: `--stream` (plain text deltas, zero ANSI escapes) and `--stream-json` (typed NDJSON events: `text`, `tool_call`, `tool_result`, `denied`, `done`, `error`).
+- **Multimodal `-f`**: attaches `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, and `.pdf` as structured multimodal parts (including native ACP blocks); base64 payloads are scrubbed from audit logs.
+- **Named templates (`-t NAME`)**: reusable `~/.config/askx/templates/*.md` files with optional YAML frontmatter (`profile`, `schema`, `tools`, `system`, `max_turns`).
+- **Cross-platform warm daemon (`askx warm`)**: keeps local ACP/CLI sessions warm across separate CLI calls over `0600` IPC (Unix socket on macOS/Linux, authenticated loopback TCP on Windows).
+- **Guardrails, budgets & audit**: workdir symlink/hardlink confinement, destructive-command deny-list (hard stop exit 6), `--max-tokens-budget` / `--max-cost` (exit 4), and JSONL audit logs with partial usage preserved on aborts.
 
 ## Go Library
 
-`askx` is also an importable Go library (`go get github.com/muthuishere/askx`) for creating `profiles.yaml`, running `Init`/`Doctor`, and executing requests with host tools, MCP, skills, schemas, policy guardrails, and audit logs:
+```sh
+go get github.com/muthuishere/askx@v0.1.0
+```
 
 ```go
 import "github.com/muthuishere/askx"
 
 cfg, _ := askx.LoadConfig("")
-cfg.Profiles["local"] = &askx.Profile{BaseURL: "http://127.0.0.1:11434/v1", Style: "openai", Model: "qwen3.5:4b"}
+cfg.Profiles["local"] = &askx.Profile{
+    BaseURL:  "http://127.0.0.1:11434/v1",
+    Style:    "openai",
+    Model:    "qwen3.5:4b",
+    Fallback: []string{"claude-cli"},
+}
 _ = askx.SaveConfig("", cfg)
 
 res, err := askx.Ask(ctx, askx.Request{
-    Profile: "local",
-    Prompt:  "Summarize README.md",
-    Schema:  `{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}`,
+    Profile:         "local",
+    Prompt:          "Summarize README.md",
+    Schema:          `{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}`,
+    MaxTokensBudget: 25000,
 })
 ```
 
-See `examples/library/main.go`.
+See [examples/library/main.go](examples/library/main.go).
 
-Agent skill: skills/askx/SKILL.md (askx install puts it in each detected agent).
-Requirements: docs/REQUIREMENTS.md. ToolNexus and JevX notes: docs/TOOLNEXUS-NOTES.md.
-Gate: task check. Local release build: task release:snapshot (nothing is published).
+## Agent Skill & Development
+
+- Agent skill: [skills/askx/SKILL.md](skills/askx/SKILL.md) (`askx install` installs it into detected coding agents).
+- Local gate: `task check` (`gofmt`, `go vet`, `SKILL.md` sync, `GOOS=windows` + `GOOS=linux` cross-compile, unit tests).
+- Local release build: `task release:snapshot`.
