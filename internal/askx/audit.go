@@ -88,8 +88,10 @@ type Record struct {
 	DurationMs int64       `json:"duration_ms"`
 	Status     string      `json:"status"`
 	Exit       int         `json:"exit"`
+	Reason     string      `json:"reason,omitempty"`
 	Turns      int         `json:"turns,omitempty"`
 	Usage      any         `json:"usage,omitempty"`
+	CostUSD    float64     `json:"cost_usd,omitempty"`
 	ToolCalls  []ToolEvent `json:"tool_calls,omitempty"`
 	Files      []string    `json:"files,omitempty"`
 	Error      string      `json:"error,omitempty"`

@@ -30,6 +30,7 @@ Do not use it for decisions that need your judgement, or for work that needs a s
     askx --no-tools "translate to French: ..."                          # completion only
     askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check this"
     askx --no-bash "..."                                                # tools without the shell
+    askx --max-tokens-budget 4000 --max-cost 0.05 "..."                 # hard-stop with exit 4 on budget overrun
     askx -p hosted "..."                                                # another profile
     askx -t summarize -f notes.md                                       # run a named prompt template
     askx template list; askx template show summarize                    # inspect stored templates
@@ -49,8 +50,10 @@ exit code decides. With --json you get one JSON line:
     {"status":"error","error":"..."}                      one actionable line
     {"status":"error","error":"policy denied: ...","denied":[{"tool":"bash","reason":"..."}]}   exit 6
 
-Exit codes: 0 ok, 1 model/endpoint/tool error, 2 usage, 3 config/profile, 4 stopped by a limit (raise --max-turns), 5 file I/O,
+Exit codes: 0 ok, 1 model/endpoint/tool error, 2 usage, 3 config/profile, 4 stopped by a limit (max turns or token/cost budget), 5 file I/O,
 6 a permission policy denied a tool call (the run stopped; do not retry the same action).
+`--full` and audit JSONL record `reason` (`budget_exceeded`), accumulated `turns`, `usage`, and `cost_usd` when rates are set.
+CLI/ACP profiles that report zero token usage follow honest-zero behavior and never falsely trigger a budget abort.
 Never parse stderr: it carries diagnostics only (-v adds a trace).
 
 ## Permissions
@@ -96,7 +99,7 @@ ${VAR} resolves from the process env, then $ASKX_HOME/.env, then ~/.env; paths e
     askx profile create NAME --style acp --preset devin|opencode [--model M] [--mode bypass]
     askx profile create NAME --style cli --preset claude|devin|opencode|copilot|gemini [--model M]
     askx profile create NAME --style cli --command CMD [--arg A]... [--stdin true|false]
-    askx profile edit NAME --bash deny --deny-command 'git push' --max-turns 6
+    askx profile edit NAME --bash deny --deny-command 'git push' --max-turns 6 --max-tokens-budget 50000 --max-cost 0.25 --cost-per-1m-in 0.15 --cost-per-1m-out 0.60
     askx profile import NAME --from claude|codex|devin [--dry-run]      MCP servers + skills dirs, never credentials
 
 profile show redacts a raw token ("[set, hidden]"); a ${VAR} ref stays visible.
