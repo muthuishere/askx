@@ -48,6 +48,7 @@ type IO struct {
 type response struct {
 	Status string   `json:"status"`
 	Answer *string  `json:"answer,omitempty"`
+	Data   any      `json:"data,omitempty"`
 	Files  []string `json:"files,omitempty"`
 	Error  string   `json:"error,omitempty"`
 	// Denied lists every policy denial (exit 6).
@@ -148,11 +149,11 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 }
 
 type askFlags struct {
-	profile, model, baseURL, style, keyEnv, out, session, system, mcp string
-	files, skills, disable                                            multi
-	noTools, withTools, verbose, noBash, jsonOut, full, text          bool
-	workdir                                                           string
-	maxTurns, maxTokens, timeoutMs                                    int
+	profile, model, baseURL, style, keyEnv, out, session, system, mcp, schema string
+	files, skills, disable                                                    multi
+	noTools, withTools, verbose, noBash, jsonOut, full, text                  bool
+	workdir                                                                   string
+	maxTurns, maxTokens, timeoutMs                                            int
 }
 
 func ask(args []string, o IO) int {
@@ -171,6 +172,7 @@ func ask(args []string, o IO) int {
 	fs.StringVar(&f.out, "out", "", "same as -o")
 	fs.StringVar(&f.session, "session", "", "session id: continue (or start) a stored conversation")
 	fs.StringVar(&f.system, "system", "", "extra system instruction (e.g. output format)")
+	fs.StringVar(&f.schema, "schema", "", "JSON Schema (file path or inline JSON) to validate the final answer against")
 	fs.StringVar(&f.mcp, "with-mcp", "", "path to an mcp.json to add for this call")
 	fs.Var(&f.skills, "skills-dir", "skills directory to add (repeatable)")
 	fs.Var(&f.disable, "disable-tool", "drop a tool by name (repeatable)")
@@ -210,6 +212,13 @@ func ask(args []string, o IO) int {
 	expandVal(&f.workdir, lookup)
 	expandVal(&f.out, lookup)
 	expandVal(&f.mcp, lookup)
+	if !strings.HasPrefix(strings.TrimSpace(f.schema), "{") {
+		expandVal(&f.schema, lookup)
+	}
+	sc, scErr := loadSchema(f.schema)
+	if scErr != nil {
+		return bad(ExitConfig, "%v", scErr)
+	}
 	for i := range f.skills {
 		expandVal(&f.skills[i], lookup)
 	}
@@ -470,6 +479,9 @@ func ask(args []string, o IO) int {
 	if f.system != "" {
 		sys += " " + f.system
 	}
+	if sc != nil {
+		sys += "\n\n" + sc.systemInstruction()
+	}
 	var store tn.ConversationStore
 	if f.session != "" {
 		st, err := tn.NewFileConversationStore(filepath.Join(h, "sessions"))
@@ -567,6 +579,38 @@ func ask(args []string, o IO) int {
 	if res.Status == "pending" {
 		return finish(ExitError, response{Status: "error", Error: "a tool asked for input; askx is non-interactive"})
 	}
+	var parsedData any
+	if sc != nil {
+		repairs := p.Repairs
+		if repairs == 0 {
+			repairs = 2
+		} else if repairs < 0 {
+			repairs = 0
+		}
+		validJSON, val, verr := sc.validate(res.Text)
+		for attempt := 0; verr != nil && attempt < repairs; attempt++ {
+			rp := sc.repairPrompt(res.Text, verr)
+			var r2 tn.RunResult
+			var rerr error
+			if f.session != "" {
+				r2, rerr = client.Ask(ctx, rp, nil, f.session)
+			} else {
+				r2, rerr = client.Run(ctx, rp, nil)
+			}
+			rec.Turns += r2.Turns
+			rec.Usage = addUsage(rec.Usage, r2.Usage)
+			if rerr != nil {
+				return finish(ExitError, response{Status: "error", Error: concise(rerr), Files: rec.Files})
+			}
+			res.Text = r2.Text
+			validJSON, val, verr = sc.validate(res.Text)
+		}
+		if verr != nil {
+			return finish(ExitError, response{Status: "error", Error: "schema validation failed: " + verr.Error(), Files: rec.Files})
+		}
+		res.Text = validJSON
+		parsedData = val
+	}
 	if f.out != "" {
 		if err := writeFile(f.out, res.Text); err != nil {
 			return finish(ExitIO, response{Status: "error", Error: err.Error()})
@@ -575,13 +619,13 @@ func ask(args []string, o IO) int {
 		if !changed[rel] {
 			rec.Files = append(rec.Files, rel)
 		}
-		return finish(ExitOK, response{Status: "ok", Files: rec.Files})
+		return finish(ExitOK, response{Status: "ok", Data: parsedData, Files: rec.Files})
 	}
 	if len(rec.Files) > 0 && strings.TrimSpace(res.Text) == "" {
 		return finish(ExitOK, response{Status: "ok", Files: rec.Files})
 	}
 	ans := strings.TrimSpace(res.Text)
-	return finish(ExitOK, response{Status: "ok", Answer: &ans, Files: rec.Files})
+	return finish(ExitOK, response{Status: "ok", Answer: &ans, Data: parsedData, Files: rec.Files})
 }
 
 const defaultSystem = "Answer briefly and naturally; never pad. Use a tool only when the task needs it (reading or changing files, running a command); a plain question gets a plain answer. When you create or change files, do it with the tools and reply with one short line."

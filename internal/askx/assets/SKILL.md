@@ -26,6 +26,7 @@ Do not use it for decisions that need your judgement, or for work that needs a s
     askx "write a README for this package" -f main.go -o README.md      # {"status":"ok","files":["README.md"]}
     askx "rename Foo to Bar in src/foo.go"                              # the model edits; you get files back
     askx --no-tools "translate to French: ..."                          # completion only
+    askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check this"
     askx --no-bash "..."                                                # tools without the shell
     askx -p hosted "..."                                                # another profile
     askx --session s1 "draft the intro"; askx --session s1 "shorter"    # resume a conversation

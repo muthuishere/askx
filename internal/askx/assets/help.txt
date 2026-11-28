@@ -19,6 +19,9 @@ OUTPUT
     {"status":"error","error":"policy denied: <reason>","denied":[{"tool":"bash","reason":"..."}]}   (exit 6)
   In text mode errors go to stderr and the exit code decides. --full implies
   --json and adds profile, model, turns, duration_ms, usage and tool_calls.
+  --schema FILE|JSON validates the final answer against a JSON Schema (with
+  automatic repair retries) across every backend; in --json mode the parsed
+  value is also returned in "data".
   "session" is echoed when --session was passed. Diagnostics go to stderr (-v).
   File content is never echoed. Nothing is truncated: max_tokens is unset unless you set it,
   and replies cut by the model's length limit are continued.
