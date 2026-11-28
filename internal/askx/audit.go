@@ -6,8 +6,64 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
+
+	tn "github.com/muthuishere/toolnexus/golang"
 )
+
+// runMetrics tracks completed LLM turns and token usage via ToolNexus OnMetric
+// callbacks so aborted runs (policy denial, endpoint error) preserve partial
+// accounting even when RunResult is zeroed on error.
+type runMetrics struct {
+	mu             sync.Mutex
+	turns          int
+	usage          tn.Usage
+	runTotalTokens int
+}
+
+func (m *runMetrics) onMetric(ev tn.MetricEvent) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch ev.Event {
+	case "llm":
+		if ev.Status == "ok" {
+			m.turns++
+			m.usage.PromptTokens += ev.PromptTokens
+			m.usage.CompletionTokens += ev.CompletionTokens
+			m.usage.TotalTokens += ev.PromptTokens + ev.CompletionTokens
+		}
+	case "run":
+		if ev.TotalTokens > m.runTotalTokens {
+			m.runTotalTokens = ev.TotalTokens
+		}
+	}
+}
+
+func (m *runMetrics) resolve(res tn.RunResult) (int, tn.Usage) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	turns := res.Turns
+	if turns == 0 {
+		turns = m.turns
+	}
+	usage := res.Usage
+	if usage == (tn.Usage{}) && (m.usage != (tn.Usage{}) || m.runTotalTokens > 0) {
+		usage = m.usage
+		if m.runTotalTokens > usage.TotalTokens {
+			usage.TotalTokens = m.runTotalTokens
+		}
+	}
+	return turns, usage
+}
+
+func (m *runMetrics) reset() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.turns = 0
+	m.usage = tn.Usage{}
+	m.runTotalTokens = 0
+}
 
 // ToolEvent is one tool call as the auditor sees it: never the content.
 type ToolEvent struct {

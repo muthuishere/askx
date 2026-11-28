@@ -208,3 +208,160 @@ func indexStr(s, sub string) int {
 	}
 	return -1
 }
+
+func TestLibraryAbortedRunPartialUsageAndAnthropicStyle(t *testing.T) {
+	homeDir := t.TempDir()
+	workDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workDir, "info.txt"), []byte("lib-anthropic-ok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. OpenAI server: turn 1 calls read, turn 2 triggers policy denial (exit 6).
+	var oaiTurn atomic.Int64
+	oaiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turn := int(oaiTurn.Add(1))
+		w.Header().Set("Content-Type", "application/json")
+		var msg map[string]any
+		if turn == 1 {
+			msg = map[string]any{
+				"role": "assistant",
+				"tool_calls": []any{map[string]any{
+					"id":   "c1",
+					"type": "function",
+					"function": map[string]any{
+						"name":      "read",
+						"arguments": `{"path":"info.txt"}`,
+					},
+				}},
+			}
+		} else {
+			msg = map[string]any{
+				"role": "assistant",
+				"tool_calls": []any{map[string]any{
+					"id":   "c2",
+					"type": "function",
+					"function": map[string]any{
+						"name":      "bash",
+						"arguments": `{"command":"sudo rm -rf /"}`,
+					},
+				}},
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":      fmt.Sprintf("chatcmpl-%d", turn),
+			"object":  "chat.completion",
+			"model":   "mock-model",
+			"choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": "tool_calls"}},
+			"usage":   map[string]any{"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20},
+		})
+	}))
+	t.Cleanup(oaiSrv.Close)
+
+	// 2. Anthropic mock /v1/messages server: turn 1 calls read, turn 2 returns answer.
+	var anthTurn atomic.Int64
+	var gotKey, gotVer string
+	anthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/messages" {
+			http.NotFound(w, r)
+			return
+		}
+		gotKey = r.Header.Get("x-api-key")
+		gotVer = r.Header.Get("anthropic-version")
+		turn := int(anthTurn.Add(1))
+		w.Header().Set("Content-Type", "application/json")
+		if turn == 1 {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":          "msg_1",
+				"type":        "message",
+				"role":        "assistant",
+				"model":       "claude-sonnet-4-20250514",
+				"stop_reason": "tool_use",
+				"content": []any{map[string]any{
+					"type":  "tool_use",
+					"id":    "toolu_lib_1",
+					"name":  "read",
+					"input": map[string]any{"path": "info.txt"},
+				}},
+				"usage": map[string]any{"input_tokens": 20, "output_tokens": 5},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":          "msg_2",
+			"type":        "message",
+			"role":        "assistant",
+			"model":       "claude-sonnet-4-20250514",
+			"stop_reason": "end_turn",
+			"content":     []any{map[string]any{"type": "text", "text": "read complete"}},
+			"usage":       map[string]any{"input_tokens": 30, "output_tokens": 10},
+		})
+	}))
+	t.Cleanup(anthSrv.Close)
+
+	cfg := &askx.Config{
+		DefaultProfile: "oai",
+		Profiles: map[string]*askx.Profile{
+			"oai": {
+				BaseURL: oaiSrv.URL + "/v1",
+				Style:   "openai",
+				Model:   "mock-model",
+			},
+			"anth": {
+				BaseURL: anthSrv.URL,
+				Style:   "anthropic",
+				Model:   "claude-sonnet-4-20250514",
+				Token:   "sk-ant-lib-key",
+			},
+		},
+	}
+	if err := askx.SaveConfig(homeDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// Aborted multi-turn run preserves partial turns, usage, and tool calls.
+	resDeny, err := askx.Ask(context.Background(), askx.Request{
+		Home:    homeDir,
+		Profile: "oai",
+		Workdir: workDir,
+		Prompt:  "read then deny",
+	})
+	if !errors.Is(err, askx.ErrPolicyDenied) {
+		t.Fatalf("expected ErrPolicyDenied, got %v", err)
+	}
+	if resDeny.Turns != 2 || len(resDeny.ToolCalls) != 2 {
+		t.Fatalf("expected partial turns=2 and 2 tool calls, got turns=%d toolCalls=%+v", resDeny.Turns, resDeny.ToolCalls)
+	}
+	usageBytes, _ := json.Marshal(resDeny.Usage)
+	if !contains(string(usageBytes), `"totalTokens":40`) {
+		t.Fatalf("expected partial totalTokens=40 in Result.Usage, got %s", usageBytes)
+	}
+
+	// Anthropic multi-turn run via library API.
+	resAnth, err := askx.Ask(context.Background(), askx.Request{
+		Home:    homeDir,
+		Profile: "anth",
+		Workdir: workDir,
+		Prompt:  "read info.txt",
+	})
+	if err != nil {
+		t.Fatalf("Anthropic Ask failed: %v", err)
+	}
+	if resAnth.Answer != "read complete" || resAnth.Turns != 2 {
+		t.Fatalf("unexpected Anthropic result: %+v", resAnth)
+	}
+	if gotKey != "sk-ant-lib-key" || gotVer == "" {
+		t.Fatalf("unexpected Anthropic headers: key=%q ver=%q", gotKey, gotVer)
+	}
+
+	// Verify both runs are in audit with accurate turns and usage.
+	recs, err := askx.ReadAudit(homeDir)
+	if err != nil || len(recs) != 2 {
+		t.Fatalf("ReadAudit: err=%v len=%d", err, len(recs))
+	}
+	if recs[0].Exit != askx.ExitDenied || recs[0].Turns != 2 {
+		t.Fatalf("first audit record should preserve partial turns: %+v", recs[0])
+	}
+	if recs[1].Exit != askx.ExitOK || recs[1].Turns != 2 {
+		t.Fatalf("second audit record should be anthropic ok: %+v", recs[1])
+	}
+}
