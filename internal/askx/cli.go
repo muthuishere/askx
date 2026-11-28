@@ -156,6 +156,7 @@ type askFlags struct {
 	profile, model, baseURL, style, keyEnv, out, session, system, mcp, schema string
 	files, skills, disable                                                    multi
 	noTools, withTools, verbose, noBash, jsonOut, full, text                  bool
+	stream, streamJSON                                                        bool
 	workdir                                                                   string
 	maxTurns, maxTokens, timeoutMs                                            int
 }
@@ -188,6 +189,8 @@ func ask(args []string, o IO) int {
 	fs.BoolVar(&f.jsonOut, "json", false, "one JSON line on stdout (scripts); the default is plain text")
 	fs.BoolVar(&f.full, "full", false, "JSON with everything: tool calls, usage, timing, files (implies --json)")
 	fs.BoolVar(&f.text, "text", false, "plain text output (the default; accepted for explicitness)")
+	fs.BoolVar(&f.stream, "stream", false, "stream assistant text deltas to stdout as they arrive (plain text, zero ANSI)")
+	fs.BoolVar(&f.streamJSON, "stream-json", false, "stream typed NDJSON events (text, tool_call, tool_result, denied, done, error) to stdout")
 	fs.IntVar(&f.maxTurns, "max-turns", 0, "cap on model round trips")
 	fs.IntVar(&f.maxTokens, "max-tokens", 0, "cap on tokens per completion (default: model default)")
 	fs.IntVar(&f.timeoutMs, "timeout-ms", 0, "whole-request deadline")
@@ -196,16 +199,39 @@ func ask(args []string, o IO) int {
 		return fail(o, ExitUsage, "%v (askx help)", err)
 	}
 
-	jsonMode := f.jsonOut || f.full
-	// bad reports an ask-path error: text on stderr in text mode, JSON on stdout in --json.
+	streamMode := f.stream || f.streamJSON
+	jsonMode := (f.jsonOut || f.full) && !f.streamJSON
+	var streamMu sync.Mutex
+	// bad reports an ask-path error: NDJSON error in --stream-json, JSON on stdout in --json, text on stderr otherwise.
 	bad := func(code int, format string, a ...any) int {
 		msg := fmt.Sprintf(format, a...)
-		if jsonMode {
+		if f.streamJSON {
+			ec := code
+			emitStreamJSON(o.Stdout, &streamMu, StreamEvent{
+				Type:     "error",
+				Status:   "error",
+				Error:    msg,
+				Session:  f.session,
+				ExitCode: &ec,
+			})
+		} else if jsonMode {
 			emit(o.Stdout, response{Status: "error", Error: msg})
 		} else {
 			fmt.Fprintln(o.Stderr, "askx:", msg)
 		}
 		return code
+	}
+	if f.stream && f.streamJSON {
+		return bad(ExitUsage, "--stream and --stream-json cannot be used together")
+	}
+	if f.stream && (f.jsonOut || f.full) {
+		return bad(ExitUsage, "--stream cannot be combined with --json or --full; use --stream-json for NDJSON")
+	}
+	if f.streamJSON && f.jsonOut {
+		return bad(ExitUsage, "--stream-json cannot be combined with --json")
+	}
+	if f.streamJSON && f.text {
+		return bad(ExitUsage, "--stream-json cannot be combined with --text")
 	}
 	h := home(o.Env)
 	cfg, err := loadConfig(h)
@@ -287,6 +313,9 @@ func ask(args []string, o IO) int {
 		if err := validateAdapterProfile(name, p); err != nil {
 			return bad(ExitConfig, "%v", err)
 		}
+		if streamMode && p.Style == "cli" {
+			return bad(ExitConfig, "profile %q uses style %q, which cannot stream; omit --stream/--stream-json or use an openai, anthropic, or acp profile", name, p.Style)
+		}
 	} else {
 		if p.BaseURL == "" || p.Model == "" {
 			return bad(ExitConfig, "profile %q needs base_url and model (askx profile edit %s --base-url URL --model M)", name, name)
@@ -316,6 +345,39 @@ func ask(args []string, o IO) int {
 	rec := Record{TS: time.Now().UTC().Format(time.RFC3339), RequestID: rid, SessionID: f.session,
 		Profile: name, Model: p.Model, Endpoint: ep, Tools: toolsOn}
 	start := time.Now()
+	var (
+		streamWroteAny bool
+		streamLastByte byte
+		streamSawTool  bool
+	)
+	onStreamEvent := func(ev StreamEvent) {
+		if f.streamJSON {
+			emitStreamJSON(o.Stdout, &streamMu, ev)
+			return
+		}
+		if !f.stream {
+			return
+		}
+		streamMu.Lock()
+		defer streamMu.Unlock()
+		switch ev.Type {
+		case "text":
+			if ev.Delta == "" {
+				return
+			}
+			if streamWroteAny && streamSawTool && streamLastByte != '\n' {
+				fmt.Fprint(o.Stdout, "\n")
+			}
+			streamSawTool = false
+			fmt.Fprint(o.Stdout, ev.Delta)
+			streamWroteAny = true
+			streamLastByte = ev.Delta[len(ev.Delta)-1]
+		case "tool_call", "tool_result":
+			if streamWroteAny {
+				streamSawTool = true
+			}
+		}
+	}
 	finish := func(code int, r response) int {
 		rec.DurationMs = time.Since(start).Milliseconds()
 		rec.Status, rec.Exit, rec.Error = r.Status, code, r.Error
@@ -333,6 +395,67 @@ func ask(args []string, o IO) int {
 		}
 		if f.verbose {
 			fmt.Fprintf(o.Stderr, "askx: request=%s profile=%s model=%s turns=%d tools=%d %dms\n", rid, name, p.Model, rec.Turns, len(rec.ToolCalls), rec.DurationMs)
+		}
+		if f.streamJSON {
+			dms := rec.DurationMs
+			ec := code
+			if code == ExitOK {
+				ev := StreamEvent{
+					Type:       "done",
+					Status:     "ok",
+					Data:       r.Data,
+					Files:      r.Files,
+					Session:    r.Session,
+					Profile:    name,
+					Model:      p.Model,
+					Turns:      rec.Turns,
+					DurationMs: &dms,
+					Usage:      rec.Usage,
+					ExitCode:   &ec,
+				}
+				if r.Answer != nil {
+					ev.Answer = *r.Answer
+				}
+				if f.full {
+					ev.ToolCalls = rec.ToolCalls
+				}
+				emitStreamJSON(o.Stdout, &streamMu, ev)
+			} else {
+				var dnOut []Denial
+				for _, d := range r.Denied {
+					dnOut = append(dnOut, Denial{Tool: d.Tool, Reason: d.Reason})
+				}
+				emitStreamJSON(o.Stdout, &streamMu, StreamEvent{
+					Type:       "error",
+					Status:     "error",
+					Error:      r.Error,
+					Denied:     dnOut,
+					Files:      r.Files,
+					Session:    r.Session,
+					DurationMs: &dms,
+					ExitCode:   &ec,
+				})
+			}
+			return code
+		}
+		if f.stream {
+			streamMu.Lock()
+			if streamWroteAny && streamLastByte != '\n' {
+				fmt.Fprint(o.Stdout, "\n")
+			} else if !streamWroteAny && code == ExitOK && r.Answer != nil && *r.Answer != "" {
+				fmt.Fprintln(o.Stdout, *r.Answer)
+			}
+			streamMu.Unlock()
+			if code == ExitOK {
+				return code
+			}
+			if r.Error != "" {
+				fmt.Fprintln(o.Stderr, "askx:", r.Error)
+			}
+			for _, d := range r.Denied {
+				fmt.Fprintf(o.Stderr, "askx: denied %s: %s\n", d.Tool, d.Reason)
+			}
+			return code
 		}
 		if jsonMode {
 			if f.full {
@@ -424,6 +547,9 @@ func ask(args []string, o IO) int {
 					rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: "bash", Decision: "deny", Reason: why, Command: redactCommand(cmd)})
 					denied = append(denied, denial{"bash", why})
 					mu.Unlock()
+					if f.streamJSON {
+						emitStreamJSON(o.Stdout, &streamMu, StreamEvent{Type: "denied", Tool: "bash", Reason: why})
+					}
 					return nil, errPolicyDenied
 				}
 			}
@@ -434,17 +560,25 @@ func ask(args []string, o IO) int {
 						abs = filepath.Join(cwd, abs)
 					}
 					if insideReal(workReal, cwd, tp) && hardlinked(realPath(abs)) {
+						reason := "hardlinked file: " + tp
 						mu.Lock()
 						rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "hardlinked file", Path: tp})
-						denied = append(denied, denial{ev.Name, "hardlinked file: " + tp})
+						denied = append(denied, denial{ev.Name, reason})
 						mu.Unlock()
+						if f.streamJSON {
+							emitStreamJSON(o.Stdout, &streamMu, StreamEvent{Type: "denied", Tool: ev.Name, Reason: reason})
+						}
 						return nil, errPolicyDenied
 					}
 					if !insideReal(workReal, cwd, tp) {
+						reason := "outside working directory: " + tp
 						mu.Lock()
 						rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "outside working directory", Path: tp})
-						denied = append(denied, denial{ev.Name, "outside working directory: " + tp})
+						denied = append(denied, denial{ev.Name, reason})
 						mu.Unlock()
+						if f.streamJSON {
+							emitStreamJSON(o.Stdout, &streamMu, StreamEvent{Type: "denied", Tool: ev.Name, Reason: reason})
+						}
 						return nil, errPolicyDenied
 					}
 				}
@@ -508,13 +642,14 @@ func ask(args []string, o IO) int {
 		defer acpClient.Close()
 		p.Model, rec.Model = modelLabel, modelLabel
 		ioOpts := tn.InProcessOptions{
-			Model:        modelLabel,
-			Generate:     acpClient.Generate,
-			SystemPrompt: sys,
-			MaxTurns:     p.MaxTurns,
-			TimeoutMs:    p.TimeoutMs,
-			Hooks:        hooks,
-			Store:        store,
+			Model:          modelLabel,
+			Generate:       acpClient.Generate,
+			GenerateStream: acpClient.GenerateStream,
+			SystemPrompt:   sys,
+			MaxTurns:       p.MaxTurns,
+			TimeoutMs:      p.TimeoutMs,
+			Hooks:          hooks,
+			Store:          store,
 		}
 		if p.MaxTokens > 0 {
 			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
@@ -554,7 +689,9 @@ func ask(args []string, o IO) int {
 		client = tn.CreateClient(co)
 	}
 	var res tn.RunResult
-	if f.session != "" {
+	if streamMode {
+		res, err = runClientStream(ctx, client, prompt, tk, f.session, onStreamEvent)
+	} else if f.session != "" {
 		res, err = client.Ask(ctx, prompt, tk, f.session)
 	} else {
 		res, err = client.Run(ctx, prompt, tk)

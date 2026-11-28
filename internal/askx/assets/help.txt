@@ -21,6 +21,14 @@ OUTPUT
     {"status":"error","error":"policy denied: <reason>","denied":[{"tool":"bash","reason":"..."}]}   (exit 6)
   In text mode errors go to stderr and the exit code decides. --full implies
   --json and adds profile, model, turns, duration_ms, usage and tool_calls.
+  --stream streams assistant text deltas directly to stdout as they arrive
+  (plain text, zero ANSI escapes, trailing newline; errors on stderr).
+  --stream-json emits valid NDJSON (one JSON event per line) for CI and
+  orchestrators: {"type":"text","delta":"..."}, {"type":"tool_call",...},
+  {"type":"tool_result",...}, {"type":"denied",...}, and terminal
+  {"type":"done",...} or {"type":"error",...}. Streaming uses ToolNexus for
+  openai, anthropic, and acp profiles; one-shot style: cli profiles refuse
+  streaming honestly (exit 3).
   --schema FILE|JSON validates the final answer against a JSON Schema (with
   automatic repair retries) across every backend; in --json mode the parsed
   value is also returned in "data".

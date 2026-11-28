@@ -208,3 +208,133 @@ func indexStr(s, sub string) int {
 	}
 	return -1
 }
+
+func TestLibraryAskStream(t *testing.T) {
+	homeDir := t.TempDir()
+	workDir := t.TempDir()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		raw, _ := json.Marshal(body["messages"])
+		s := string(raw)
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		emitChunk := func(v any) {
+			b, _ := json.Marshal(v)
+			fmt.Fprintf(w, "data: %s\n\n", b)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+
+		if contains(s, "trigger-deny") {
+			emitChunk(map[string]any{
+				"id": "c1", "object": "chat.completion.chunk", "model": "mock-sse",
+				"choices": []any{map[string]any{
+					"index": 0,
+					"delta": map[string]any{
+						"role": "assistant",
+						"tool_calls": []any{map[string]any{
+							"index": 0, "id": "tc1", "type": "function",
+							"function": map[string]any{"name": "bash", "arguments": `{"command":"sudo rm -rf /"}`},
+						}},
+					},
+				}},
+			})
+			emitChunk(map[string]any{
+				"id": "c1", "object": "chat.completion.chunk", "model": "mock-sse",
+				"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}},
+			})
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
+		}
+
+		for _, d := range []string{"Hello ", "from ", "stream!"} {
+			emitChunk(map[string]any{
+				"id": "c2", "object": "chat.completion.chunk", "model": "mock-sse",
+				"choices": []any{map[string]any{
+					"index": 0,
+					"delta": map[string]any{"role": "assistant", "content": d},
+				}},
+			})
+		}
+		emitChunk(map[string]any{
+			"id": "c2", "object": "chat.completion.chunk", "model": "mock-sse",
+			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
+		})
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := &askx.Config{
+		DefaultProfile: "mock",
+		Profiles: map[string]*askx.Profile{
+			"mock": {BaseURL: srv.URL + "/v1", Style: "openai", Model: "mock-sse"},
+			"cli":  {Style: "cli", Command: "echo"},
+		},
+	}
+	if err := askx.SaveConfig(homeDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Streaming deltas + done event
+	var got []askx.StreamEvent
+	res, err := askx.AskStream(context.Background(), askx.Request{
+		Home:    homeDir,
+		Workdir: workDir,
+		NoTools: true,
+		Prompt:  "greet",
+	}, func(ev askx.StreamEvent) {
+		got = append(got, ev)
+	})
+	if err != nil || res.Answer != "Hello from stream!" {
+		t.Fatalf("AskStream: err=%v res=%+v", err, res)
+	}
+	if len(got) != 4 || got[0].Type != "text" || got[3].Type != "done" {
+		t.Fatalf("unexpected events: %+v", got)
+	}
+
+	// 2. Policy denial emits denied + error and returns ErrPolicyDenied
+	var denyEvs []askx.StreamEvent
+	resDeny, err := askx.AskStream(context.Background(), askx.Request{
+		Home:    homeDir,
+		Workdir: workDir,
+		Prompt:  "trigger-deny",
+	}, func(ev askx.StreamEvent) {
+		denyEvs = append(denyEvs, ev)
+	})
+	if !errors.Is(err, askx.ErrPolicyDenied) || resDeny.ExitCode != askx.ExitDenied {
+		t.Fatalf("expected ErrPolicyDenied, got err=%v res=%+v", err, resDeny)
+	}
+	var sawDenied, sawErr bool
+	for _, ev := range denyEvs {
+		if ev.Type == "denied" {
+			sawDenied = true
+		}
+		if ev.Type == "error" && ev.ExitCode != nil && *ev.ExitCode == askx.ExitDenied {
+			sawErr = true
+		}
+	}
+	if !sawDenied || !sawErr {
+		t.Fatalf("expected denied + error events, got %+v", denyEvs)
+	}
+
+	// 3. CLI style refuses honestly
+	var cliEvs []askx.StreamEvent
+	resCLI, err := askx.AskStream(context.Background(), askx.Request{
+		Home:    homeDir,
+		Workdir: workDir,
+		Profile: "cli",
+		Prompt:  "hi",
+	}, func(ev askx.StreamEvent) {
+		cliEvs = append(cliEvs, ev)
+	})
+	if !errors.Is(err, askx.ErrConfig) || resCLI.ExitCode != askx.ExitConfig {
+		t.Fatalf("expected ErrConfig for cli stream, got err=%v res=%+v", err, resCLI)
+	}
+	if len(cliEvs) != 1 || cliEvs[0].Type != "error" {
+		t.Fatalf("expected single error event for cli stream, got %+v", cliEvs)
+	}
+}

@@ -107,6 +107,10 @@ type Request struct {
 	Home         string
 	Env          func(string) string
 	Verbose      io.Writer
+	// OnEvent, when non-nil, enables streaming and receives incremental
+	// StreamEvent updates (text, tool_call, tool_result, denied) plus a
+	// terminal done or error event.
+	OnEvent func(StreamEvent)
 }
 
 // Result is the structured outcome of one Ask call.
@@ -299,9 +303,30 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 		return env(k)
 	}
 
+	var eventMu sync.Mutex
+	emitEv := func(ev StreamEvent) {
+		if req.OnEvent == nil {
+			return
+		}
+		eventMu.Lock()
+		defer eventMu.Unlock()
+		req.OnEvent(ev)
+	}
+	failEarly := func(code int, err error) (*Result, error) {
+		ec := code
+		emitEv(StreamEvent{
+			Type:     "error",
+			Status:   "error",
+			Error:    err.Error(),
+			Session:  req.Session,
+			ExitCode: &ec,
+		})
+		return &Result{ExitCode: code}, err
+	}
+
 	cfg, err := loadConfig(h)
 	if err != nil {
-		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: %v", ErrConfig, err)
+		return failEarly(ExitConfig, fmt.Errorf("%w: %v", ErrConfig, err))
 	}
 	lookup := envLookup(envWithHome, loadEnvFiles(envWithHome))
 
@@ -325,13 +350,13 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	}
 	sc, scErr := loadSchema(schemaSpec)
 	if scErr != nil {
-		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: %v", ErrConfig, scErr)
+		return failEarly(ExitConfig, fmt.Errorf("%w: %v", ErrConfig, scErr))
 	}
 
 	name := firstNonEmpty(req.Profile, envWithHome("ASKX_PROFILE"), cfg.DefaultProfile, "default")
 	pp, ok := cfg.Profiles[name]
 	if !ok {
-		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: no profile %q", ErrConfig, name)
+		return failEarly(ExitConfig, fmt.Errorf("%w: no profile %q", ErrConfig, name))
 	}
 	p := *pp
 	expandVal(&p.BaseURL, lookup)
@@ -378,11 +403,11 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	p.Model = firstNonEmpty(req.Model, envWithHome("ASKX_MODEL"), p.Model)
 	p.Style = strings.ToLower(firstNonEmpty(req.Style, p.Style, "openai"))
 	if req.KeyEnv != "" && looksLikeSecret(req.KeyEnv) {
-		return &Result{ExitCode: ExitUsage}, fmt.Errorf("%w: key_env takes an env var NAME, not a key value", ErrUsage)
+		return failEarly(ExitUsage, fmt.Errorf("%w: key_env takes an env var NAME, not a key value", ErrUsage))
 	}
 	p.KeyEnv = firstNonEmpty(req.KeyEnv, p.KeyEnv)
 	if looksLikeSecret(p.KeyEnv) {
-		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: profile %q key_env is not an env var NAME", ErrConfig, name)
+		return failEarly(ExitConfig, fmt.Errorf("%w: profile %q key_env is not an env var NAME", ErrConfig, name))
 	}
 	if req.MaxTurns > 0 {
 		p.MaxTurns = req.MaxTurns
@@ -395,14 +420,17 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	}
 	if isAdapterStyle(p.Style) {
 		if err := validateAdapterProfile(name, p); err != nil {
-			return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: %v", ErrConfig, err)
+			return failEarly(ExitConfig, fmt.Errorf("%w: %v", ErrConfig, err))
+		}
+		if req.OnEvent != nil && p.Style == "cli" {
+			return failEarly(ExitConfig, fmt.Errorf("%w: profile %q uses style %q, which cannot stream; omit OnEvent or use an openai, anthropic, or acp profile", ErrConfig, name, p.Style))
 		}
 	} else {
 		if p.BaseURL == "" || p.Model == "" {
-			return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: profile %q needs base_url and model", ErrConfig, name)
+			return failEarly(ExitConfig, fmt.Errorf("%w: profile %q needs base_url and model", ErrConfig, name))
 		}
 		if p.KeyEnv != "" && token == "" && envWithHome(p.KeyEnv) == "" {
-			return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: env var %s (profile %q key_env) is not set", ErrConfig, p.KeyEnv, name)
+			return failEarly(ExitConfig, fmt.Errorf("%w: env var %s (profile %q key_env) is not set", ErrConfig, p.KeyEnv, name))
 		}
 	}
 
@@ -414,10 +442,10 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	}
 	prompt, perr := buildPrompt(pos, files, IO{})
 	if perr != nil {
-		return &Result{ExitCode: ExitIO}, fmt.Errorf("%w: %v", ErrIO, perr)
+		return failEarly(ExitIO, fmt.Errorf("%w: %v", ErrIO, perr))
 	}
 	if strings.TrimSpace(prompt) == "" {
-		return &Result{ExitCode: ExitUsage}, fmt.Errorf("%w: prompt or files required", ErrUsage)
+		return failEarly(ExitUsage, fmt.Errorf("%w: prompt or files required", ErrUsage))
 	}
 
 	rid := newID()
@@ -449,7 +477,7 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			rec.Answer = ans
 		}
 		_ = writeAudit(h, p.Audit, rec)
-		return &Result{
+		res := &Result{
 			Answer:     ans,
 			Data:       data,
 			Files:      rec.Files,
@@ -462,7 +490,40 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			ToolCalls:  rec.ToolCalls,
 			Denied:     dn,
 			ExitCode:   code,
-		}, errOut
+		}
+		if req.OnEvent != nil {
+			dms := rec.DurationMs
+			ec := code
+			if errOut == nil {
+				emitEv(StreamEvent{
+					Type:       "done",
+					Status:     "ok",
+					Answer:     ans,
+					Data:       data,
+					Files:      rec.Files,
+					Session:    req.Session,
+					Profile:    name,
+					Model:      p.Model,
+					Turns:      rec.Turns,
+					DurationMs: &dms,
+					Usage:      rec.Usage,
+					ToolCalls:  rec.ToolCalls,
+					ExitCode:   &ec,
+				})
+			} else {
+				emitEv(StreamEvent{
+					Type:       "error",
+					Status:     "error",
+					Error:      errOut.Error(),
+					Denied:     dn,
+					Files:      rec.Files,
+					Session:    req.Session,
+					DurationMs: &dms,
+					ExitCode:   &ec,
+				})
+			}
+		}
+		return res, errOut
 	}
 
 	cwd, _ := os.Getwd()
@@ -521,6 +582,7 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 					rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: "bash", Decision: "deny", Reason: why, Command: redactCommand(cmd)})
 					denied = append(denied, Denial{Tool: "bash", Reason: why})
 					mu.Unlock()
+					emitEv(StreamEvent{Type: "denied", Tool: "bash", Reason: why})
 					return nil, errPolicyDenied
 				}
 			}
@@ -531,17 +593,21 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 						abs = filepath.Join(effectiveDir, abs)
 					}
 					if insideReal(workReal, effectiveDir, tp) && hardlinked(realPath(abs)) {
+						reason := "hardlinked file: " + tp
 						mu.Lock()
 						rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "hardlinked file", Path: tp})
-						denied = append(denied, Denial{Tool: ev.Name, Reason: "hardlinked file: " + tp})
+						denied = append(denied, Denial{Tool: ev.Name, Reason: reason})
 						mu.Unlock()
+						emitEv(StreamEvent{Type: "denied", Tool: ev.Name, Reason: reason})
 						return nil, errPolicyDenied
 					}
 					if !insideReal(workReal, effectiveDir, tp) {
+						reason := "outside working directory: " + tp
 						mu.Lock()
 						rec.ToolCalls = append(rec.ToolCalls, ToolEvent{Name: ev.Name, Decision: "deny", Reason: "outside working directory", Path: tp})
-						denied = append(denied, Denial{Tool: ev.Name, Reason: "outside working directory: " + tp})
+						denied = append(denied, Denial{Tool: ev.Name, Reason: reason})
 						mu.Unlock()
+						emitEv(StreamEvent{Type: "denied", Tool: ev.Name, Reason: reason})
 						return nil, errPolicyDenied
 					}
 				}
@@ -603,13 +669,14 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 		defer acpClient.Close()
 		p.Model, rec.Model = modelLabel, modelLabel
 		ioOpts := tn.InProcessOptions{
-			Model:        modelLabel,
-			Generate:     acpClient.Generate,
-			SystemPrompt: sys,
-			MaxTurns:     p.MaxTurns,
-			TimeoutMs:    p.TimeoutMs,
-			Hooks:        hooks,
-			Store:        store,
+			Model:          modelLabel,
+			Generate:       acpClient.Generate,
+			GenerateStream: acpClient.GenerateStream,
+			SystemPrompt:   sys,
+			MaxTurns:       p.MaxTurns,
+			TimeoutMs:      p.TimeoutMs,
+			Hooks:          hooks,
+			Store:          store,
 		}
 		if p.MaxTokens > 0 {
 			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
@@ -660,7 +727,9 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	}
 
 	var res tn.RunResult
-	if req.Session != "" {
+	if req.OnEvent != nil {
+		res, err = runClientStream(ctx, client, prompt, tk, req.Session, emitEv)
+	} else if req.Session != "" {
 		res, err = client.Ask(ctx, prompt, tk, req.Session)
 	} else {
 		res, err = client.Run(ctx, prompt, tk)
