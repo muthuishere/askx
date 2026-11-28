@@ -1,259 +1,584 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>askx — One CLI &amp; Go Library for Every LLM, ACP Agent, and Coding CLI</title>
-  <meta name="description" content="One completion CLI and Go library across OpenAI, Anthropic, Ollama, ACP agents (Devin, OpenCode), and custom CLI adapters (Claude, Copilot, Gemini) — with host-owned tools, MCP, skills, JSON Schema validation, policy guardrails, and audit logs." />
+  <meta name="description" content="One completion CLI and Go library across OpenAI, Anthropic, Ollama, ACP agents (Devin, OpenCode), and CLI adapters (Claude, Copilot, Gemini) — with host-owned tools, MCP, skills, JSON Schema validation, reusable subagent skills, policy guardrails, and audit logs." />
   <meta property="og:title" content="askx — One CLI &amp; Go Library for Every LLM, ACP Agent, and Coding CLI" />
   <meta property="og:description" content="Swap OpenAI, Anthropic, Ollama, Devin ACP, and Claude CLI in profiles.yaml without changing your scripts, MCP servers, skills, schemas, or guardrails." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://muthuishere.github.io/askx/" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('askx-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <style>
-    :root {
-      --bg: #0b0e14;
-      --surface: #121722;
-      --surface-2: #181f2e;
-      --border: #252f44;
-      --text: #e6edf7;
-      --muted: #93a1b8;
-      --accent: #38bdf8;
-      --accent-2: #a78bfa;
-      --green: #34d399;
-      --amber: #fbbf24;
-      --code-bg: #080b10;
-      --radius: 12px;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    /* Paper (default light) — matches klark Paper theme.
+       WCAG contrast: text #343A42 on #FBFAF7 = 11.0:1 · muted #5F6670 = 5.6:1 · link #2563EB = 4.95:1 */
+    :root,
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #fbfaf7;
+      --side: #f3f1ec;
+      --surface: #f3f1ec;
+      --hover: #ece9e2;
+      --code-bg: #f6f4ef;
+      --code-head: #ece9e2;
+      --line: #e2ded5;
+      --fg: #1e2329;
+      --text: #343a42;
+      --muted: #5f6670;
+      --accent: #2563eb;
+      --accent-hover: #1d4fc4;
+      --accent-soft: #dbe6fb;
+      --btn-bg: #1e2329;
+      --btn-fg: #fbfaf7;
+      --ok: #15803d;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
     }
+
+    /* Dusk (optional dark) — matches klark Dusk theme.
+       WCAG contrast: text #ECE3DC on #1A1614 = 14.2:1 · muted #A8998E = 6.5:1 · link #8AB4F8 = 8.5:1 */
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #1a1614;
+      --side: #141110;
+      --surface: #221d1a;
+      --hover: #2e2620;
+      --code-bg: #120f0e;
+      --code-head: #1e1917;
+      --line: #352c26;
+      --fg: #f7f1ec;
+      --text: #ece3dc;
+      --muted: #a8998e;
+      --accent: #8ab4f8;
+      --accent-hover: #a8c7fa;
+      --accent-soft: #1a2845;
+      --btn-bg: #ece3dc;
+      --btn-fg: #1a1614;
+      --ok: #4ade80;
+    }
+
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      font-family: var(--sans);
-      background: radial-gradient(1200px 600px at 50% -150px, rgba(56,189,248,0.14), transparent 70%), var(--bg);
+      background: var(--bg);
       color: var(--text);
-      line-height: 1.6;
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
     }
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
-    nav {
-      position: sticky; top: 0; z-index: 20;
-      background: rgba(11,14,20,0.85);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
+
+    a {
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+      text-decoration-thickness: 1px;
     }
-    .nav-inner {
-      display: flex; align-items: center; justify-content: space-between;
-      height: 60px; gap: 16px;
+    a:hover { color: var(--accent-hover); }
+
+    code, pre, kbd {
+      font-family: var(--font-mono);
     }
-    .brand { font-family: var(--mono); font-weight: 700; font-size: 1.1rem; color: var(--text); display: flex; align-items: center; gap: 10px; }
-    .badge {
-      font-family: var(--mono); font-size: 0.72rem; padding: 2px 8px;
-      border-radius: 999px; background: rgba(56,189,248,0.15); color: var(--accent);
-      border: 1px solid rgba(56,189,248,0.3);
+
+    /* Top bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
     }
-    .nav-links { display: flex; gap: 20px; font-size: 0.92rem; flex-wrap: wrap; }
-    .nav-links a { color: var(--muted); }
-    .nav-links a:hover { color: var(--text); text-decoration: none; }
-    header.hero { padding: 72px 0 48px; text-align: center; }
-    h1 {
-      font-size: clamp(2.1rem, 4.5vw, 3.3rem);
-      line-height: 1.15; letter-spacing: -0.02em; margin: 16px auto 18px; max-width: 820px;
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
     }
-    .grad {
-      background: linear-gradient(90deg, var(--accent), var(--accent-2));
-      -webkit-background-clip: text; background-clip: text; color: transparent;
+    .brand {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: -0.01em;
     }
-    .subtitle {
-      color: var(--muted); font-size: 1.12rem; max-width: 720px; margin: 0 auto 28px;
+    .brand:hover { color: var(--fg); }
+    .brand-ver {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      padding: 1px 7px;
+      border-radius: 4px;
     }
-    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 36px; }
-    .btn {
-      display: inline-flex; align-items: center; gap: 8px;
-      padding: 11px 20px; border-radius: 9px; font-weight: 600; font-size: 0.95rem;
-      border: 1px solid var(--border); background: var(--surface); color: var(--text);
-      transition: transform 0.12s ease, border-color 0.12s ease;
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 0.875rem;
     }
-    .btn:hover { text-decoration: none; border-color: var(--accent); transform: translateY(-1px); }
-    .btn.primary { background: var(--accent); color: #041018; border-color: var(--accent); }
-    .install-box {
-      max-width: 760px; margin: 0 auto; text-align: left;
-      background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius);
-      overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+    .topbar-actions a {
+      color: var(--muted);
+      text-decoration: none;
     }
-    .code-bar {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
-      font-family: var(--mono); font-size: 0.78rem; color: var(--muted);
+    .topbar-actions a:hover {
+      color: var(--fg);
+      text-decoration: underline;
     }
-    .copy-btn {
-      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 6px; padding: 3px 10px; font-family: var(--mono); font-size: 0.74rem;
+    .theme-btn {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      padding: 4px 10px;
       cursor: pointer;
     }
-    .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
-    pre {
-      margin: 0; padding: 16px 18px; overflow-x: auto;
-      font-family: var(--mono); font-size: 0.86rem; line-height: 1.55; color: #dbe7f5;
+    .theme-btn:hover {
+      color: var(--fg);
+      background: var(--hover);
     }
-    code { font-family: var(--mono); font-size: 0.88em; }
+
+    /* Two-column docs shell */
+    .shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      gap: 0;
+      min-height: calc(100vh - 54px);
+    }
+    aside.sidebar {
+      border-right: 1px solid var(--line);
+      background: var(--side);
+      padding: 28px 18px 40px;
+    }
+    .sidebar-sticky {
+      position: sticky;
+      top: 78px;
+    }
+    .nav-group {
+      margin-bottom: 22px;
+    }
+    .nav-label {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 8px 8px;
+    }
+    .side-links {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .side-links li { margin: 2px 0; }
+    .side-links a {
+      display: block;
+      padding: 5px 8px;
+      border-radius: 5px;
+      font-size: 0.88rem;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .side-links a:hover {
+      background: var(--hover);
+      color: var(--fg);
+    }
+
+    main.content {
+      padding: 40px 44px 72px;
+      max-width: 860px;
+      min-width: 0;
+    }
+
+    /* Typography */
+    h1 {
+      font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      color: var(--fg);
+      margin: 0 0 14px;
+      font-weight: 700;
+    }
+    h2 {
+      font-size: 1.35rem;
+      line-height: 1.3;
+      letter-spacing: -0.015em;
+      color: var(--fg);
+      margin: 44px 0 12px;
+      padding-top: 28px;
+      border-top: 1px solid var(--line);
+      font-weight: 650;
+      scroll-margin-top: 72px;
+    }
+    h3 {
+      font-size: 1rem;
+      color: var(--fg);
+      margin: 0 0 6px;
+      font-weight: 650;
+    }
+    p { margin: 0 0 14px; }
+    .lede {
+      font-size: 1.05rem;
+      color: var(--muted);
+      margin: 0 0 22px;
+      max-width: 66ch;
+    }
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 18px;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin: 0 0 22px;
+    }
+    .meta-strip strong { color: var(--fg); font-weight: 600; }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 0 0 28px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 8px 15px;
+      border-radius: 6px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--fg);
+    }
+    .btn:hover { background: var(--hover); color: var(--fg); }
+    .btn.primary {
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      border-color: var(--btn-bg);
+    }
+    .btn.primary:hover { opacity: 0.9; color: var(--btn-fg); }
+
+    /* Inline code */
     p code, li code, td code {
-      background: var(--surface-2); padding: 2px 6px; border-radius: 5px;
-      border: 1px solid var(--border); color: #bae6fd;
+      font-size: 0.86em;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--fg);
+      word-break: break-word;
     }
-    section { padding: 52px 0; border-top: 1px solid rgba(37,47,68,0.6); }
-    h2 { font-size: 1.75rem; margin: 0 0 10px; letter-spacing: -0.015em; }
-    .lead { color: var(--muted); margin: 0 0 28px; max-width: 740px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
-    .card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 20px;
+
+    /* Install tabs + code frames */
+    .code-frame {
+      background: var(--code-bg);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      overflow: hidden;
+      margin: 14px 0 20px;
     }
-    .card h3 { margin: 0 0 8px; font-size: 1.05rem; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .card p { margin: 0; color: var(--muted); font-size: 0.93rem; }
-    .pill {
-      font-family: var(--mono); font-size: 0.7rem; padding: 2px 7px; border-radius: 999px;
-      background: rgba(52,211,153,0.12); color: var(--green); border: 1px solid rgba(52,211,153,0.28);
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 12px;
+      background: var(--code-head);
+      border-bottom: 1px solid var(--line);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--muted);
     }
-    .code-block {
-      background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius);
-      overflow: hidden; margin-bottom: 18px;
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .tab {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      padding: 4px 9px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab:hover { color: var(--fg); }
+    .tab[aria-selected="true"] {
+      background: var(--bg);
+      color: var(--fg);
+      border-color: var(--line);
+      font-weight: 600;
+    }
+    .copy-btn {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      padding: 3px 9px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--text);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { background: var(--hover); color: var(--fg); }
+    pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 0.84rem;
+      line-height: 1.6;
+      color: var(--fg);
+    }
+    .tab-panel[hidden] { display: none; }
+
+    /* Compact capability grid */
+    .cap-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin: 16px 0 8px;
+    }
+    .cap {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      border-radius: 6px;
+      padding: 14px 16px;
+    }
+    .cap p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 14px 0 20px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
     }
     table {
-      width: 100%; border-collapse: collapse; background: var(--surface);
-      border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
-      font-size: 0.9rem;
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      background: var(--bg);
     }
-    th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--border); }
-    th { background: var(--surface-2); font-weight: 600; color: var(--text); }
-    td { color: var(--muted); }
+    th, td {
+      padding: 9px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 600;
+    }
     tr:last-child td { border-bottom: none; }
-    .ok { color: var(--green); font-weight: 600; }
-    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
-    footer {
-      padding: 36px 0 48px; border-top: 1px solid var(--border);
-      color: var(--muted); font-size: 0.88rem; text-align: center;
+    .win { color: var(--ok); font-weight: 600; }
+
+    /* Callout note */
+    .note {
+      border-left: 3px solid var(--accent);
+      background: var(--surface);
+      padding: 11px 14px;
+      border-radius: 0 6px 6px 0;
+      font-size: 0.92rem;
+      margin: 16px 0;
     }
-    @media (max-width: 640px) {
-      .nav-links { display: none; }
-      header.hero { padding-top: 48px; }
+
+    footer {
+      margin-top: 52px;
+      padding-top: 20px;
+      border-top: 1px solid var(--line);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    footer a { color: var(--muted); }
+    footer a:hover { color: var(--fg); }
+
+    @media (max-width: 860px) {
+      .shell { grid-template-columns: 1fr; }
+      aside.sidebar { display: none; }
+      main.content { padding: 28px 20px 56px; }
+      .cap-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 520px) {
+      .topbar-inner { padding: 0 16px; }
+      .topbar-actions a.hide-sm { display: none; }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 0.8rem;
+      }
     }
   </style>
 </head>
 <body>
-  <nav>
-    <div class="wrap nav-inner">
-      <div class="brand">askx <span class="badge">v0.1.0</span></div>
-      <div class="nav-links">
-        <a href="#features">Features</a>
-        <a href="#profiles">profiles.yaml</a>
-        <a href="#library">Go Library</a>
-        <a href="#compare">Compare</a>
-        <a href="#reference">CLI &amp; Exit Codes</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">askx <span class="brand-ver">v0.1.0</span></a>
+      <div class="topbar-actions">
+        <a class="hide-sm" href="https://github.com/muthuishere/askx/releases/tag/v0.1.0">Releases</a>
+        <a class="hide-sm" href="https://pkg.go.dev/github.com/muthuishere/askx@v0.1.0">Go Docs</a>
         <a href="https://github.com/muthuishere/askx">GitHub</a>
+        <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme">Dark</button>
       </div>
     </div>
-  </nav>
+  </header>
 
-  <main class="wrap">
-    <header class="hero">
-      <span class="badge">macOS · Linux · Windows · CGO_ENABLED=0 · CLI + Go Library</span>
-      <h1>One harness for <span class="grad">APIs, ACP agents, and CLI subscriptions</span></h1>
-      <p class="subtitle">
+  <div class="shell" id="top">
+    <aside class="sidebar" aria-label="Documentation navigation">
+      <div class="sidebar-sticky">
+        <div class="nav-group">
+          <div class="nav-label">Start</div>
+          <ul class="side-links">
+            <li><a href="#install">Install</a></li>
+            <li><a href="#quickstart">Quick start</a></li>
+            <li><a href="#why">Why askx</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-label">Core</div>
+          <ul class="side-links">
+            <li><a href="#profiles">profiles.yaml</a></li>
+            <li><a href="#subagents">Subagent skills</a></li>
+            <li><a href="#capabilities">Capabilities</a></li>
+            <li><a href="#library">Go library</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <div class="nav-label">Reference</div>
+          <ul class="side-links">
+            <li><a href="#compare">Comparison</a></li>
+            <li><a href="#cli">CLI &amp; exit codes</a></li>
+          </ul>
+        </div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <h1>One CLI &amp; Go library for every LLM, ACP agent, and coding CLI.</h1>
+      <p class="lede">
         Swap <strong>OpenAI</strong>, <strong>Anthropic</strong>, <strong>Ollama</strong>, <strong>Devin ACP</strong>,
         <strong>OpenCode ACP</strong>, and <strong>Claude / Copilot / Gemini CLI</strong> in one
-        <code>profiles.yaml</code> — without rewriting your scripts, MCP servers, skills, JSON schemas, or security guardrails.
+        <code>profiles.yaml</code> — while keeping tools, MCP servers, skills, JSON schemas, budgets, and policy guardrails on the host.
       </p>
-      <div class="cta-row">
-        <a class="btn primary" href="https://github.com/muthuishere/askx/releases/tag/v0.1.0">Download v0.1.0</a>
-        <a class="btn" href="https://github.com/muthuishere/askx">View on GitHub</a>
+
+      <div class="meta-strip">
+        <span><strong>macOS · Linux · Windows</strong></span>
+        <span><strong>CGO_ENABLED=0</strong> static binary</span>
+        <span><strong>CLI + Go library</strong></span>
+        <span><strong>Apache-2.0</strong></span>
+      </div>
+
+      <div class="actions">
+        <a class="btn primary" href="#install">Install askx</a>
+        <a class="btn" href="https://github.com/muthuishere/askx">GitHub</a>
+        <a class="btn" href="https://github.com/muthuishere/askx/releases/tag/v0.1.0">Download v0.1.0</a>
         <a class="btn" href="https://pkg.go.dev/github.com/muthuishere/askx@v0.1.0">pkg.go.dev</a>
       </div>
 
-      <div class="install-box">
-        <div class="code-bar">
-          <span>10-second quickstart</span>
-          <button class="copy-btn" data-copy="quickstart">Copy</button>
-        </div>
-        <pre id="quickstart"># macOS / Linux (one-liner)
-curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh
-# Windows (CMD)
-curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd &amp;&amp; install.cmd
-# or npm / Go
-npm install -g @muthuishere/askx
-go install github.com/muthuishere/askx/cmd/askx@v0.1.0
+      <h2 id="install">Install</h2>
+      <p>Pick your platform. The macOS/Linux and Windows installers verify SHA-256 checksums against the GitHub Release before placing the binary.</p>
 
-askx init &amp;&amp; askx doctor                                    # auto-discovers Ollama, CLIs &amp; API keys
-askx "summarize in 3 bullets" -f README.md                  # plain text answer
+      <div class="code-frame">
+        <div class="code-head">
+          <div class="tabs" role="tablist" aria-label="Install methods">
+            <button class="tab" role="tab" aria-selected="true" data-tab="sh" type="button">macOS / Linux</button>
+            <button class="tab" role="tab" aria-selected="false" data-tab="cmd" type="button">Windows (CMD)</button>
+            <button class="tab" role="tab" aria-selected="false" data-tab="npm" type="button">npm</button>
+            <button class="tab" role="tab" aria-selected="false" data-tab="go" type="button">Go</button>
+          </div>
+          <button class="copy-btn" data-copy-active="install-panels" type="button">Copy</button>
+        </div>
+        <div id="install-panels">
+          <pre class="tab-panel" data-panel="sh">curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh</pre>
+          <pre class="tab-panel" data-panel="cmd" hidden>curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd &amp;&amp; install.cmd</pre>
+          <pre class="tab-panel" data-panel="npm" hidden>npm install -g @muthuishere/askx</pre>
+          <pre class="tab-panel" data-panel="go" hidden>go install github.com/muthuishere/askx/cmd/askx@v0.1.0</pre>
+        </div>
+      </div>
+
+      <h2 id="quickstart">Quick start</h2>
+      <div class="code-frame">
+        <div class="code-head">
+          <span>terminal</span>
+          <button class="copy-btn" data-copy="qs-code" type="button">Copy</button>
+        </div>
+        <pre id="qs-code"># Auto-discover local Ollama, coding CLIs, and API key env vars
+askx init &amp;&amp; askx doctor
+
+# Plain text completion over stdin or files
+askx "summarize in 3 bullets" -f README.md
+
+# Validated JSON Schema output across any backend (with automatic repair loop)
 askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check"
-askx --stream-json -p ollama "explain this diff"            # clean NDJSON events for CI/orchestrators
-askx -p ollama -f screenshot.png "what is on this screen?"  # multimodal image &amp; PDF attachments</pre>
-      </div>
-    </header>
 
-    <section id="features">
-      <h2>Why developers use askx</h2>
-      <p class="lead">
-        Most tools make you choose between a clean Unix pipe CLI with no agent loop, or a vendor-locked coding agent with bespoke flags.
-        <code>askx</code> keeps tools, MCP, skills, schemas, guardrails, and audit logs on the <strong>host</strong> — while letting you plug in any model or local agent behind it.
-      </p>
-      <div class="grid">
-        <div class="card">
-          <h3>Every Backend, One Contract <span class="pill">core</span></h3>
-          <p><code>openai</code>, <code>anthropic</code>, <code>acp</code> (warm <code>devin acp</code> / <code>opencode acp</code>), and <code>cli</code> (<code>claude</code>, <code>devin</code>, <code>opencode</code>, <code>copilot</code>, <code>gemini</code>, or any custom command).</p>
-        </div>
-        <div class="card">
-          <h3>Validated JSON Schema <span class="pill">--schema</span></h3>
-          <p><code>--schema FILE|JSON</code> validates replies against JSON Schema across <em>every</em> backend with automatic repair retries. Never returns unvalidated garbage.</p>
-        </div>
-        <div class="card">
-          <h3>Zero-Config Onboarding <span class="pill">init / doctor</span></h3>
-          <p><code>askx init</code> probes local Ollama, local OpenAI servers, installed CLIs, and env vars (storing <code>key_env</code> names, never raw secrets). <code>askx doctor</code> checks every profile.</p>
-        </div>
-        <div class="card">
-          <h3>Automatic Fallback Chains <span class="pill">fallback</span></h3>
-          <p><code>fallback: [ollama, claude-cli, openai]</code> fails over on connection, timeout, 429/5xx, or credit errors — never on policy denial (exit 6). Records <code>fallback_attempts</code>.</p>
-        </div>
-        <div class="card">
-          <h3>Real-Time Streaming <span class="pill">--stream</span></h3>
-          <p><code>--stream</code> emits clean plain-text deltas (zero ANSI escapes); <code>--stream-json</code> emits typed NDJSON events (<code>text</code>, <code>tool_call</code>, <code>tool_result</code>, <code>denied</code>, <code>done</code>).</p>
-        </div>
-        <div class="card">
-          <h3>Multimodal <code>-f</code> Inputs <span class="pill">images + PDF</span></h3>
-          <p>Pass <code>.png</code>, <code>.jpg</code>, <code>.webp</code>, <code>.gif</code>, or <code>.pdf</code> with <code>-f</code>. Sent as structured multimodal parts (including native ACP blocks); base64 is scrubbed from audit logs.</p>
-        </div>
-        <div class="card">
-          <h3>Named Templates <span class="pill">-t NAME</span></h3>
-          <p>Store reusable tasks in <code>~/.config/askx/templates/*.md</code> with optional YAML frontmatter (<code>profile</code>, <code>schema</code>, <code>tools</code>, <code>system</code>, <code>max_turns</code>).</p>
-        </div>
-        <div class="card">
-          <h3>Cross-Platform Warm Daemon <span class="pill">askx warm</span></h3>
-          <p>Keep local ACP and stream-json CLI sessions warm across separate invocations over <code>0600</code> local IPC (Unix socket on macOS/Linux, authenticated loopback TCP on Windows).</p>
-        </div>
-        <div class="card">
-          <h3>Reusable Subagent Skills <span class="pill">catalog</span></h3>
-          <p>Annotate profiles/templates with <code>category</code>, <code>description</code>, <code>when_to_use</code>, and <code>tags</code>. Run <code>askx catalog</code> or <code>askx install --subagents</code> to export each profile as a standard <code>SKILL.md</code> any coding agent auto-routes to.</p>
-        </div>
-        <div class="card">
-          <h3>Guardrails, Budgets &amp; Audit <span class="pill">exit 4 / 6</span></h3>
-          <p>Workdir symlink/hardlink confinement, destructive-bash deny-list (hard stop exit 6), <code>--max-tokens-budget</code> / <code>--max-cost</code> (exit 4), and JSONL audit logs with partial usage preserved on aborts.</p>
-        </div>
-      </div>
-    </section>
+# Stream clean plain text or typed NDJSON events
+askx --stream -p ollama "explain this diff"
+askx --stream-json -p ollama "explain this diff"
 
-    <section id="profiles">
-      <h2>One <code>profiles.yaml</code> for everything</h2>
-      <p class="lead">
-        Lives in <code>~/.config/askx/profiles.yaml</code> (mode <code>0600</code>). Supports <code>${VAR}</code> expansion from process env → <code>$ASKX_HOME/.env</code> → <code>~/.env</code>, plus <code>wfnexus</code>-compatible aliases (<code>kind:</code>, <code>endpoint:</code>, <code>permissionMode:</code>).
+# Multimodal image and PDF attachments
+askx -p ollama -f screenshot.png "what is on this screen?"</pre>
+      </div>
+
+      <h2 id="why">Why askx</h2>
+      <p>
+        Most tools force a split: Unix pipe CLIs (<code>llm</code>, <code>mods</code>) only talk to HTTP APIs and lack a governed agent loop, while vendor coding CLIs (<code>claude -p</code>, <code>codex exec</code>) lock your tools, flags, and permissions to one provider.
       </p>
-      <div class="code-block">
-        <div class="code-bar">
+      <p>
+        <code>askx</code> separates the <strong>harness</strong> from the <strong>model</strong>. Tools, MCP servers, skills, JSON Schema validation, workdir confinement, budget limits, and JSONL audit logs run in your host process; the backend behind <code>-p NAME</code> can be an HTTP API, a warm ACP session, or a local coding CLI.
+      </p>
+
+      <h2 id="profiles">One <code>profiles.yaml</code></h2>
+      <p>
+        Stored at <code>~/.config/askx/profiles.yaml</code> (mode <code>0600</code>). API keys are referenced by env var name (<code>key_env</code>) or <code>${VAR}</code> expansion — never hardcoded. Supports <code>wfnexus</code>-compatible aliases (<code>kind</code>, <code>endpoint</code>, <code>permissionMode</code>).
+      </p>
+      <div class="code-frame">
+        <div class="code-head">
           <span>~/.config/askx/profiles.yaml</span>
-          <button class="copy-btn" data-copy="profiles-yaml">Copy</button>
+          <button class="copy-btn" data-copy="profiles-code" type="button">Copy</button>
         </div>
-        <pre id="profiles-yaml">default_profile: ollama
+        <pre id="profiles-code">default_profile: ollama
 profiles:
   ollama:
     endpoint: http://127.0.0.1:11434/v1
@@ -263,42 +588,96 @@ profiles:
     mcp_config: ~/mcp.json
     skills_dirs: [~/skills]
 
+  log-triage:
+    endpoint: http://127.0.0.1:11434/v1
+    style: openai
+    model: qwen3.5:4b
+    category: ops
+    description: Triage build and test logs into root cause + fix
+    when_to_use: When a CI or test log exceeds 200 lines and needs quick root-cause extraction
+    tags: [logs, ci, cheap]
+
   claude-cli:
     style: cli
-    preset: claude               # claude | devin | opencode | copilot | gemini, or custom command + args
+    preset: claude               # claude | devin | opencode | copilot | gemini, or custom command
     model: haiku
-    mcp_config: ~/mcp.json       # tools, MCP &amp; skills stay on the host Toolkit
-    skills_dirs: [~/skills]
+    mcp_config: ~/mcp.json       # host-owned tools, MCP &amp; skills still apply
 
   devin-acp:
     style: acp
     preset: devin                # warm JSON-RPC stdio session via ToolNexus LoadACP
     mode: bypass
-    skills_dirs: [~/skills]
 
   hosted:
     endpoint: https://api.openai.com/v1
     style: openai
     model: gpt-4o-mini
-    key_env: OPENAI_API_KEY      # env var NAME only; run under `sec run OPENAI_API_KEY -- askx ...`
+    key_env: OPENAI_API_KEY
     max_tokens_budget: 50000
     max_cost: 0.25
     cost_per_1m_in: 0.15
     cost_per_1m_out: 0.60</pre>
       </div>
-    </section>
 
-    <section id="library">
-      <h2>Use askx as a Go library</h2>
-      <p class="lead">
-        Import <code>github.com/muthuishere/askx</code> directly in Go applications, orchestrators, or subagent workers. Pure Go (<code>CGO_ENABLED=0</code>), concurrent-safe (no process <code>chdir</code>, no writes to <code>os.Stdout</code>).
+      <h2 id="subagents">Reusable subagent skills</h2>
+      <p>
+        Annotate any profile or template with <code>category</code>, <code>description</code>, <code>when_to_use</code>, and <code>tags</code>.
+        <code>askx</code> turns those profiles into a browsable catalog and generates standard <code>SKILL.md</code> packages so Claude Code, Codex, Devin, and other agents automatically route matching tasks to your cheap or specialized subagent.
       </p>
-      <div class="code-block">
-        <div class="code-bar">
-          <span>go get github.com/muthuishere/askx@v0.1.0</span>
-          <button class="copy-btn" data-copy="go-example">Copy</button>
+      <div class="code-frame">
+        <div class="code-head">
+          <span>catalog &amp; skill export</span>
+          <button class="copy-btn" data-copy="subagent-code" type="button">Copy</button>
         </div>
-        <pre id="go-example">package main
+        <pre id="subagent-code"># Browse subagent profiles and templates by category
+askx catalog
+askx catalog --category ops --json
+
+# Render a standalone SKILL.md for a profile
+askx skill --profile log-triage
+
+# Install askx + one SKILL.md per annotated profile into Claude, Codex, Devin &amp; ~/.agents/skills
+askx install --subagents</pre>
+      </div>
+
+      <h2 id="capabilities">Capabilities</h2>
+      <div class="cap-grid">
+        <div class="cap">
+          <h3>Host-owned tools, MCP &amp; skills</h3>
+          <p><code>read</code>, <code>write</code>, <code>edit</code>, <code>glob</code>, <code>grep</code>, <code>bash</code>, MCP servers, and skills run inside the host Toolkit across OpenAI, Anthropic, ACP, and CLI backends.</p>
+        </div>
+        <div class="cap">
+          <h3>Validated JSON Schema</h3>
+          <p><code>--schema FILE|JSON</code> validates every reply with automatic repair retries. Never passes unvalidated JSON downstream.</p>
+        </div>
+        <div class="cap">
+          <h3>Fallback chains</h3>
+          <p><code>fallback: [ollama, claude-cli, openai]</code> fails over on connection, timeout, 429/5xx, or credit errors — never on policy denial (exit 6).</p>
+        </div>
+        <div class="cap">
+          <h3>Budgets, policy &amp; audit</h3>
+          <p>Workdir symlink confinement, destructive-bash deny-list (hard stop exit 6), <code>--max-tokens-budget</code> / <code>--max-cost</code> (exit 4), and JSONL audit logs with partial usage preserved.</p>
+        </div>
+        <div class="cap">
+          <h3>Warm daemon</h3>
+          <p><code>askx warm start</code> keeps ACP and stream-json CLI sessions warm across calls over <code>0600</code> local IPC (Unix socket on macOS/Linux, authenticated loopback TCP on Windows).</p>
+        </div>
+        <div class="cap">
+          <h3>Named templates</h3>
+          <p>Save reusable prompts in <code>~/.config/askx/templates/*.md</code> with YAML frontmatter (<code>profile</code>, <code>schema</code>, <code>tools</code>, <code>category</code>, <code>when_to_use</code>) and run via <code>askx -t NAME</code>.</p>
+        </div>
+      </div>
+
+      <h2 id="library">Go library</h2>
+      <p>
+        Import <code>github.com/muthuishere/askx</code> directly in Go services, CLIs, or orchestrators. Pure Go (<code>CGO_ENABLED=0</code>), concurrent-safe (no process <code>chdir</code>, no writes to <code>os.Stdout</code>).
+      </p>
+      <div class="code-frame">
+        <div class="code-head">
+          <span>go get github.com/muthuishere/askx@v0.1.0</span>
+          <button class="copy-btn" data-copy="go-code" type="button">Copy</button>
+        </div>
+        <pre id="go-code">package main
 
 import (
     "context"
@@ -312,21 +691,11 @@ import (
 func main() {
     ctx := context.Background()
 
-    // Create or update profiles.yaml programmatically
-    cfg, _ := askx.LoadConfig("")
-    cfg.Profiles["local"] = &amp;askx.Profile{
-        BaseURL:  "http://127.0.0.1:11434/v1",
-        Style:    "openai",
-        Model:    "qwen3.5:4b",
-        Fallback: []string{"claude-cli"},
-    }
-    _ = askx.SaveConfig("", cfg)
-
-    // Run with host tools, schema validation, budgets, and policy guardrails
     res, err := askx.Ask(ctx, askx.Request{
-        Profile:         "local",
-        Prompt:          "Summarize README.md",
-        Schema:          `{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}`,
+        Profile:         "log-triage",
+        Prompt:          "Summarize the failure in build.log",
+        Files:           []string{"build.log"},
+        Schema:          `{"type":"object","properties":{"root_cause":{"type":"string"}},"required":["root_cause"]}`,
         MaxTokensBudget: 25000,
     })
     if errors.Is(err, askx.ErrPolicyDenied) {
@@ -338,86 +707,91 @@ func main() {
     fmt.Println(res.Answer, res.Data)
 }</pre>
       </div>
-    </section>
 
-    <section id="compare">
-      <h2>How askx compares</h2>
-      <p class="lead">Built to bridge Unix LLM pipelines and headless coding agents without vendor lock-in.</p>
-      <table>
-        <thead>
-          <tr>
-            <th>Capability</th>
-            <th>askx</th>
-            <th>llm / mods / aichat</th>
-            <th>claude -p / codex exec</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>Single static Go binary (macOS / Linux / Windows)</td>
-            <td class="ok">Yes (CGO=0)</td>
-            <td>Varies (Python / Go / Rust)</td>
-            <td>Vendor runtime</td>
-          </tr>
-          <tr>
-            <td>HTTP APIs + ACP agents + CLI subscriptions in one config</td>
-            <td class="ok">Yes</td>
-            <td>HTTP APIs only</td>
-            <td>Single vendor</td>
-          </tr>
-          <tr>
-            <td>Host-owned tools, MCP &amp; skills across all backends</td>
-            <td class="ok">Yes</td>
-            <td>Partial / none</td>
-            <td>Agent-owned only</td>
-          </tr>
-          <tr>
-            <td><code>--schema</code> JSON Schema validation + repair loop</td>
-            <td class="ok">All backends</td>
-            <td>Some APIs only</td>
-            <td>Limited</td>
-          </tr>
-          <tr>
-            <td>Hard-stop policy denial (exit 6) + JSONL audit log</td>
-            <td class="ok">Yes</td>
-            <td>No</td>
-            <td>Varies</td>
-          </tr>
-          <tr>
-            <td>Profile fallback chains + token/cost budgets</td>
-            <td class="ok">Yes</td>
-            <td>No</td>
-            <td>No</td>
-          </tr>
-          <tr>
-            <td>Importable Go library API</td>
-            <td class="ok">Yes</td>
-            <td>No (CLI / Python)</td>
-            <td>No</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+      <h2 id="compare">Comparison</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th>askx</th>
+              <th>llm / mods / aichat</th>
+              <th>claude -p / codex exec</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Single static Go binary (macOS / Linux / Windows)</td>
+              <td class="win">Yes (CGO=0)</td>
+              <td>Varies</td>
+              <td>Vendor runtime</td>
+            </tr>
+            <tr>
+              <td>HTTP APIs + ACP agents + CLI subscriptions in one config</td>
+              <td class="win">Yes</td>
+              <td>HTTP APIs only</td>
+              <td>Single vendor</td>
+            </tr>
+            <tr>
+              <td>Host-owned tools, MCP &amp; skills across all backends</td>
+              <td class="win">Yes</td>
+              <td>Partial / none</td>
+              <td>Agent-owned only</td>
+            </tr>
+            <tr>
+              <td><code>--schema</code> JSON Schema validation + repair loop</td>
+              <td class="win">All backends</td>
+              <td>Some APIs only</td>
+              <td>Limited</td>
+            </tr>
+            <tr>
+              <td>Hard-stop policy denial (exit 6) + JSONL audit log</td>
+              <td class="win">Yes</td>
+              <td>No</td>
+              <td>Varies</td>
+            </tr>
+            <tr>
+              <td>Reusable subagent catalog &amp; <code>SKILL.md</code> export</td>
+              <td class="win">Yes</td>
+              <td>No</td>
+              <td>No</td>
+            </tr>
+            <tr>
+              <td>Importable Go library API</td>
+              <td class="win">Yes</td>
+              <td>No</td>
+              <td>No</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-    <section id="reference">
-      <h2>CLI Reference &amp; Exit Codes</h2>
-      <div class="two-col">
-        <div class="code-block">
-          <div class="code-bar"><span>Subcommands</span></div>
-          <pre>askx [ask] [PROMPT...] [flags]
+      <h2 id="cli">CLI &amp; exit codes</h2>
+      <div class="code-frame">
+        <div class="code-head">
+          <span>subcommands</span>
+        </div>
+        <pre>askx [ask] [PROMPT...] [flags]
 askx init [--force]
 askx doctor
+askx catalog [--category CAT] [--json]
 askx profile list|show|create|edit|import|remove|use
 askx template list | show NAME | path
 askx session list [--long] | delete ID | path
 askx warm start [--ttl 10m] | status | stop
 askx audit list [-n N] | show ID | path
-askx install | uninstall | skill
+askx skill [--profile NAME | --template NAME]
+askx install [--subagents] | uninstall [--subagents]
 askx help [TOPIC] | version</pre>
-        </div>
+      </div>
+
+      <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Exit</th><th>Meaning</th></tr>
+            <tr>
+              <th>Exit</th>
+              <th>Meaning</th>
+            </tr>
           </thead>
           <tbody>
             <tr><td><code>0</code></td><td>Success</td></tr>
@@ -430,30 +804,70 @@ askx help [TOPIC] | version</pre>
           </tbody>
         </table>
       </div>
-    </section>
-  </main>
 
-  <footer>
-    <div class="wrap">
-      Built on <a href="https://github.com/muthuishere/toolnexus">ToolNexus</a> ·
-      <a href="https://github.com/muthuishere/askx">GitHub</a> ·
-      <a href="https://github.com/muthuishere/askx/releases/tag/v0.1.0">Releases</a> ·
-      <a href="https://pkg.go.dev/github.com/muthuishere/askx@v0.1.0">Go Docs</a>
-    </div>
-  </footer>
+      <footer>
+        <span>askx · built on <a href="https://github.com/muthuishere/toolnexus">ToolNexus</a></span>
+        <span>
+          <a href="https://github.com/muthuishere/askx">GitHub</a> ·
+          <a href="https://github.com/muthuishere/askx/releases/tag/v0.1.0">v0.1.0</a> ·
+          <a href="https://pkg.go.dev/github.com/muthuishere/askx@v0.1.0">Go Docs</a>
+        </span>
+      </footer>
+    </main>
+  </div>
 
   <script>
-    document.querySelectorAll('.copy-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const el = document.getElementById(btn.dataset.copy);
-        if (!el) return;
-        navigator.clipboard.writeText(el.innerText).then(() => {
-          const prev = btn.textContent;
-          btn.textContent = 'Copied';
-          setTimeout(() => btn.textContent = prev, 1500);
+    (function () {
+      // Theme toggle (Paper light default, Dusk dark optional)
+      var root = document.documentElement;
+      var btn = document.getElementById('theme-toggle');
+      function syncBtn() {
+        var isDark = root.getAttribute('data-theme') === 'dark';
+        btn.textContent = isDark ? 'Paper' : 'Dusk';
+      }
+      syncBtn();
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('askx-theme', next); } catch (e) {}
+        syncBtn();
+      });
+
+      // Install tabs
+      document.querySelectorAll('.tab').forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var key = tab.getAttribute('data-tab');
+          document.querySelectorAll('.tab').forEach(function (t) {
+            t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
+          });
+          document.querySelectorAll('#install-panels .tab-panel').forEach(function (p) {
+            p.hidden = p.getAttribute('data-panel') !== key;
+          });
         });
       });
-    });
+
+      // Copy buttons
+      document.querySelectorAll('.copy-btn').forEach(function (cbtn) {
+        cbtn.addEventListener('click', function () {
+          var text = '';
+          var targetId = cbtn.getAttribute('data-copy');
+          var activeGroup = cbtn.getAttribute('data-copy-active');
+          if (targetId) {
+            var el = document.getElementById(targetId);
+            if (el) text = el.innerText;
+          } else if (activeGroup) {
+            var panel = document.querySelector('#' + activeGroup + ' .tab-panel:not([hidden])');
+            if (panel) text = panel.innerText;
+          }
+          if (!text) return;
+          navigator.clipboard.writeText(text.trim()).then(function () {
+            var prev = cbtn.textContent;
+            cbtn.textContent = 'Copied';
+            setTimeout(function () { cbtn.textContent = prev; }, 1400);
+          });
+        });
+      });
+    })();
   </script>
 </body>
 </html>
