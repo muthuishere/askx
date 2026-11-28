@@ -8,7 +8,7 @@ description: Hand a generation, summarization, transformation or small file edit
 askx sends ONE request to a profile's completion endpoint (by default a local OpenAI-compatible server) and prints
 the answer as PLAIN TEXT on stdout. ToolNexus's fundamental tools (read, write, edit, bash, grep, glob, ...) are on by
 default, so the model can read inputs and write files itself; it calls a tool only when the task needs one.
-`--json` gives one JSON line instead; `--full` adds tool calls, usage and timing to that line.
+`--json` gives one JSON line instead; `--full` adds tool calls, usage, timing and `fallback_attempts` to that line.
 
 ## When to use it
 
@@ -71,6 +71,7 @@ Profiles live in $ASKX_HOME/profiles.yaml; each has a style (`openai` | `anthrop
         token: ${MY_TOKEN}          # raw value or ${VAR} ref; key_env: NAME also works
         mcp_config: ~/mcp.json
         skills_dirs: [~/skills]
+        fallback: [claude-cli, devin-acp]   # ordered fallback profiles on transport/provider/adapter error
       devin-acp:
         style: acp                  # or kind: acp
         preset: devin               # devin | opencode, or custom command + args
@@ -93,15 +94,17 @@ ${VAR} resolves from the process env, then $ASKX_HOME/.env, then ~/.env; paths e
     askx profile create NAME --style cli --preset claude|devin|opencode|copilot|gemini [--model M]
     askx profile create NAME --style cli --command CMD [--arg A]... [--stdin true|false]
     askx profile edit NAME --bash deny --deny-command 'git push' --max-turns 6
+    askx profile edit NAME --fallback backup --fallback openai           # --clear-fallback to remove
     askx profile import NAME --from claude|codex|devin [--dry-run]      MCP servers + skills dirs, never credentials
 
+Fallback chains retry on transport/provider/adapter errors only — never on policy denial (exit 6), usage (exit 2), config (exit 3), or I/O (exit 5). Circular or unknown fallback targets fail fast with exit 3 before any model call.
 profile show redacts a raw token ("[set, hidden]"); a ${VAR} ref stays visible.
 Precedence: flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > built-in default.
 
 ## Audit
 
     askx audit list -n 5      askx audit show REQUEST_ID
-Records ids, profile, model, timing, tool calls with allow/deny, bash commands (redacted), changed files and errors.
+Records ids, profile, model, timing, tool calls with allow/deny, bash commands (redacted), changed files, fallback_attempts and errors.
 No prompt or answer text unless the profile sets --audit-content true.
 
 ## Help

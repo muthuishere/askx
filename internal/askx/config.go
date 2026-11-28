@@ -39,6 +39,7 @@ type Profile struct {
 	SkillsDirs   []string          `json:"skills_dirs,omitempty" yaml:"skills_dirs,omitempty"`
 	Audit        *Audit            `json:"audit,omitempty" yaml:"audit,omitempty"`
 	Permissions  *Permissions      `json:"permissions,omitempty" yaml:"permissions,omitempty"`
+	Fallback     []string          `json:"fallback,omitempty" yaml:"fallback,omitempty"` // ordered fallback profile names
 	Note         string            `json:"note,omitempty" yaml:"note,omitempty"`
 }
 

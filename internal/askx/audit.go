@@ -22,23 +22,24 @@ type ToolEvent struct {
 
 // Record is one audit line (JSONL), one per askx request.
 type Record struct {
-	TS         string      `json:"ts"`
-	RequestID  string      `json:"request_id"`
-	SessionID  string      `json:"session_id,omitempty"`
-	Profile    string      `json:"profile"`
-	Model      string      `json:"model"`
-	Endpoint   string      `json:"endpoint"` // scheme://host only
-	Tools      bool        `json:"tools_enabled"`
-	DurationMs int64       `json:"duration_ms"`
-	Status     string      `json:"status"`
-	Exit       int         `json:"exit"`
-	Turns      int         `json:"turns,omitempty"`
-	Usage      any         `json:"usage,omitempty"`
-	ToolCalls  []ToolEvent `json:"tool_calls,omitempty"`
-	Files      []string    `json:"files,omitempty"`
-	Error      string      `json:"error,omitempty"`
-	Prompt     string      `json:"prompt,omitempty"` // only with audit.log_content
-	Answer     string      `json:"answer,omitempty"` // only with audit.log_content
+	TS               string            `json:"ts"`
+	RequestID        string            `json:"request_id"`
+	SessionID        string            `json:"session_id,omitempty"`
+	Profile          string            `json:"profile"`
+	Model            string            `json:"model"`
+	Endpoint         string            `json:"endpoint"` // scheme://host only
+	Tools            bool              `json:"tools_enabled"`
+	DurationMs       int64             `json:"duration_ms"`
+	Status           string            `json:"status"`
+	Exit             int               `json:"exit"`
+	Turns            int               `json:"turns,omitempty"`
+	Usage            any               `json:"usage,omitempty"`
+	ToolCalls        []ToolEvent       `json:"tool_calls,omitempty"`
+	Files            []string          `json:"files,omitempty"`
+	FallbackAttempts []FallbackAttempt `json:"fallback_attempts,omitempty"`
+	Error            string            `json:"error,omitempty"`
+	Prompt           string            `json:"prompt,omitempty"` // only with audit.log_content
+	Answer           string            `json:"answer,omitempty"` // only with audit.log_content
 }
 
 func auditDir(h string) string { return filepath.Join(h, "audit") }

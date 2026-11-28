@@ -37,6 +37,7 @@ type (
 	Permissions       = iaskx.Permissions
 	Audit             = iaskx.Audit
 	ToolEvent         = iaskx.ToolEvent
+	FallbackAttempt   = iaskx.FallbackAttempt
 	Record            = iaskx.Record
 	Denial            = iaskx.Denial
 	PolicyDeniedError = iaskx.PolicyDeniedError
