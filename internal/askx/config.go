@@ -16,30 +16,34 @@ import (
 // Style may be "openai" (default), "anthropic", "acp" (ToolNexus ACP child
 // process), or "cli" (one-shot custom CLI adapter).
 type Profile struct {
-	BaseURL      string            `json:"base_url,omitempty" yaml:"base_url,omitempty"`
-	Style        string            `json:"style,omitempty" yaml:"style,omitempty"` // openai (default) | anthropic | acp | cli
-	Model        string            `json:"model,omitempty" yaml:"model,omitempty"`
-	Token        string            `json:"token,omitempty" yaml:"token,omitempty"`     // raw or ${VAR}; redacted in output
-	KeyEnv       string            `json:"key_env,omitempty" yaml:"key_env,omitempty"` // NAME of the env var holding the key
-	Preset       string            `json:"preset,omitempty" yaml:"preset,omitempty"`   // acp: devin|opencode; cli: claude|devin|opencode|copilot|gemini
-	Command      string            `json:"command,omitempty" yaml:"command,omitempty"` // custom executable (overrides preset binary)
-	Args         []string          `json:"args,omitempty" yaml:"args,omitempty"`       // argv template ({{file}}, {{prompt}}) or extra args
-	Mode         string            `json:"mode,omitempty" yaml:"mode,omitempty"`       // acp session mode (e.g. bypass) or cli permission mode
-	Repairs      int               `json:"repairs,omitempty" yaml:"repairs,omitempty"` // cli adapter repair budget (0 = 2, <0 = off)
-	Stdin        *bool             `json:"stdin,omitempty" yaml:"stdin,omitempty"`     // cli adapter: feed prompt on stdin
-	Env          map[string]string `json:"env,omitempty" yaml:"env,omitempty"`         // extra env vars for acp/cli child process
-	SystemPrompt string            `json:"system_prompt,omitempty" yaml:"system_prompt,omitempty"`
-	MaxTurns     int               `json:"max_turns,omitempty" yaml:"max_turns,omitempty"`
-	MaxTokens    int               `json:"max_tokens,omitempty" yaml:"max_tokens,omitempty"`
-	TimeoutMs    int               `json:"timeout_ms,omitempty" yaml:"timeout_ms,omitempty"`
-	Tools        *bool             `json:"tools,omitempty" yaml:"tools,omitempty"`                         // nil = on
-	DisableTools []string          `json:"disable_tools,omitempty" yaml:"disable_tools,omitempty"`         // final tool names to drop
-	AllowOutside bool              `json:"allow_outside_cwd,omitempty" yaml:"allow_outside_cwd,omitempty"` // write/edit outside cwd
-	McpConfig    string            `json:"mcp_config,omitempty" yaml:"mcp_config,omitempty"`               // path to a ToolNexus/agent mcp.json
-	SkillsDirs   []string          `json:"skills_dirs,omitempty" yaml:"skills_dirs,omitempty"`
-	Audit        *Audit            `json:"audit,omitempty" yaml:"audit,omitempty"`
-	Permissions  *Permissions      `json:"permissions,omitempty" yaml:"permissions,omitempty"`
-	Note         string            `json:"note,omitempty" yaml:"note,omitempty"`
+	BaseURL         string            `json:"base_url,omitempty" yaml:"base_url,omitempty"`
+	Style           string            `json:"style,omitempty" yaml:"style,omitempty"` // openai (default) | anthropic | acp | cli
+	Model           string            `json:"model,omitempty" yaml:"model,omitempty"`
+	Token           string            `json:"token,omitempty" yaml:"token,omitempty"`     // raw or ${VAR}; redacted in output
+	KeyEnv          string            `json:"key_env,omitempty" yaml:"key_env,omitempty"` // NAME of the env var holding the key
+	Preset          string            `json:"preset,omitempty" yaml:"preset,omitempty"`   // acp: devin|opencode; cli: claude|devin|opencode|copilot|gemini
+	Command         string            `json:"command,omitempty" yaml:"command,omitempty"` // custom executable (overrides preset binary)
+	Args            []string          `json:"args,omitempty" yaml:"args,omitempty"`       // argv template ({{file}}, {{prompt}}) or extra args
+	Mode            string            `json:"mode,omitempty" yaml:"mode,omitempty"`       // acp session mode (e.g. bypass) or cli permission mode
+	Repairs         int               `json:"repairs,omitempty" yaml:"repairs,omitempty"` // cli adapter repair budget (0 = 2, <0 = off)
+	Stdin           *bool             `json:"stdin,omitempty" yaml:"stdin,omitempty"`     // cli adapter: feed prompt on stdin
+	Env             map[string]string `json:"env,omitempty" yaml:"env,omitempty"`         // extra env vars for acp/cli child process
+	SystemPrompt    string            `json:"system_prompt,omitempty" yaml:"system_prompt,omitempty"`
+	MaxTurns        int               `json:"max_turns,omitempty" yaml:"max_turns,omitempty"`
+	MaxTokens       int               `json:"max_tokens,omitempty" yaml:"max_tokens,omitempty"`
+	MaxTokensBudget int               `json:"max_tokens_budget,omitempty" yaml:"max_tokens_budget,omitempty"`
+	MaxCost         float64           `json:"max_cost,omitempty" yaml:"max_cost,omitempty"`
+	CostPer1MIn     float64           `json:"cost_per_1m_in,omitempty" yaml:"cost_per_1m_in,omitempty"`
+	CostPer1MOut    float64           `json:"cost_per_1m_out,omitempty" yaml:"cost_per_1m_out,omitempty"`
+	TimeoutMs       int               `json:"timeout_ms,omitempty" yaml:"timeout_ms,omitempty"`
+	Tools           *bool             `json:"tools,omitempty" yaml:"tools,omitempty"`                         // nil = on
+	DisableTools    []string          `json:"disable_tools,omitempty" yaml:"disable_tools,omitempty"`         // final tool names to drop
+	AllowOutside    bool              `json:"allow_outside_cwd,omitempty" yaml:"allow_outside_cwd,omitempty"` // write/edit outside cwd
+	McpConfig       string            `json:"mcp_config,omitempty" yaml:"mcp_config,omitempty"`               // path to a ToolNexus/agent mcp.json
+	SkillsDirs      []string          `json:"skills_dirs,omitempty" yaml:"skills_dirs,omitempty"`
+	Audit           *Audit            `json:"audit,omitempty" yaml:"audit,omitempty"`
+	Permissions     *Permissions      `json:"permissions,omitempty" yaml:"permissions,omitempty"`
+	Note            string            `json:"note,omitempty" yaml:"note,omitempty"`
 }
 
 // Audit holds the auditor settings of a profile.

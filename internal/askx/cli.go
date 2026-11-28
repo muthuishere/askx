@@ -28,7 +28,7 @@ const (
 	ExitError      = 1 // model / endpoint / tool runtime failure
 	ExitUsage      = 2 // bad flags or no input
 	ExitConfig     = 3 // profile / config problem
-	ExitIncomplete = 4 // a limit (max turns) stopped the run before an answer
+	ExitIncomplete = 4 // a limit (max turns, token/cost budget) stopped the run before an answer
 	ExitIO         = 5 // reading input or writing output failed
 	ExitDenied     = 6 // a permission policy denied a tool call; the run was stopped
 )
@@ -61,6 +61,8 @@ type response struct {
 	Turns      int         `json:"turns,omitempty"`
 	DurationMs *int64      `json:"duration_ms,omitempty"`
 	Usage      any         `json:"usage,omitempty"`
+	CostUSD    float64     `json:"cost_usd,omitempty"`
+	Reason     string      `json:"reason,omitempty"`
 	ToolCalls  []ToolEvent `json:"tool_calls,omitempty"`
 }
 
@@ -157,7 +159,8 @@ type askFlags struct {
 	files, skills, disable                                                    multi
 	noTools, withTools, verbose, noBash, jsonOut, full, text                  bool
 	workdir                                                                   string
-	maxTurns, maxTokens, timeoutMs                                            int
+	maxTurns, maxTokens, maxTokensBudget, timeoutMs                           int
+	maxCost                                                                   float64
 }
 
 func ask(args []string, o IO) int {
@@ -190,6 +193,8 @@ func ask(args []string, o IO) int {
 	fs.BoolVar(&f.text, "text", false, "plain text output (the default; accepted for explicitness)")
 	fs.IntVar(&f.maxTurns, "max-turns", 0, "cap on model round trips")
 	fs.IntVar(&f.maxTokens, "max-tokens", 0, "cap on tokens per completion (default: model default)")
+	fs.IntVar(&f.maxTokensBudget, "max-tokens-budget", 0, "stop with exit 4 once cumulative tokens exceed N")
+	fs.Float64Var(&f.maxCost, "max-cost", 0, "stop with exit 4 once estimated cumulative cost exceeds USD")
 	fs.IntVar(&f.timeoutMs, "timeout-ms", 0, "whole-request deadline")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
@@ -274,11 +279,26 @@ func ask(args []string, o IO) int {
 	if looksLikeSecret(p.KeyEnv) {
 		return bad(ExitConfig, "profile %q key_env is not an env var NAME (value not shown); fix with askx profile edit %s --key-env NAME", name, name)
 	}
+	if f.maxTokensBudget < 0 {
+		return bad(ExitUsage, "--max-tokens-budget must be >= 0")
+	}
+	if f.maxCost < 0 {
+		return bad(ExitUsage, "--max-cost must be >= 0")
+	}
+	if p.MaxTokensBudget < 0 || p.MaxCost < 0 || p.CostPer1MIn < 0 || p.CostPer1MOut < 0 {
+		return bad(ExitConfig, "profile %q has negative budget or cost rate", name)
+	}
 	if f.maxTurns > 0 {
 		p.MaxTurns = f.maxTurns
 	}
 	if f.maxTokens > 0 {
 		p.MaxTokens = f.maxTokens
+	}
+	if f.maxTokensBudget > 0 {
+		p.MaxTokensBudget = f.maxTokensBudget
+	}
+	if f.maxCost > 0 {
+		p.MaxCost = f.maxCost
 	}
 	if f.timeoutMs > 0 {
 		p.TimeoutMs = f.timeoutMs
@@ -337,8 +357,8 @@ func ask(args []string, o IO) int {
 		if jsonMode {
 			if f.full {
 				dms := rec.DurationMs
-				r.Profile, r.Model, r.Turns, r.DurationMs, r.Usage, r.ToolCalls =
-					name, p.Model, rec.Turns, &dms, rec.Usage, rec.ToolCalls
+				r.Profile, r.Model, r.Turns, r.DurationMs, r.Usage, r.CostUSD, r.Reason, r.ToolCalls =
+					name, p.Model, rec.Turns, &dms, rec.Usage, rec.CostUSD, rec.Reason, rec.ToolCalls
 			}
 			emit(o.Stdout, r)
 			return code
@@ -410,7 +430,11 @@ func ask(args []string, o IO) int {
 	changed := map[string]bool{}
 	var denied []denial
 	destructiveCall := map[string]bool{}
+	budget := newBudgetTracker(p)
 	hooks := &tn.Hooks{
+		AfterLLM: func(_ context.Context, _ tn.AfterLLMEvent) error {
+			return budget.checkAfterLLM()
+		},
 		BeforeTool: func(_ context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
 			if isDestructive(ev) {
 				mu.Lock()
@@ -514,6 +538,7 @@ func ask(args []string, o IO) int {
 			MaxTurns:     p.MaxTurns,
 			TimeoutMs:    p.TimeoutMs,
 			Hooks:        hooks,
+			OnMetric:     budget.onMetric,
 			Store:        store,
 		}
 		if p.MaxTokens > 0 {
@@ -533,6 +558,7 @@ func ask(args []string, o IO) int {
 			MaxTurns:     p.MaxTurns,
 			TimeoutMs:    p.TimeoutMs,
 			Hooks:        hooks,
+			OnMetric:     budget.onMetric,
 			Store:        store,
 		}
 		if p.MaxTokens > 0 {
@@ -541,7 +567,7 @@ func ask(args []string, o IO) int {
 		client = tn.CreateInProcessClient(ioOpts)
 	default:
 		co := tn.ClientOptions{BaseURL: p.BaseURL, Style: tn.ClientStyle(p.Style), Model: p.Model, APIKeyEnv: p.KeyEnv,
-			SystemPrompt: sys, MaxTurns: p.MaxTurns, TimeoutMs: p.TimeoutMs, Hooks: hooks, StopRecovery: true, Store: store}
+			SystemPrompt: sys, MaxTurns: p.MaxTurns, TimeoutMs: p.TimeoutMs, Hooks: hooks, OnMetric: budget.onMetric, StopRecovery: true, Store: store}
 		if token != "" {
 			co.APIKey, co.APIKeyEnv = token, "" // raw or ${VAR} token resolved from env/.env
 		}
@@ -560,6 +586,7 @@ func ask(args []string, o IO) int {
 		res, err = client.Run(ctx, prompt, tk)
 	}
 	rec.Turns, rec.Usage = res.Turns, res.Usage
+	rec.CostUSD = budget.cost()
 	for k := range changed {
 		rec.Files = append(rec.Files, k)
 	}
@@ -574,10 +601,16 @@ func ask(args []string, o IO) int {
 		}
 		return finish(ExitDenied, response{Status: "error", Error: "policy denied: " + strings.Join(rs, "; "), Denied: dn, Files: rec.Files})
 	}
+	if errors.Is(err, errBudgetExceeded) || budget.exceededReason() != "" {
+		rec.Turns, rec.Usage, rec.CostUSD = budget.snapshot()
+		rec.Reason = "budget_exceeded"
+		return finish(ExitIncomplete, response{Status: "error", Error: budget.exceededReason(), Files: rec.Files})
+	}
 	if err != nil {
 		return finish(ExitError, response{Status: "error", Error: concise(err)})
 	}
 	if res.Status == "incomplete" {
+		rec.Reason = res.Limit
 		return finish(ExitIncomplete, response{Status: "error", Error: "stopped by limit " + res.Limit + " before an answer; raise --max-turns", Files: rec.Files})
 	}
 	if res.Status == "pending" {
@@ -601,8 +634,14 @@ func ask(args []string, o IO) int {
 			} else {
 				r2, rerr = client.Run(ctx, rp, nil)
 			}
+			if errors.Is(rerr, errBudgetExceeded) || budget.exceededReason() != "" {
+				rec.Turns, rec.Usage, rec.CostUSD = budget.snapshot()
+				rec.Reason = "budget_exceeded"
+				return finish(ExitIncomplete, response{Status: "error", Error: budget.exceededReason(), Files: rec.Files})
+			}
 			rec.Turns += r2.Turns
 			rec.Usage = addUsage(rec.Usage, r2.Usage)
+			rec.CostUSD = budget.cost()
 			if rerr != nil {
 				return finish(ExitError, response{Status: "error", Error: concise(rerr), Files: rec.Files})
 			}

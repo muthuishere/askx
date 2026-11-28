@@ -84,29 +84,33 @@ type DoctorResult struct {
 
 // Request configures one programmatic Ask call.
 type Request struct {
-	Prompt       string
-	Files        []string
-	Profile      string
-	Model        string
-	BaseURL      string
-	Style        string
-	KeyEnv       string
-	Session      string
-	System       string
-	Schema       string
-	McpConfig    string
-	SkillsDirs   []string
-	DisableTools []string
-	Workdir      string
-	OutFile      string
-	NoTools      bool
-	NoBash       bool
-	MaxTurns     int
-	MaxTokens    int
-	TimeoutMs    int
-	Home         string
-	Env          func(string) string
-	Verbose      io.Writer
+	Prompt          string
+	Files           []string
+	Profile         string
+	Model           string
+	BaseURL         string
+	Style           string
+	KeyEnv          string
+	Session         string
+	System          string
+	Schema          string
+	McpConfig       string
+	SkillsDirs      []string
+	DisableTools    []string
+	Workdir         string
+	OutFile         string
+	NoTools         bool
+	NoBash          bool
+	MaxTurns        int
+	MaxTokens       int
+	MaxTokensBudget int
+	MaxCost         float64
+	CostPer1MIn     float64
+	CostPer1MOut    float64
+	TimeoutMs       int
+	Home            string
+	Env             func(string) string
+	Verbose         io.Writer
 }
 
 // Result is the structured outcome of one Ask call.
@@ -120,6 +124,8 @@ type Result struct {
 	Turns      int         `json:"turns,omitempty"`
 	DurationMs int64       `json:"duration_ms"`
 	Usage      any         `json:"usage,omitempty"`
+	CostUSD    float64     `json:"cost_usd,omitempty"`
+	Reason     string      `json:"reason,omitempty"`
 	ToolCalls  []ToolEvent `json:"tool_calls,omitempty"`
 	Denied     []Denial    `json:"denied,omitempty"`
 	ExitCode   int         `json:"exit_code"`
@@ -384,11 +390,29 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	if looksLikeSecret(p.KeyEnv) {
 		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: profile %q key_env is not an env var NAME", ErrConfig, name)
 	}
+	if req.MaxTokensBudget < 0 || req.MaxCost < 0 || req.CostPer1MIn < 0 || req.CostPer1MOut < 0 {
+		return &Result{ExitCode: ExitUsage}, fmt.Errorf("%w: budget and cost rate values must be >= 0", ErrUsage)
+	}
+	if p.MaxTokensBudget < 0 || p.MaxCost < 0 || p.CostPer1MIn < 0 || p.CostPer1MOut < 0 {
+		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: profile %q has negative budget or cost rate", ErrConfig, name)
+	}
 	if req.MaxTurns > 0 {
 		p.MaxTurns = req.MaxTurns
 	}
 	if req.MaxTokens > 0 {
 		p.MaxTokens = req.MaxTokens
+	}
+	if req.MaxTokensBudget > 0 {
+		p.MaxTokensBudget = req.MaxTokensBudget
+	}
+	if req.MaxCost > 0 {
+		p.MaxCost = req.MaxCost
+	}
+	if req.CostPer1MIn > 0 {
+		p.CostPer1MIn = req.CostPer1MIn
+	}
+	if req.CostPer1MOut > 0 {
+		p.CostPer1MOut = req.CostPer1MOut
 	}
 	if req.TimeoutMs > 0 {
 		p.TimeoutMs = req.TimeoutMs
@@ -459,6 +483,8 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			Turns:      rec.Turns,
 			DurationMs: rec.DurationMs,
 			Usage:      rec.Usage,
+			CostUSD:    rec.CostUSD,
+			Reason:     rec.Reason,
 			ToolCalls:  rec.ToolCalls,
 			Denied:     dn,
 			ExitCode:   code,
@@ -507,7 +533,11 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	changed := map[string]bool{}
 	var denied []Denial
 	destructiveCall := map[string]bool{}
+	budget := newBudgetTracker(p)
 	hooks := &tn.Hooks{
+		AfterLLM: func(_ context.Context, _ tn.AfterLLMEvent) error {
+			return budget.checkAfterLLM()
+		},
 		BeforeTool: func(_ context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
 			if isDestructive(ev) {
 				mu.Lock()
@@ -609,6 +639,7 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			MaxTurns:     p.MaxTurns,
 			TimeoutMs:    p.TimeoutMs,
 			Hooks:        hooks,
+			OnMetric:     budget.onMetric,
 			Store:        store,
 		}
 		if p.MaxTokens > 0 {
@@ -628,6 +659,7 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			MaxTurns:     p.MaxTurns,
 			TimeoutMs:    p.TimeoutMs,
 			Hooks:        hooks,
+			OnMetric:     budget.onMetric,
 			Store:        store,
 		}
 		if p.MaxTokens > 0 {
@@ -644,6 +676,7 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			MaxTurns:     p.MaxTurns,
 			TimeoutMs:    p.TimeoutMs,
 			Hooks:        hooks,
+			OnMetric:     budget.onMetric,
 			StopRecovery: true,
 			Store:        store,
 		}
@@ -666,6 +699,7 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 		res, err = client.Run(ctx, prompt, tk)
 	}
 	rec.Turns, rec.Usage = res.Turns, res.Usage
+	rec.CostUSD = budget.cost()
 	for k := range changed {
 		rec.Files = append(rec.Files, k)
 	}
@@ -685,10 +719,16 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			Files:   rec.Files,
 		})
 	}
+	if errors.Is(err, errBudgetExceeded) || budget.exceededReason() != "" {
+		rec.Turns, rec.Usage, rec.CostUSD = budget.snapshot()
+		rec.Reason = "budget_exceeded"
+		return finish(ExitIncomplete, "", nil, nil, fmt.Errorf("%w: %s", ErrIncomplete, budget.exceededReason()))
+	}
 	if err != nil {
 		return finish(ExitError, "", nil, nil, err)
 	}
 	if res.Status == "incomplete" {
+		rec.Reason = res.Limit
 		return finish(ExitIncomplete, "", nil, nil, fmt.Errorf("%w: stopped by limit %s", ErrIncomplete, res.Limit))
 	}
 	if res.Status == "pending" {
@@ -713,8 +753,14 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			} else {
 				r2, rerr = client.Run(ctx, rp, nil)
 			}
+			if errors.Is(rerr, errBudgetExceeded) || budget.exceededReason() != "" {
+				rec.Turns, rec.Usage, rec.CostUSD = budget.snapshot()
+				rec.Reason = "budget_exceeded"
+				return finish(ExitIncomplete, "", nil, nil, fmt.Errorf("%w: %s", ErrIncomplete, budget.exceededReason()))
+			}
 			rec.Turns += r2.Turns
 			rec.Usage = addUsage(rec.Usage, r2.Usage)
+			rec.CostUSD = budget.cost()
 			if rerr != nil {
 				return finish(ExitError, "", nil, nil, rerr)
 			}

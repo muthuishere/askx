@@ -20,7 +20,10 @@ OUTPUT
     {"status":"error","error":"..."}
     {"status":"error","error":"policy denied: <reason>","denied":[{"tool":"bash","reason":"..."}]}   (exit 6)
   In text mode errors go to stderr and the exit code decides. --full implies
-  --json and adds profile, model, turns, duration_ms, usage and tool_calls.
+  --json and adds profile, model, turns, duration_ms, usage, cost_usd, reason and tool_calls.
+  --max-tokens-budget N and --max-cost USD hard-stop multi-turn runs with exit 4
+  (reason: "budget_exceeded") once cumulative tokens or estimated cost exceed the limit.
+  CLI/ACP profiles that report zero token usage never falsely trigger a budget abort.
   --schema FILE|JSON validates the final answer against a JSON Schema (with
   automatic repair retries) across every backend; in --json mode the parsed
   value is also returned in "data".
@@ -86,7 +89,8 @@ PROFILES
   flags: --base-url --model --style openai|anthropic|acp|cli --preset --command --arg --clear-args
          --mode --repairs --stdin true|false --env K=V --token --key-env --system --mcp-config
          --skills-dir --clear-skills --disable-tool --enable-tool --tools on|off
-         --max-turns --max-tokens --timeout-ms --allow-outside-cwd true|false
+         --max-turns --max-tokens --max-tokens-budget --max-cost --cost-per-1m-in --cost-per-1m-out
+         --timeout-ms --allow-outside-cwd true|false
          --bash allow|deny --workdir DIR --deny-command REGEX --default-deny on|off
          --audit on|off --audit-content true|false --audit-retention-days N
   PRECEDENCE: flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > built-in default.
@@ -103,13 +107,13 @@ IMPORT
 
 AUDIT
   One JSONL record per request in $ASKX_HOME/audit/YYYY-MM-DD.jsonl: ids, profile, model,
-  endpoint host, timing, status, exit, turns, token usage, tool calls (allow/deny, path,
-  bash command with secrets redacted), changed files, errors. Prompt/answer only with
-  --audit-content true. --audit-retention-days N prunes old files.
+  endpoint host, timing, status, exit, reason (e.g. budget_exceeded), turns, token usage,
+  cost_usd, tool calls (allow/deny, path, bash command with secrets redacted), changed files,
+  errors. Prompt/answer only with --audit-content true. --audit-retention-days N prunes old files.
   askx audit list [-n N] | show REQUEST_ID|SESSION_ID | path
 
 EXIT
-  0 ok  1 model/endpoint/tool error  2 usage  3 config/profile  4 stopped by a limit  5 file I/O
+  0 ok  1 model/endpoint/tool error  2 usage  3 config/profile  4 stopped by a limit (max turns / budget)  5 file I/O
   6 policy denied a tool call (run stopped)
 
 FILES

@@ -196,6 +196,84 @@ func TestLibraryConcurrentAskRaceSafe(t *testing.T) {
 	}
 }
 
+func TestLibraryBudgetGuardrails(t *testing.T) {
+	homeDir := t.TempDir()
+	workDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workDir, "f.txt"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Mock server reports 10 prompt + 5 completion = 15 tokens per turn.
+	srv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
+		msgs, _ := body["messages"].([]any)
+		raw, _ := json.Marshal(msgs)
+		if contains(string(raw), "multi-turn") {
+			return map[string]any{
+				"role": "assistant",
+				"tool_calls": []any{map[string]any{
+					"id":   fmt.Sprintf("c%d", turn),
+					"type": "function",
+					"function": map[string]any{
+						"name":      "read",
+						"arguments": `{"path":"f.txt"}`,
+					},
+				}},
+			}
+		}
+		return map[string]any{"role": "assistant", "content": "under-budget-ok"}
+	})
+	cfg := &askx.Config{
+		DefaultProfile: "mock",
+		Profiles: map[string]*askx.Profile{
+			"mock": {
+				BaseURL:      srv.URL + "/v1",
+				Style:        "openai",
+				Model:        "mock-model",
+				CostPer1MIn:  1000,
+				CostPer1MOut: 2000,
+			},
+		},
+	}
+	if err := askx.SaveConfig(homeDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Under budget succeeds.
+	resOK, err := askx.Ask(context.Background(), askx.Request{
+		Home:            homeDir,
+		Workdir:         workDir,
+		NoTools:         true,
+		Prompt:          "simple",
+		MaxTokensBudget: 100,
+		MaxCost:         1.0,
+	})
+	if err != nil || resOK.ExitCode != askx.ExitOK || resOK.Answer != "under-budget-ok" || resOK.CostUSD <= 0 {
+		t.Fatalf("expected under-budget success, got err=%v res=%+v", err, resOK)
+	}
+
+	// 2. Exceeding MaxTokensBudget returns ErrIncomplete + ExitIncomplete + Reason.
+	resTok, err := askx.Ask(context.Background(), askx.Request{
+		Home:            homeDir,
+		Workdir:         workDir,
+		Prompt:          "multi-turn",
+		MaxTokensBudget: 20, // 15 on turn 1, 30 on turn 2 -> abort
+	})
+	if !errors.Is(err, askx.ErrIncomplete) || resTok.ExitCode != askx.ExitIncomplete || resTok.Reason != "budget_exceeded" || resTok.Turns != 2 {
+		t.Fatalf("expected token budget ErrIncomplete, got err=%v res=%+v", err, resTok)
+	}
+
+	// 3. Exceeding MaxCost returns ErrIncomplete + ExitIncomplete + CostUSD.
+	// Per turn: (10*1000 + 5*2000)/1e6 = $0.02. Budget $0.03 aborts on turn 2 ($0.04).
+	resCost, err := askx.Ask(context.Background(), askx.Request{
+		Home:    homeDir,
+		Workdir: workDir,
+		Prompt:  "multi-turn",
+		MaxCost: 0.03,
+	})
+	if !errors.Is(err, askx.ErrIncomplete) || resCost.ExitCode != askx.ExitIncomplete || resCost.Reason != "budget_exceeded" || resCost.CostUSD < 0.039 {
+		t.Fatalf("expected cost budget ErrIncomplete, got err=%v res=%+v", err, resCost)
+	}
+}
+
 func contains(s, sub string) bool {
 	return len(s) >= len(sub) && (s == sub || indexStr(s, sub) >= 0)
 }

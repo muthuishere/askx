@@ -160,8 +160,35 @@ func applyProfileFlags(p *Profile, args []string, o IO) int {
 	intf := func(n string, dst *int) {
 		fs.Func(n, n, func(s string) error { v, err := strconv.Atoi(s); *dst = v; return err })
 	}
+	floatf := func(n string, dst *float64) {
+		fs.Func(n, n, func(s string) error {
+			v, err := strconv.ParseFloat(s, 64)
+			if err != nil {
+				return err
+			}
+			if v < 0 {
+				return fmt.Errorf("--%s must be >= 0", n)
+			}
+			*dst = v
+			return nil
+		})
+	}
 	intf("max-turns", &p.MaxTurns)
 	intf("max-tokens", &p.MaxTokens)
+	fs.Func("max-tokens-budget", "cumulative token budget (0 = off)", func(s string) error {
+		v, err := strconv.Atoi(s)
+		if err != nil {
+			return err
+		}
+		if v < 0 {
+			return fmt.Errorf("--max-tokens-budget must be >= 0")
+		}
+		p.MaxTokensBudget = v
+		return nil
+	})
+	floatf("max-cost", &p.MaxCost)
+	floatf("cost-per-1m-in", &p.CostPer1MIn)
+	floatf("cost-per-1m-out", &p.CostPer1MOut)
 	intf("timeout-ms", &p.TimeoutMs)
 	intf("repairs", &p.Repairs)
 	fs.Func("tools", "on | off", func(s string) error {
