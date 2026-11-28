@@ -1,0 +1,608 @@
+---
+import '@fontsource/gfs-didot';
+import '@fontsource-variable/source-sans-3';
+import '@fontsource-variable/jetbrains-mono';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const repo = 'https://github.com/muthuishere/askx';
+const raw = 'https://raw.githubusercontent.com/muthuishere/askx/main';
+
+const installSh = `curl -fsSL ${raw}/install.sh | sh`;
+const installCmd = `curl -fsSL ${raw}/install.cmd -o install.cmd && install.cmd`;
+const installNpm = `npm install -g @muthuishere/askx`;
+const installGo = `go install github.com/muthuishere/askx/cmd/askx@v0.1.0`;
+
+const specs = [
+	{
+		label: 'Backends',
+		body: 'OpenAI-compatible HTTP endpoints (OpenAI, Ollama, vLLM, OpenRouter), Anthropic Messages API, warm ACP sessions (Devin, OpenCode), and CLI adapters (Claude, Devin, OpenCode, Copilot, Gemini, or any custom command).',
+	},
+	{
+		label: 'Host-owned tools',
+		body: 'read, write, edit, glob, grep, bash, MCP servers, and skills run inside your host Toolkit — never delegated blindly to the remote agent.',
+	},
+	{
+		label: 'Validated JSON Schema',
+		body: '--schema FILE|JSON enforces a JSON Schema across every backend with an automatic repair loop. Downstream scripts never receive unvalidated output.',
+	},
+	{
+		label: 'Reusable subagent skills',
+		body: 'Annotate any profile or template with category, description, when_to_use, and tags. Run askx install --subagents to export standard SKILL.md files that Claude Code, Codex, Devin, and ~/.agents/skills route to automatically.',
+	},
+	{
+		label: 'Fallbacks & budgets',
+		body: 'fallback: [ollama, claude-cli, openai] fails over on connection, timeout, 429/5xx, or credit errors — never on policy denial (exit 6). --max-tokens-budget and --max-cost hard-stop cleanly with exit 4.',
+	},
+	{
+		label: 'Warm daemon & Go library',
+		body: 'askx warm start keeps ACP and stream-json CLI sessions warm over 0600 local IPC. Or skip the CLI and import github.com/muthuishere/askx directly in pure Go (CGO_ENABLED=0).',
+	},
+];
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>askx — One CLI and Go library for every model, ACP agent, and coding CLI</title>
+		<meta
+			name="description"
+			content="Swap OpenAI, Anthropic, Ollama, Devin ACP, OpenCode ACP, and Claude / Copilot / Gemini CLI in one profiles.yaml while keeping tools, MCP, skills, schemas, budgets, and guardrails on the host."
+		/>
+		<meta property="og:title" content="askx" />
+		<meta
+			property="og:description"
+			content="One CLI and Go library across HTTP LLM APIs, ACP agents, and coding CLIs — with host-owned tools, MCP, skills, JSON Schema validation, reusable subagent skills, and audit logs."
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:url" content="https://muthuishere.github.io/askx/" />
+		<style>
+			:root {
+				--bg: #ffffff;
+				--paper: #faf8f4;
+				--paper-2: #f2efe9;
+				--ink: #151515;
+				--body: #2b2a28;
+				--grey: #6b665f;
+				--rule: #d9d5ce;
+				--display: 'GFS Didot', Georgia, 'Times New Roman', serif;
+				--sans: 'Source Sans 3 Variable', 'Source Sans 3', system-ui, -apple-system, sans-serif;
+				--mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+			}
+
+			* {
+				box-sizing: border-box;
+			}
+
+			html {
+				scroll-behavior: smooth;
+			}
+
+			body {
+				margin: 0;
+				background: var(--bg);
+				color: var(--body);
+				font-family: var(--sans);
+				font-size: 17px;
+				line-height: 1.65;
+				-webkit-font-smoothing: antialiased;
+			}
+
+			a {
+				color: var(--ink);
+				text-decoration: underline;
+				text-decoration-color: #a8a299;
+				text-underline-offset: 0.22em;
+				text-decoration-thickness: 1px;
+			}
+
+			a:hover {
+				text-decoration-color: var(--ink);
+			}
+
+			code,
+			pre {
+				font-family: var(--mono);
+			}
+
+			/* Top navigation */
+			.topbar {
+				border-bottom: 1px solid var(--rule);
+			}
+
+			.topbar-inner {
+				max-width: 780px;
+				margin: 0 auto;
+				padding: 16px 20px;
+				display: flex;
+				align-items: baseline;
+				justify-content: space-between;
+				gap: 16px;
+				flex-wrap: wrap;
+			}
+
+			.wordmark {
+				font-family: var(--display);
+				font-size: 26px;
+				line-height: 1;
+				color: var(--ink);
+				text-decoration: none;
+				letter-spacing: 0.01em;
+			}
+
+			.nav {
+				display: flex;
+				gap: 20px;
+				font-size: 15px;
+				flex-wrap: wrap;
+			}
+
+			.nav a {
+				color: var(--grey);
+				text-decoration: none;
+			}
+
+			.nav a:hover {
+				color: var(--ink);
+				text-decoration: underline;
+			}
+
+			/* Main editorial column */
+			main {
+				max-width: 780px;
+				margin: 0 auto;
+				padding: 64px 20px 88px;
+			}
+
+			header.hero {
+				margin-bottom: 52px;
+			}
+
+			.kicker {
+				font-family: var(--mono);
+				font-size: 12px;
+				letter-spacing: 0.08em;
+				text-transform: uppercase;
+				color: var(--grey);
+				margin: 0 0 18px;
+			}
+
+			h1,
+			h2 {
+				font-family: var(--display);
+				font-weight: 400;
+				color: var(--ink);
+			}
+
+			h1 {
+				font-size: clamp(36px, 6vw, 54px);
+				line-height: 1.08;
+				letter-spacing: -0.015em;
+				margin: 0 0 20px;
+			}
+
+			.lede {
+				font-size: 19px;
+				line-height: 1.58;
+				color: var(--grey);
+				max-width: 58ch;
+				margin: 0 0 28px;
+			}
+
+			.facts {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 8px 24px;
+				font-family: var(--mono);
+				font-size: 13px;
+				color: var(--grey);
+				margin: 0 0 32px;
+				padding-top: 18px;
+				border-top: 1px solid var(--rule);
+			}
+
+			.facts b {
+				color: var(--ink);
+				font-weight: 600;
+			}
+
+			.actions {
+				display: flex;
+				align-items: center;
+				gap: 18px;
+				flex-wrap: wrap;
+			}
+
+			.btn {
+				display: inline-block;
+				background: var(--ink);
+				color: var(--bg);
+				text-decoration: none;
+				padding: 11px 22px;
+				border-radius: 5px;
+				font-weight: 600;
+				font-size: 15px;
+			}
+
+			.btn:hover {
+				opacity: 0.88;
+			}
+
+			.actions .link {
+				font-size: 15px;
+			}
+
+			/* Install strip */
+			.install {
+				margin: 44px 0 0;
+				background: var(--paper);
+				border: 1px solid var(--rule);
+				border-radius: 6px;
+				overflow: hidden;
+			}
+
+			.install-head {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px;
+				padding: 8px 12px;
+				border-bottom: 1px solid var(--rule);
+				background: var(--paper-2);
+			}
+
+			.tabs {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 4px;
+			}
+
+			.tab {
+				font-family: var(--mono);
+				font-size: 12px;
+				padding: 4px 10px;
+				border: 1px solid transparent;
+				border-radius: 4px;
+				background: transparent;
+				color: var(--grey);
+				cursor: pointer;
+			}
+
+			.tab:hover {
+				color: var(--ink);
+			}
+
+			.tab[aria-selected='true'] {
+				background: var(--bg);
+				color: var(--ink);
+				border-color: var(--rule);
+				font-weight: 600;
+			}
+
+			.copy-btn {
+				font-family: var(--mono);
+				font-size: 12px;
+				padding: 4px 10px;
+				border: 1px solid var(--rule);
+				border-radius: 4px;
+				background: var(--bg);
+				color: var(--ink);
+				cursor: pointer;
+			}
+
+			.copy-btn:hover {
+				background: var(--paper-2);
+			}
+
+			.install pre {
+				margin: 0;
+				padding: 16px;
+				font-size: 13.5px;
+				line-height: 1.55;
+				color: var(--ink);
+				overflow-x: auto;
+			}
+
+			.install pre[hidden] {
+				display: none;
+			}
+
+			/* Sections */
+			h2 {
+				font-size: 31px;
+				line-height: 1.2;
+				margin: 64px 0 16px;
+				padding-top: 28px;
+				border-top: 1px solid var(--rule);
+			}
+
+			p {
+				margin: 0 0 16px;
+			}
+
+			p code,
+			li code {
+				font-size: 0.85em;
+				background: var(--paper);
+				border: 1px solid var(--rule);
+				padding: 1px 5px;
+				border-radius: 3px;
+				color: var(--ink);
+			}
+
+			pre.block {
+				margin: 18px 0 22px;
+				background: var(--paper);
+				border: 1px solid var(--rule);
+				border-radius: 6px;
+				padding: 16px 18px;
+				overflow-x: auto;
+				font-size: 13.5px;
+				line-height: 1.62;
+				color: var(--ink);
+			}
+
+			/* Typographic specification list (no cards, no icons) */
+			dl.spec {
+				margin: 24px 0 0;
+				border-top: 1px solid var(--rule);
+			}
+
+			.spec-row {
+				display: grid;
+				grid-template-columns: 200px minmax(0, 1fr);
+				gap: 8px 24px;
+				padding: 18px 0;
+				border-bottom: 1px solid var(--rule);
+			}
+
+			.spec-row dt {
+				font-family: var(--mono);
+				font-size: 13px;
+				font-weight: 600;
+				color: var(--ink);
+				padding-top: 2px;
+			}
+
+			.spec-row dd {
+				margin: 0;
+				font-size: 16px;
+				color: var(--body);
+			}
+
+			ul.plain {
+				padding-left: 20px;
+				margin: 14px 0 0;
+			}
+
+			ul.plain li {
+				margin: 8px 0;
+			}
+
+			.doc-links {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 10px 24px;
+				margin-top: 24px;
+				font-family: var(--mono);
+				font-size: 14px;
+			}
+
+			footer {
+				margin-top: 72px;
+				padding-top: 20px;
+				border-top: 1px solid var(--rule);
+				font-family: var(--mono);
+				font-size: 13px;
+				color: var(--grey);
+				display: flex;
+				justify-content: space-between;
+				flex-wrap: wrap;
+				gap: 12px;
+			}
+
+			footer a {
+				color: var(--grey);
+			}
+
+			footer a:hover {
+				color: var(--ink);
+			}
+
+			@media (max-width: 640px) {
+				main {
+					padding: 40px 18px 64px;
+				}
+				.spec-row {
+					grid-template-columns: 1fr;
+				}
+				.install pre,
+				pre.block {
+					white-space: pre-wrap;
+					overflow-wrap: anywhere;
+					font-size: 12.5px;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<div class="topbar">
+			<div class="topbar-inner">
+				<a class="wordmark" href={`${base}/`}>askx</a>
+				<nav class="nav" aria-label="Primary">
+					<a href={`${base}/quickstart/`}>Quick start</a>
+					<a href={`${base}/profiles/`}>Profiles</a>
+					<a href={`${base}/subagents/`}>Subagents</a>
+					<a href={`${base}/library/`}>Go library</a>
+					<a href={`${base}/reference/`}>Reference</a>
+					<a href={repo}>GitHub</a>
+				</nav>
+			</div>
+		</div>
+
+		<main>
+			<header class="hero">
+				<p class="kicker">CLI &amp; Go library · v0.1.0</p>
+				<h1>One harness for every model, ACP agent, and coding CLI.</h1>
+				<p class="lede">
+					Swap OpenAI, Anthropic, Ollama, Devin ACP, OpenCode ACP, and Claude, Copilot, or Gemini CLI
+					in one <code>profiles.yaml</code> — while tools, MCP servers, skills, JSON schemas,
+					budgets, and policy guardrails stay on the host.
+				</p>
+
+				<div class="facts">
+					<span><b>macOS · Linux · Windows</b></span>
+					<span><b>CGO_ENABLED=0</b> static binary</span>
+					<span><b>exit 0–6</b> contract</span>
+					<span><b>Apache-2.0</b></span>
+				</div>
+
+				<div class="actions">
+					<a class="btn" href={`${base}/quickstart/`}>Read the quick start</a>
+					<a class="link" href={`${base}/library/`}>Go library</a>
+					<a class="link" href={repo}>GitHub</a>
+					<a class="link" href={`${repo}/releases/tag/v0.1.0`}>Release v0.1.0</a>
+				</div>
+
+				<div class="install">
+					<div class="install-head">
+						<div class="tabs" role="tablist" aria-label="Install methods">
+							<button class="tab" role="tab" aria-selected="true" data-tab="sh" type="button">macOS / Linux</button>
+							<button class="tab" role="tab" aria-selected="false" data-tab="cmd" type="button">Windows (CMD)</button>
+							<button class="tab" role="tab" aria-selected="false" data-tab="npm" type="button">npm</button>
+							<button class="tab" role="tab" aria-selected="false" data-tab="go" type="button">Go</button>
+						</div>
+						<button class="copy-btn" id="copy-install" type="button">Copy</button>
+					</div>
+					<pre data-panel="sh">{installSh}</pre>
+					<pre data-panel="cmd" hidden>{installCmd}</pre>
+					<pre data-panel="npm" hidden>{installNpm}</pre>
+					<pre data-panel="go" hidden>{installGo}</pre>
+				</div>
+			</header>
+
+			<h2>What it looks like in practice</h2>
+			<p>
+				Discover local Ollama models, installed coding CLIs, and API key environment variables once.
+				Everything after that uses the same flags, exit codes, and audit log regardless of which
+				backend answers.
+			</p>
+			<pre class="block">{`askx init && askx doctor
+
+askx "summarize in 3 bullets" -f README.md
+askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check"
+askx --stream-json -p ollama "explain this diff"
+askx -p ollama -f screenshot.png "what error is on this screen?"`}</pre>
+
+			<h2>Architecture</h2>
+			<p>
+				Most tools force a split between Unix pipe CLIs that only call HTTP APIs and vendor coding
+				agents that own their own tools, flags, and permissions. <code>askx</code> keeps the harness
+				local and swaps only the model or agent behind <code>-p NAME</code>.
+			</p>
+
+			<dl class="spec">
+				{specs.map((item) => (
+					<div class="spec-row">
+						<dt>{item.label}</dt>
+						<dd>{item.body}</dd>
+					</div>
+				))}
+			</dl>
+
+			<h2>One profiles.yaml, reusable as subagent skills</h2>
+			<p>
+				Profiles live in <code>~/.config/askx/profiles.yaml</code> (mode <code>0600</code>). API keys
+				are referenced by environment variable name, never stored raw. Annotate any profile with
+				<code>category</code>, <code>description</code>, and <code>when_to_use</code>, then run
+				<code>askx install --subagents</code> so your main coding agent knows when to delegate to it.
+			</p>
+			<pre class="block">{`default_profile: ollama
+profiles:
+  log-triage:
+    endpoint: http://127.0.0.1:11434/v1
+    style: openai
+    model: qwen3.5:4b
+    category: ops
+    description: Triage build and test logs into root cause and fix
+    when_to_use: When a CI or test log exceeds 200 lines
+    tags: [logs, ci, cheap]
+    fallback: [claude-cli]
+
+  claude-cli:
+    style: cli
+    preset: claude
+    model: haiku
+    mcp_config: ~/mcp.json`}</pre>
+
+			<h2>Honest limits</h2>
+			<ul class="plain">
+				<li>
+					<code>askx</code> is a scripted, headless harness — not an interactive terminal chat TUI.
+					If you want an interactive chat browser, use <code>claude</code> or <code>aichat</code>.
+				</li>
+				<li>
+					Multimodal <code>-f</code> attachments depend on the target model supporting vision or PDF
+					inputs; text-only Ollama models will reject image bytes.
+				</li>
+				<li>
+					A policy denial (exit <code>6</code>) always hard-stops the run and never triggers a
+					fallback profile, by design.
+				</li>
+			</ul>
+
+			<h2>Documentation</h2>
+			<div class="doc-links">
+				<a href={`${base}/quickstart/`}>Quick start →</a>
+				<a href={`${base}/profiles/`}>profiles.yaml →</a>
+				<a href={`${base}/subagents/`}>Subagent skills →</a>
+				<a href={`${base}/library/`}>Go library →</a>
+				<a href={`${base}/reference/`}>CLI &amp; exit codes →</a>
+				<a href={`${base}/compare/`}>Comparison →</a>
+				<a href={`${base}/llms.txt`}>llms.txt →</a>
+			</div>
+
+			<footer>
+				<span>askx · built on <a href="https://github.com/muthuishere/toolnexus">ToolNexus</a></span>
+				<span>
+					<a href={repo}>GitHub</a> ·
+					<a href={`${repo}/releases/tag/v0.1.0`}>v0.1.0</a> ·
+					<a href="https://pkg.go.dev/github.com/muthuishere/askx@v0.1.0">pkg.go.dev</a>
+				</span>
+			</footer>
+		</main>
+
+		<script is:inline>
+			(function () {
+				var tabs = document.querySelectorAll('.tab');
+				var panels = document.querySelectorAll('[data-panel]');
+				tabs.forEach(function (tab) {
+					tab.addEventListener('click', function () {
+						var key = tab.getAttribute('data-tab');
+						tabs.forEach(function (t) {
+							t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
+						});
+						panels.forEach(function (p) {
+							p.hidden = p.getAttribute('data-panel') !== key;
+						});
+					});
+				});
+
+				var copyBtn = document.getElementById('copy-install');
+				if (copyBtn) {
+					copyBtn.addEventListener('click', function () {
+						var active = document.querySelector('[data-panel]:not([hidden])');
+						if (!active) return;
+						navigator.clipboard.writeText(active.textContent.trim()).then(function () {
+							copyBtn.textContent = 'Copied';
+							setTimeout(function () {
+								copyBtn.textContent = 'Copy';
+							}, 1400);
+						});
+					});
+				}
+			})();
+		</script>
+	</body>
+</html>

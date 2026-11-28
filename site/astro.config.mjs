@@ -15,7 +15,7 @@ export default defineConfig({
 		starlight({
 			title: 'askx',
 			description:
-				'One CLI and Go library for OpenAI, Anthropic, Ollama, ACP agents (Devin, OpenCode), and coding CLIs (Claude, Copilot, Gemini) — with host-owned tools, MCP, skills, JSON Schema validation, reusable subagent skills, budgets, and policy guardrails.',
+				'One CLI and Go library for OpenAI, Anthropic, Ollama, ACP agents (Devin, OpenCode), and coding CLIs (Claude, Copilot, Gemini).',
 			head: [
 				{
 					tag: 'script',
@@ -23,6 +23,9 @@ export default defineConfig({
 						"try{if(localStorage.getItem('starlight-theme')===null)localStorage.setItem('starlight-theme','light')}catch(e){}",
 				},
 			],
+			expressiveCode: {
+				defaultProps: { wrap: true },
+			},
 			plugins: [
 				starlightLlmsTxt({
 					projectName: 'askx',
@@ -31,7 +34,8 @@ export default defineConfig({
 				}),
 			],
 			customCss: [
-				'@fontsource-variable/inter',
+				'@fontsource/gfs-didot',
+				'@fontsource-variable/source-sans-3',
 				'@fontsource-variable/jetbrains-mono',
 				'./src/styles/askx.css',
 			],
@@ -43,14 +47,14 @@ export default defineConfig({
 			},
 			sidebar: [
 				{
-					label: 'Start here',
+					label: 'Start',
 					items: [
 						{ label: 'Quick start', slug: 'quickstart' },
 						{ label: 'profiles.yaml', slug: 'profiles' },
 					],
 				},
 				{
-					label: 'Core features',
+					label: 'Core',
 					items: [
 						{ label: 'Reusable subagent skills', slug: 'subagents' },
 						{ label: 'Go library', slug: 'library' },

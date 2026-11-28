@@ -1,145 +1,156 @@
 /* ───────────────────────────────────────────────────────────────
-   askx docs theme — Paper (default light) & Dusk (dark)
-   Inter Variable + JetBrains Mono Variable, warm editorial tones,
-   deep teal accent, high WCAG contrast, zero neon gradients.
+   askx — Editorial monochrome (Deemwar house style)
+   GFS Didot headings · Source Sans 3 prose · JetBrains Mono code
+   Black ink (#151515) on white (#ffffff) and warm paper (#faf8f4)
    ─────────────────────────────────────────────────────────────── */
 
 :root {
-	--sl-font: 'Inter Variable', 'Inter', system-ui, -apple-system, BlinkMacSystemFont,
-		'Segoe UI', Roboto, sans-serif;
+	--sl-font: 'Source Sans 3 Variable', 'Source Sans 3', system-ui, -apple-system, sans-serif;
 	--sl-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular,
-		'SF Mono', Menlo, Consolas, monospace;
-	--sl-content-width: 52rem;
+		Menlo, Consolas, monospace;
+	--font-display: 'GFS Didot', Georgia, 'Times New Roman', serif;
+	--sl-content-width: 48rem;
+	--sl-text-base: 1.04rem;
 	--sl-line-height: 1.68;
 
-	/* Dusk (dark) */
-	--sl-color-white: #f5f2ed;
-	--sl-color-gray-1: #e7e2da;
-	--sl-color-gray-2: #d3ccc2;
-	--sl-color-gray-3: #9e958a;
-	--sl-color-gray-4: #6f675e;
-	--sl-color-gray-5: #332e29;
-	--sl-color-gray-6: #211d1a;
-	--sl-color-gray-7: #2a2521;
-	--sl-color-black: #161412;
+	/* Editorial dark (optional toggle) */
+	--sl-color-white: #f2efe9;
+	--sl-color-gray-1: #e5e1d8;
+	--sl-color-gray-2: #c9c3b8;
+	--sl-color-gray-3: #9c958a;
+	--sl-color-gray-4: #6e685f;
+	--sl-color-gray-5: #2c2a26;
+	--sl-color-gray-6: #191816;
+	--sl-color-gray-7: #22201d;
+	--sl-color-black: #111110;
 
-	--sl-color-accent-low: #0e2e2c;
-	--sl-color-accent: #2dd4bf;
-	--sl-color-accent-high: #99f6e4;
+	--sl-color-accent-low: #24221e;
+	--sl-color-accent: #f2efe9;
+	--sl-color-accent-high: #ffffff;
 
-	--sl-color-bg: #161412;
-	--sl-color-bg-nav: #161412;
-	--sl-color-bg-sidebar: #12100e;
-	--sl-color-bg-inline-code: #25211d;
-	--sl-color-hairline: #312c27;
-	--sl-color-hairline-light: #312c27;
-	--sl-color-text-accent: #5eead4;
+	--sl-color-bg: #111110;
+	--sl-color-bg-nav: #111110;
+	--sl-color-bg-sidebar: #161513;
+	--sl-color-bg-inline-code: #1d1b18;
+	--sl-color-hairline: #2c2a26;
+	--sl-color-hairline-light: #2c2a26;
+	--sl-color-text-accent: #f2efe9;
 
-	--ec-codeBg: #110f0d;
-	--ec-brdCol: #312c27;
-	--ec-frm-edBg: #110f0d;
-	--ec-frm-trmTtbBg: #1d1916;
+	--ec-codeBg: #161513;
+	--ec-brdCol: #2c2a26;
+	--ec-frm-edBg: #161513;
+	--ec-frm-trmTtbBg: #1f1d1a;
 }
 
-/* Paper (light default) */
+/* Editorial light (default — Deemwar house style) */
 :root[data-theme='light'] {
-	--sl-color-white: #181c20;
-	--sl-color-gray-1: #1f2429;
-	--sl-color-gray-2: #363d45;
-	--sl-color-gray-3: #5d6670;
-	--sl-color-gray-4: #8a939e;
-	--sl-color-gray-5: #e3dfd7;
-	--sl-color-gray-6: #f3f1ec;
-	--sl-color-gray-7: #ebe8e1;
-	--sl-color-black: #fbfaf7;
+	--sl-color-white: #151515;
+	--sl-color-gray-1: #151515;
+	--sl-color-gray-2: #2b2a28;
+	--sl-color-gray-3: #6b665f;
+	--sl-color-gray-4: #99938a;
+	--sl-color-gray-5: #d9d5ce;
+	--sl-color-gray-6: #faf8f4;
+	--sl-color-gray-7: #f2efe9;
+	--sl-color-black: #ffffff;
 
-	--sl-color-accent-low: #ccfbf1;
-	--sl-color-accent: #0f766e;
-	--sl-color-accent-high: #115e59;
+	--sl-color-accent-low: #f2efe9;
+	--sl-color-accent: #151515;
+	--sl-color-accent-high: #151515;
 
-	--sl-color-bg: #fbfaf7;
-	--sl-color-bg-nav: #fbfaf7;
-	--sl-color-bg-sidebar: #f3f1ec;
-	--sl-color-bg-inline-code: #f0ede6;
-	--sl-color-hairline: #e3dfd7;
-	--sl-color-hairline-light: #e3dfd7;
-	--sl-color-text-accent: #0f766e;
+	--sl-color-bg: #ffffff;
+	--sl-color-bg-nav: #ffffff;
+	--sl-color-bg-sidebar: #faf8f4;
+	--sl-color-bg-inline-code: #f5f2ec;
+	--sl-color-hairline: #d9d5ce;
+	--sl-color-hairline-light: #d9d5ce;
+	--sl-color-text-accent: #151515;
 
-	--ec-codeBg: #f6f4ef;
-	--ec-brdCol: #e3dfd7;
-	--ec-frm-edBg: #f6f4ef;
-	--ec-frm-trmTtbBg: #ece9e2;
+	--ec-codeBg: #faf8f4;
+	--ec-brdCol: #d9d5ce;
+	--ec-frm-edBg: #faf8f4;
+	--ec-frm-trmTtbBg: #f2efe9;
 }
 
 .site-title {
-	font-family: var(--sl-font-mono);
-	font-weight: 700;
-	letter-spacing: -0.02em;
+	font-family: var(--font-display);
+	font-weight: 400;
+	font-size: 1.5rem;
+	letter-spacing: 0.01em;
+	color: var(--sl-color-white);
 }
 
-h1, h2, h3, h4 {
-	letter-spacing: -0.02em;
-	font-weight: 700;
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+main h1 {
+	font-family: var(--font-display);
+	font-weight: 400;
+	letter-spacing: -0.01em;
 }
 
-/* One-column left-aligned splash hero (no empty image column) */
-.hero {
-	grid-template-columns: minmax(0, 1fr) !important;
-	justify-items: start;
-	padding-block: clamp(2.5rem, 6vw, 4.5rem) clamp(1.5rem, 4vw, 2.5rem);
-}
-.hero .stack,
-.hero .copy {
-	align-items: flex-start;
-	text-align: start;
-	width: 100%;
-	max-width: 46rem;
-}
-.hero .actions {
-	justify-content: flex-start;
-	align-items: center;
-}
-.hero h1 em {
-	font-style: normal;
-	color: var(--sl-color-text-accent);
+.sl-markdown-content h2 {
+	font-size: 1.85rem;
+	padding-top: 1.5rem;
+	border-top: 1px solid var(--sl-color-hairline);
 }
 
-:root[data-theme='light'] .sidebar-pane {
-	border-inline-end: 1px solid var(--sl-color-hairline);
+.sl-markdown-content h3 {
+	font-family: var(--sl-font);
+	font-weight: 600;
+	font-size: 1.1rem;
 }
 
+/* Editorial underlined links — no blue/neon color dependence */
 .sl-markdown-content a:not(.sl-link-button):not(:where(.not-content *)) {
-	text-underline-offset: 0.2em;
+	color: var(--sl-color-white);
+	text-decoration: underline;
+	text-decoration-color: var(--sl-color-gray-4);
+	text-underline-offset: 0.22em;
+	text-decoration-thickness: 1px;
+}
+.sl-markdown-content a:not(.sl-link-button):not(:where(.not-content *)):hover {
+	text-decoration-color: var(--sl-color-white);
+}
+
+/* Active sidebar item: quiet ink rule instead of colored pill */
+[aria-current='page'],
+[aria-current='page']:hover,
+[aria-current='page']:focus {
+	background-color: transparent !important;
+	color: var(--sl-color-white) !important;
+	font-weight: 600;
+	border-inline-start: 2px solid var(--sl-color-white);
+	border-radius: 0 !important;
+}
+
+.sidebar-pane {
+	border-inline-end: 1px solid var(--sl-color-hairline);
 }
 
 .sl-markdown-content table {
 	display: block;
 	overflow-x: auto;
-	font-size: 0.9rem;
+	font-size: 0.92rem;
 }
 .sl-markdown-content th {
 	font-family: var(--sl-font-mono);
-	font-size: 0.76rem;
+	font-size: 0.74rem;
 	text-transform: uppercase;
-	letter-spacing: 0.05em;
+	letter-spacing: 0.06em;
 	color: var(--sl-color-gray-3);
 	background: var(--sl-color-gray-6);
+	font-weight: 600;
 }
 .sl-markdown-content :is(th, td) {
 	border-color: var(--sl-color-hairline);
 }
 
 .sl-markdown-content pre {
-	font-size: 0.85rem;
+	font-size: 0.84rem;
 	line-height: 1.65;
 }
 
-.card {
-	border-color: var(--sl-color-hairline);
-	background: var(--sl-color-gray-6);
-}
-
 .win {
-	color: var(--sl-color-text-accent);
+	color: var(--sl-color-white);
 	font-weight: 600;
 }
