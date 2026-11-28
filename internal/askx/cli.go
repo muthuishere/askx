@@ -56,14 +56,15 @@ type response struct {
 	// Session is echoed only when the caller passed --session.
 	Session string `json:"session,omitempty"`
 	// --full adds these.
-	Profile    string      `json:"profile,omitempty"`
-	Model      string      `json:"model,omitempty"`
-	Turns      int         `json:"turns,omitempty"`
-	DurationMs *int64      `json:"duration_ms,omitempty"`
-	Usage      any         `json:"usage,omitempty"`
-	CostUSD    float64     `json:"cost_usd,omitempty"`
-	Reason     string      `json:"reason,omitempty"`
-	ToolCalls  []ToolEvent `json:"tool_calls,omitempty"`
+	Profile          string            `json:"profile,omitempty"`
+	Model            string            `json:"model,omitempty"`
+	Turns            int               `json:"turns,omitempty"`
+	DurationMs       *int64            `json:"duration_ms,omitempty"`
+	Usage            any               `json:"usage,omitempty"`
+	CostUSD          float64           `json:"cost_usd,omitempty"`
+	Reason           string            `json:"reason,omitempty"`
+	ToolCalls        []ToolEvent       `json:"tool_calls,omitempty"`
+	FallbackAttempts []FallbackAttempt `json:"fallback_attempts,omitempty"`
 }
 
 func emit(w io.Writer, r response) {
@@ -210,7 +211,6 @@ func ask(args []string, o IO) int {
 		return fail(o, ExitUsage, "%v (askx help)", err)
 	}
 
-	streamMode := f.stream || f.streamJSON
 	jsonMode := (f.jsonOut || f.full) && !f.streamJSON
 	var streamMu sync.Mutex
 	// bad reports an ask-path error: NDJSON error in --stream-json, JSON on stdout in --json, text on stderr otherwise.
@@ -283,6 +283,59 @@ func ask(args []string, o IO) int {
 		tplProfile = tpl.Profile
 	}
 	name := firstNonEmpty(f.profile, tplProfile, o.Env("ASKX_PROFILE"), cfg.DefaultProfile, "default")
+	chain, cerr := resolveFallbackChain(cfg, name)
+	if cerr != nil {
+		return bad(ExitConfig, "%v", cerr)
+	}
+	if len(chain) > 1 {
+		ov := profileOverrides{
+			baseURL:   f.baseURL,
+			model:     f.model,
+			style:     f.style,
+			keyEnv:    f.keyEnv,
+			maxTurns:  f.maxTurns,
+			maxTokens: f.maxTokens,
+			timeoutMs: f.timeoutMs,
+		}
+		for i, pn := range chain {
+			if _, _, code, msg := prepareProfile(cfg, pn, i == 0, ov, o.Env, lookup, true); code != ExitOK {
+				return bad(code, "%s", msg)
+			}
+		}
+		var attempts []FallbackAttempt
+		for i, pn := range chain {
+			last := i == len(chain)-1
+			code, triedModel, errMsg := askOneProfile(args, f, pos, o, h, cfg, tpl, lookup, sc, pn, i == 0, attempts, !last)
+			if code != ExitError || last {
+				return code
+			}
+			attempts = append(attempts, FallbackAttempt{Profile: pn, Model: triedModel, Error: errMsg})
+		}
+	}
+	code, _, _ := askOneProfile(args, f, pos, o, h, cfg, tpl, lookup, sc, name, true, nil, false)
+	return code
+}
+
+func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg *Config, tpl *Template, lookup func(string) string, sc *loadedSchema, name string, isPrimary bool, priorAttempts []FallbackAttempt, suppressOnError bool) (int, string, string) {
+	var err error
+	jsonMode := f.jsonOut || f.full
+	streamMode := f.stream || f.streamJSON
+	var streamMu sync.Mutex
+	bad := func(code int, format string, a ...any) (int, string, string) {
+		msg := fmt.Sprintf(format, a...)
+		if f.streamJSON {
+			ec := code
+			emitStreamJSON(o.Stdout, &streamMu, StreamEvent{Type: "error", Status: "error", Error: msg, ExitCode: &ec})
+		} else if jsonMode {
+			emit(o.Stdout, response{Status: "error", Error: msg})
+		} else {
+			fmt.Fprintln(o.Stderr, "askx:", msg)
+		}
+		return code, "", msg
+	}
+	if !isPrimary {
+		f.baseURL, f.model, f.style, f.keyEnv = "", "", "", ""
+	}
 	pp, ok := cfg.Profiles[name]
 	if !ok {
 		return bad(ExitConfig, "no profile %q (askx profile list)", name)
@@ -433,8 +486,19 @@ func ask(args []string, o IO) int {
 			}
 		}
 	}
-	finish := func(code int, r response) int {
+	finish := func(code int, r response) (int, string, string) {
+		if suppressOnError && code == ExitError {
+			return code, p.Model, r.Error
+		}
 		rec.DurationMs = time.Since(start).Milliseconds()
+		attemptsOut := append([]FallbackAttempt{}, priorAttempts...)
+		if code == ExitError && r.Error != "" && len(priorAttempts) > 0 {
+			attemptsOut = append(attemptsOut, FallbackAttempt{Profile: name, Model: p.Model, Error: r.Error})
+			r.Error = formatFallbackSummary(attemptsOut)
+		}
+		if len(attemptsOut) > 0 {
+			rec.FallbackAttempts = attemptsOut
+		}
 		rec.Status, rec.Exit, rec.Error = r.Status, code, r.Error
 		if f.session != "" {
 			r.Session = f.session
@@ -491,7 +555,7 @@ func ask(args []string, o IO) int {
 					ExitCode:   &ec,
 				})
 			}
-			return code
+			return code, p.Model, r.Error
 		}
 		if f.stream {
 			streamMu.Lock()
@@ -502,7 +566,7 @@ func ask(args []string, o IO) int {
 			}
 			streamMu.Unlock()
 			if code == ExitOK {
-				return code
+				return code, p.Model, ""
 			}
 			if r.Error != "" {
 				fmt.Fprintln(o.Stderr, "askx:", r.Error)
@@ -510,23 +574,25 @@ func ask(args []string, o IO) int {
 			for _, d := range r.Denied {
 				fmt.Fprintf(o.Stderr, "askx: denied %s: %s\n", d.Tool, d.Reason)
 			}
-			return code
+			return code, p.Model, r.Error
 		}
 		if jsonMode {
 			if f.full {
 				dms := rec.DurationMs
-				r.Profile, r.Model, r.Turns, r.DurationMs, r.Usage, r.CostUSD, r.Reason, r.ToolCalls =
-					name, p.Model, rec.Turns, &dms, rec.Usage, rec.CostUSD, rec.Reason, rec.ToolCalls
+				r.Profile, r.Model, r.Turns, r.DurationMs, r.Usage, r.CostUSD, r.Reason, r.ToolCalls, r.FallbackAttempts =
+					name, p.Model, rec.Turns, &dms, rec.Usage, rec.CostUSD, rec.Reason, rec.ToolCalls, rec.FallbackAttempts
+			} else if len(rec.FallbackAttempts) > 0 && code != ExitOK {
+				r.FallbackAttempts = rec.FallbackAttempts
 			}
 			emit(o.Stdout, r)
-			return code
+			return code, p.Model, r.Error
 		}
 		// text mode: the answer on stdout; errors and denials on stderr, exit code decides.
 		if code == ExitOK {
 			if r.Answer != nil {
 				fmt.Fprintln(o.Stdout, *r.Answer)
 			}
-			return code
+			return code, p.Model, ""
 		}
 		if r.Error != "" {
 			fmt.Fprintln(o.Stderr, "askx:", r.Error)
@@ -534,7 +600,7 @@ func ask(args []string, o IO) int {
 		for _, d := range r.Denied {
 			fmt.Fprintf(o.Stderr, "askx: denied %s: %s\n", d.Tool, d.Reason)
 		}
-		return code
+		return code, p.Model, r.Error
 	}
 
 	cwd, _ := os.Getwd()

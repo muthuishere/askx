@@ -121,20 +121,21 @@ type Request struct {
 
 // Result is the structured outcome of one Ask call.
 type Result struct {
-	Answer     string      `json:"answer,omitempty"`
-	Data       any         `json:"data,omitempty"`
-	Files      []string    `json:"files,omitempty"`
-	Session    string      `json:"session,omitempty"`
-	Profile    string      `json:"profile,omitempty"`
-	Model      string      `json:"model,omitempty"`
-	Turns      int         `json:"turns,omitempty"`
-	DurationMs int64       `json:"duration_ms"`
-	Usage      any         `json:"usage,omitempty"`
-	CostUSD    float64     `json:"cost_usd,omitempty"`
-	Reason     string      `json:"reason,omitempty"`
-	ToolCalls  []ToolEvent `json:"tool_calls,omitempty"`
-	Denied     []Denial    `json:"denied,omitempty"`
-	ExitCode   int         `json:"exit_code"`
+	Answer           string            `json:"answer,omitempty"`
+	Data             any               `json:"data,omitempty"`
+	Files            []string          `json:"files,omitempty"`
+	Session          string            `json:"session,omitempty"`
+	Profile          string            `json:"profile,omitempty"`
+	Model            string            `json:"model,omitempty"`
+	Turns            int               `json:"turns,omitempty"`
+	DurationMs       int64             `json:"duration_ms"`
+	Usage            any               `json:"usage,omitempty"`
+	CostUSD          float64           `json:"cost_usd,omitempty"`
+	Reason           string            `json:"reason,omitempty"`
+	ToolCalls        []ToolEvent       `json:"tool_calls,omitempty"`
+	Denied           []Denial          `json:"denied,omitempty"`
+	FallbackAttempts []FallbackAttempt `json:"fallback_attempts,omitempty"`
+	ExitCode         int               `json:"exit_code"`
 }
 
 // DefaultHome returns the resolved askx config directory.
@@ -334,6 +335,91 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 		}
 		return env(k)
 	}
+	cfg, err := loadConfig(h)
+	if err != nil {
+		return executeSingle(ctx, req, "", nil, false)
+	}
+	tplProfile := ""
+	if req.Template != "" {
+		if tpl, terr := loadTemplate(h, req.Template); terr == nil && tpl != nil {
+			tplProfile = tpl.Profile
+		}
+	}
+	startName := firstNonEmpty(req.Profile, tplProfile, envWithHome("ASKX_PROFILE"), cfg.DefaultProfile, "default")
+	chain, cerr := resolveFallbackChain(cfg, startName)
+	if cerr != nil {
+		var emitMu sync.Mutex
+		if req.OnEvent != nil {
+			ec := ExitConfig
+			emitMu.Lock()
+			req.OnEvent(StreamEvent{Type: "error", Status: "error", Error: fmt.Sprintf("%v: %v", ErrConfig, cerr), ExitCode: &ec})
+			emitMu.Unlock()
+		}
+		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: %v", ErrConfig, cerr)
+	}
+	if len(chain) <= 1 {
+		return executeSingle(ctx, req, startName, nil, false)
+	}
+	// Pre-validate every profile in the chain before making any model calls.
+	lookup := envLookup(envWithHome, loadEnvFiles(envWithHome))
+	ov := profileOverrides{
+		baseURL:   req.BaseURL,
+		model:     req.Model,
+		style:     req.Style,
+		keyEnv:    req.KeyEnv,
+		maxTurns:  req.MaxTurns,
+		maxTokens: req.MaxTokens,
+		timeoutMs: req.TimeoutMs,
+	}
+	for i, pn := range chain {
+		if _, _, code, msg := prepareProfile(cfg, pn, i == 0, ov, envWithHome, lookup, false); code != ExitOK {
+			sentinel := ErrConfig
+			if code == ExitUsage {
+				sentinel = ErrUsage
+			}
+			return &Result{ExitCode: code}, fmt.Errorf("%w: %s", sentinel, msg)
+		}
+	}
+	var attempts []FallbackAttempt
+	for i, pn := range chain {
+		subReq := req
+		subReq.Profile = pn
+		if i > 0 {
+			subReq.BaseURL, subReq.Model, subReq.Style, subReq.KeyEnv = "", "", "", ""
+		}
+		last := i == len(chain)-1
+		res, rerr := executeSingle(ctx, subReq, pn, attempts, !last)
+		if rerr == nil || res.ExitCode != ExitError {
+			return res, rerr
+		}
+		attempts = append(attempts, FallbackAttempt{Profile: pn, Model: res.Model, Error: rerr.Error()})
+		if last {
+			summary := formatFallbackSummary(attempts)
+			res.FallbackAttempts = attempts
+			return res, errors.New(summary)
+		}
+	}
+	return executeSingle(ctx, req, startName, nil, false)
+}
+
+func executeSingle(ctx context.Context, req Request, forcedProfile string, priorAttempts []FallbackAttempt, suppressOnError bool) (*Result, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	env := req.Env
+	if env == nil {
+		env = os.Getenv
+	}
+	h := req.Home
+	if h == "" {
+		h = home(env)
+	}
+	envWithHome := func(k string) string {
+		if k == "ASKX_HOME" {
+			return h
+		}
+		return env(k)
+	}
 
 	var eventMu sync.Mutex
 	emitEv := func(ev StreamEvent) {
@@ -400,7 +486,7 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	if tpl != nil {
 		tplProfile = tpl.Profile
 	}
-	name := firstNonEmpty(req.Profile, tplProfile, envWithHome("ASKX_PROFILE"), cfg.DefaultProfile, "default")
+	name := firstNonEmpty(forcedProfile, req.Profile, tplProfile, envWithHome("ASKX_PROFILE"), cfg.DefaultProfile, "default")
 	pp, ok := cfg.Profiles[name]
 	if !ok {
 		return failEarly(ExitConfig, fmt.Errorf("%w: no profile %q", ErrConfig, name))
@@ -547,6 +633,14 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	finish := func(code int, ans string, data any, dn []Denial, errOut error) (*Result, error) {
 		rec.DurationMs = time.Since(start).Milliseconds()
 		rec.Exit = code
+		attemptsOut := append([]FallbackAttempt{}, priorAttempts...)
+		if code == ExitError && errOut != nil && len(priorAttempts) > 0 && !suppressOnError {
+			attemptsOut = append(attemptsOut, FallbackAttempt{Profile: name, Model: p.Model, Error: errOut.Error()})
+			errOut = errors.New(formatFallbackSummary(attemptsOut))
+		}
+		if len(attemptsOut) > 0 {
+			rec.FallbackAttempts = attemptsOut
+		}
 		if errOut == nil {
 			rec.Status = "ok"
 		} else {
@@ -557,24 +651,27 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			rec.Prompt = inp.auditPrompt()
 			rec.Answer = ans
 		}
-		_ = writeAudit(h, p.Audit, rec)
-		res := &Result{
-			Answer:     ans,
-			Data:       data,
-			Files:      rec.Files,
-			Session:    req.Session,
-			Profile:    name,
-			Model:      p.Model,
-			Turns:      rec.Turns,
-			DurationMs: rec.DurationMs,
-			Usage:      rec.Usage,
-			CostUSD:    rec.CostUSD,
-			Reason:     rec.Reason,
-			ToolCalls:  rec.ToolCalls,
-			Denied:     dn,
-			ExitCode:   code,
+		if !(suppressOnError && code == ExitError) {
+			_ = writeAudit(h, p.Audit, rec)
 		}
-		if req.OnEvent != nil {
+		res := &Result{
+			Answer:           ans,
+			Data:             data,
+			Files:            rec.Files,
+			Session:          req.Session,
+			Profile:          name,
+			Model:            p.Model,
+			Turns:            rec.Turns,
+			DurationMs:       rec.DurationMs,
+			Usage:            rec.Usage,
+			CostUSD:          rec.CostUSD,
+			Reason:           rec.Reason,
+			ToolCalls:        rec.ToolCalls,
+			Denied:           dn,
+			FallbackAttempts: rec.FallbackAttempts,
+			ExitCode:         code,
+		}
+		if req.OnEvent != nil && !(suppressOnError && code == ExitError) {
 			dms := rec.DurationMs
 			ec := code
 			if errOut == nil {

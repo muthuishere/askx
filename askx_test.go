@@ -452,6 +452,158 @@ func TestLibraryWarmServerLifecycle(t *testing.T) {
 	}
 }
 
+func TestLibraryFallbackChains(t *testing.T) {
+	homeDir := t.TempDir()
+	workDir := t.TempDir()
+
+	var secHits atomic.Int64
+	secSrv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
+		secHits.Add(1)
+		return map[string]any{"role": "assistant", "content": "from-secondary"}
+	})
+
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, `{"error":{"message":"primary down"}}`)
+	}))
+	defer errSrv.Close()
+
+	denySrv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
+		return map[string]any{
+			"role": "assistant",
+			"tool_calls": []any{map[string]any{
+				"id":   "c1",
+				"type": "function",
+				"function": map[string]any{
+					"name":      "bash",
+					"arguments": `{"command":"sudo rm -rf /"}`,
+				},
+			}},
+		}
+	})
+
+	cfg := &askx.Config{
+		DefaultProfile: "primary",
+		Profiles: map[string]*askx.Profile{
+			"primary": {
+				BaseURL:  errSrv.URL + "/v1",
+				Style:    "openai",
+				Model:    "pri-model",
+				Fallback: []string{"secondary"},
+			},
+			"secondary": {
+				BaseURL: secSrv.URL + "/v1",
+				Style:   "openai",
+				Model:   "sec-model",
+			},
+			"deny-pri": {
+				BaseURL:  denySrv.URL + "/v1",
+				Style:    "openai",
+				Model:    "deny-model",
+				Fallback: []string{"secondary"},
+			},
+			"cyc-a": {
+				BaseURL:  secSrv.URL + "/v1",
+				Style:    "openai",
+				Model:    "m",
+				Fallback: []string{"cyc-b"},
+			},
+			"cyc-b": {
+				BaseURL:  secSrv.URL + "/v1",
+				Style:    "openai",
+				Model:    "m",
+				Fallback: []string{"cyc-a"},
+			},
+			"all-fail-1": {
+				BaseURL:  errSrv.URL + "/v1",
+				Style:    "openai",
+				Model:    "f1",
+				Fallback: []string{"all-fail-2"},
+			},
+			"all-fail-2": {
+				BaseURL: errSrv.URL + "/v1",
+				Style:   "openai",
+				Model:   "f2",
+			},
+		},
+	}
+	if err := askx.SaveConfig(homeDir, cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+
+	// 1. Primary 500 -> falls back to secondary
+	res, err := askx.Ask(context.Background(), askx.Request{
+		Home:    homeDir,
+		Workdir: workDir,
+		Profile: "primary",
+		NoTools: true,
+		Prompt:  "hello",
+	})
+	if err != nil {
+		t.Fatalf("expected fallback success, got err=%v res=%#v", err, res)
+	}
+	if res.Answer != "from-secondary" || res.Profile != "secondary" || res.Model != "sec-model" {
+		t.Fatalf("unexpected fallback result: %#v", res)
+	}
+	if len(res.FallbackAttempts) != 1 || res.FallbackAttempts[0].Profile != "primary" {
+		t.Fatalf("expected 1 fallback attempt for primary, got %#v", res.FallbackAttempts)
+	}
+
+	// 2. Circular chain fails fast with ErrConfig without calling server
+	beforeHits := secHits.Load()
+	resCyc, errCyc := askx.Ask(context.Background(), askx.Request{
+		Home:    homeDir,
+		Workdir: workDir,
+		Profile: "cyc-a",
+		NoTools: true,
+		Prompt:  "hello",
+	})
+	if !errors.Is(errCyc, askx.ErrConfig) || resCyc.ExitCode != askx.ExitConfig {
+		t.Fatalf("expected ErrConfig for circular chain, got err=%v res=%#v", errCyc, resCyc)
+	}
+	if secHits.Load() != beforeHits {
+		t.Fatalf("server should not be called on circular chain")
+	}
+
+	// 3. Policy denial stops immediately, never calls secondary
+	beforeHits = secHits.Load()
+	resDeny, errDeny := askx.Ask(context.Background(), askx.Request{
+		Home:    homeDir,
+		Workdir: workDir,
+		Profile: "deny-pri",
+		Prompt:  "run dangerous",
+	})
+	if !errors.Is(errDeny, askx.ErrPolicyDenied) || resDeny.ExitCode != askx.ExitDenied {
+		t.Fatalf("expected ErrPolicyDenied, got err=%v res=%#v", errDeny, resDeny)
+	}
+	if secHits.Load() != beforeHits {
+		t.Fatalf("secondary MUST NOT be called after policy denial")
+	}
+
+	// 4. All profiles fail -> ExitError with summary and audit record
+	resFail, errFail := askx.Ask(context.Background(), askx.Request{
+		Home:    homeDir,
+		Workdir: workDir,
+		Profile: "all-fail-1",
+		NoTools: true,
+		Prompt:  "hello",
+	})
+	if errFail == nil || resFail.ExitCode != askx.ExitError {
+		t.Fatalf("expected ExitError, got err=%v res=%#v", errFail, resFail)
+	}
+	if len(resFail.FallbackAttempts) != 2 || !contains(errFail.Error(), "all-fail-1") || !contains(errFail.Error(), "all-fail-2") {
+		t.Fatalf("expected summary of both attempts, got err=%q attempts=%#v", errFail.Error(), resFail.FallbackAttempts)
+	}
+	recs, err := askx.ReadAudit(homeDir)
+	if err != nil || len(recs) < 2 {
+		t.Fatalf("ReadAudit: err=%v len=%d", err, len(recs))
+	}
+	last := recs[len(recs)-1]
+	if last.Exit != askx.ExitError || len(last.FallbackAttempts) != 2 {
+		t.Fatalf("unexpected final audit record: %#v", last)
+	}
+}
+
 func contains(s, sub string) bool {
 	return len(s) >= len(sub) && (s == sub || indexStr(s, sub) >= 0)
 }

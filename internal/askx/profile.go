@@ -33,11 +33,12 @@ func profileCmd(args []string, o IO) int {
 	switch verb {
 	case "list", "ls":
 		type row struct {
-			Name    string `json:"name"`
-			Default bool   `json:"default"`
-			Style   string `json:"style,omitempty"`
-			Model   string `json:"model"`
-			BaseURL string `json:"base_url"`
+			Name     string   `json:"name"`
+			Default  bool     `json:"default"`
+			Style    string   `json:"style,omitempty"`
+			Model    string   `json:"model"`
+			BaseURL  string   `json:"base_url"`
+			Fallback []string `json:"fallback,omitempty"`
 		}
 		rows := []row{}
 		for _, n := range cfg.names() {
@@ -46,7 +47,7 @@ func profileCmd(args []string, o IO) int {
 			if base == "" && isAdapterStyle(p.Style) {
 				base = adapterEndpointLabel(*p)
 			}
-			rows = append(rows, row{n, n == cfg.DefaultProfile, p.Style, p.Model, base})
+			rows = append(rows, row{n, n == cfg.DefaultProfile, p.Style, p.Model, base, p.Fallback})
 		}
 		return out(o, map[string]any{"status": "ok", "profiles": rows})
 	case "show", "current":
@@ -146,6 +147,20 @@ func applyProfileFlags(p *Profile, args []string, o IO) int {
 	})
 	fs.Func("skills-dir", "skills directory (repeatable)", func(s string) error { p.SkillsDirs = append(p.SkillsDirs, s); return nil })
 	fs.Func("clear-skills", "drop all skills dirs (true)", func(string) error { p.SkillsDirs = nil; return nil })
+	fs.Func("fallback", "fallback profile name to try on error (repeatable)", func(s string) error {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return fmt.Errorf("--fallback requires a profile name")
+		}
+		p.Fallback = append(p.Fallback, s)
+		return nil
+	})
+	fs.BoolFunc("clear-fallback", "drop all fallback profiles", func(s string) error {
+		if s == "" || s == "true" || s == "1" {
+			p.Fallback = nil
+		}
+		return nil
+	})
 	fs.Func("disable-tool", "drop a tool by name (repeatable)", func(s string) error { p.DisableTools = append(p.DisableTools, s); return nil })
 	fs.Func("enable-tool", "undo --disable-tool", func(s string) error {
 		var k []string

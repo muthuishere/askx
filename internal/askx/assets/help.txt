@@ -22,8 +22,9 @@ OUTPUT
     {"status":"error","error":"..."}
     {"status":"error","error":"policy denied: <reason>","denied":[{"tool":"bash","reason":"..."}]}   (exit 6)
   In text mode errors go to stderr and the exit code decides. --full implies
-  --json and adds profile, model, turns, duration_ms, usage, cost_usd, reason and tool_calls
-  (including partial turns, usage and tool_calls when a run aborts mid-way).
+  --json and adds profile, model, turns, duration_ms, usage, cost_usd, reason, tool_calls and
+  fallback_attempts (when a fallback chain was tried; including partial turns, usage and
+  tool_calls when a run aborts mid-way).
   --max-tokens-budget N and --max-cost USD hard-stop multi-turn runs with exit 4
   (reason: "budget_exceeded") once cumulative tokens or estimated cost exceed the limit.
   CLI/ACP profiles that report zero token usage never falsely trigger a budget abort.
@@ -95,6 +96,7 @@ PROFILES
         token: ${MY_TOKEN}                       # raw value, or a ${VAR} reference
         mcp_config: ~/mcp.json                   # mcp settings json
         skills_dirs: [~/skills]                  # skills paths
+        fallback: [claude-cli, devin-acp]        # ordered fallback profiles on provider/transport error
       devin-acp:
         style: acp                               # or kind: acp (ToolNexus warm ACP session)
         preset: devin                            # devin | opencode, or custom command + args
@@ -118,11 +120,14 @@ PROFILES
   askx profile edit NAME [flags]   askx profile use NAME   askx profile show [NAME]
   flags: --base-url --model --style openai|anthropic|acp|cli --preset --command --arg --clear-args
          --mode --repairs --stdin true|false --env K=V --token --key-env --system --mcp-config
-         --skills-dir --clear-skills --disable-tool --enable-tool --tools on|off
+         --skills-dir --clear-skills --fallback NAME --clear-fallback --disable-tool --enable-tool --tools on|off
          --max-turns --max-tokens --max-tokens-budget --max-cost --cost-per-1m-in --cost-per-1m-out
          --timeout-ms --allow-outside-cwd true|false
          --bash allow|deny --workdir DIR --deny-command REGEX --default-deny on|off
          --audit on|off --audit-content true|false --audit-retention-days N
+  FALLBACK: fallback: [p2, p3] retries the next profile on connection/timeout/429/5xx/adapter
+  errors, never on policy denial (exit 6), usage (exit 2), config (exit 3) or I/O (exit 5).
+  Circular or unknown fallback targets fail fast with exit 3 before any model call.
   PRECEDENCE: flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > built-in default.
   CREDENTIALS: a profile stores an env var NAME (key_env), never a value. Run hosted
   profiles under sec: sec run NAME -- askx -p hosted "..."   Local endpoints need no key.
@@ -139,9 +144,9 @@ AUDIT
   One JSONL record per request in $ASKX_HOME/audit/YYYY-MM-DD.jsonl: ids, profile, model,
   endpoint host, timing, status, exit, reason (e.g. budget_exceeded), turns, token usage,
   cost_usd, tool calls (allow/deny, path, bash command with secrets redacted), changed files,
-  errors. Partial turns, usage and tool calls from completed turns are preserved even when a
-  run aborts (policy denial, endpoint error, --max-turns or budget limit). Prompt/answer only
-  with --audit-content true. --audit-retention-days N prunes old files.
+  fallback_attempts, errors. Partial turns, usage and tool calls from completed turns are
+  preserved even when a run aborts (policy denial, endpoint error, --max-turns or budget
+  limit). Prompt/answer only with --audit-content true. --audit-retention-days N prunes old files.
   askx audit list [-n N] | show REQUEST_ID|SESSION_ID | path
 
 WARM
