@@ -59,8 +59,7 @@ Never parse stderr: it carries diagnostics only (-v adds a trace).
 
 ## Profiles
 
-Profiles live in $ASKX_HOME/profiles.yaml; each has an endpoint, style (openai|anthropic), model, token or key_env,
-an mcp_config path and skills_dirs:
+Profiles live in $ASKX_HOME/profiles.yaml; each has a style (`openai` | `anthropic` | `acp` | `cli`), an endpoint (for HTTP) or preset/command (for ACP / custom CLI adapters), model, token or key_env, an mcp_config path and skills_dirs (tools, MCP servers, skills and policy hooks always stay on the host ToolNexus Toolkit):
 
     default_profile: mine
     profiles:
@@ -71,11 +70,25 @@ an mcp_config path and skills_dirs:
         token: ${MY_TOKEN}          # raw value or ${VAR} ref; key_env: NAME also works
         mcp_config: ~/mcp.json
         skills_dirs: [~/skills]
+      devin-acp:
+        style: acp                  # or kind: acp
+        preset: devin               # devin | opencode, or custom command + args
+        model: sonnet
+        mode: bypass
+        mcp_config: ~/mcp.json
+        skills_dirs: [~/skills]
+      claude-cli:
+        style: cli                  # or kind: cli (custom CLI adapter, prompt on stdin or {{file}}/{{prompt}})
+        preset: claude              # claude | devin | opencode | copilot | gemini, or custom command + args
+        model: sonnet
 
 ${VAR} resolves from the process env, then $ASKX_HOME/.env, then ~/.env; paths expand the same way.
 
     askx profile list | show [NAME] | use NAME
     askx profile create NAME --base-url URL --model M [--token T|--key-env ENV_NAME]
+    askx profile create NAME --style acp --preset devin|opencode [--model M] [--mode bypass]
+    askx profile create NAME --style cli --preset claude|devin|opencode|copilot|gemini [--model M]
+    askx profile create NAME --style cli --command CMD [--arg A]... [--stdin true|false]
     askx profile edit NAME --bash deny --deny-command 'git push' --max-turns 6
     askx profile import NAME --from claude|codex|devin [--dry-run]      MCP servers + skills dirs, never credentials
 

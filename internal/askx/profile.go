@@ -35,13 +35,18 @@ func profileCmd(args []string, o IO) int {
 		type row struct {
 			Name    string `json:"name"`
 			Default bool   `json:"default"`
+			Style   string `json:"style,omitempty"`
 			Model   string `json:"model"`
 			BaseURL string `json:"base_url"`
 		}
 		rows := []row{}
 		for _, n := range cfg.names() {
 			p := cfg.Profiles[n]
-			rows = append(rows, row{n, n == cfg.DefaultProfile, p.Model, p.BaseURL})
+			base := p.BaseURL
+			if base == "" && isAdapterStyle(p.Style) {
+				base = adapterEndpointLabel(*p)
+			}
+			rows = append(rows, row{n, n == cfg.DefaultProfile, p.Style, p.Model, base})
 		}
 		return out(o, map[string]any{"status": "ok", "profiles": rows})
 	case "show", "current":
@@ -112,12 +117,33 @@ func applyProfileFlags(p *Profile, args []string, o IO) int {
 	str := func(n string, dst *string, u string) { fs.Func(n, u, func(s string) error { *dst = s; return nil }) }
 	str("base-url", &p.BaseURL, "endpoint, e.g. http://127.0.0.1:8080/v1")
 	str("model", &p.Model, "model id")
-	str("style", &p.Style, "openai | anthropic")
+	str("style", &p.Style, "openai | anthropic | acp | cli")
+	str("preset", &p.Preset, "adapter preset (acp: devin|opencode; cli: claude|devin|opencode|copilot|gemini)")
+	str("command", &p.Command, "custom adapter executable (acp/cli)")
+	str("mode", &p.Mode, "acp session mode (e.g. bypass) or cli permission mode")
 	str("key-env", &p.KeyEnv, "NAME of the env var with the key (never the value)")
 	str("token", &p.Token, "token: a raw value (stored in profiles.yaml, mode 0600) or a ${VAR} reference")
 	str("system", &p.SystemPrompt, "system prompt")
 	str("mcp-config", &p.McpConfig, "path to an mcp.json (ToolNexus / agent format)")
 	str("note", &p.Note, "free text")
+	fs.Func("arg", "adapter argument (repeatable; cli supports {{file}} and {{prompt}})", func(s string) error { p.Args = append(p.Args, s); return nil })
+	fs.Func("clear-args", "drop all adapter args (true)", func(string) error { p.Args = nil; return nil })
+	fs.Func("stdin", "cli adapter: feed prompt on stdin (true | false)", func(s string) error {
+		v := s == "true" || s == "on"
+		p.Stdin = &v
+		return nil
+	})
+	fs.Func("env", "extra env var K=V for acp/cli child process (repeatable)", func(s string) error {
+		k, v, ok := strings.Cut(s, "=")
+		if !ok || strings.TrimSpace(k) == "" {
+			return fmt.Errorf("--env expects K=V")
+		}
+		if p.Env == nil {
+			p.Env = map[string]string{}
+		}
+		p.Env[strings.TrimSpace(k)] = v
+		return nil
+	})
 	fs.Func("skills-dir", "skills directory (repeatable)", func(s string) error { p.SkillsDirs = append(p.SkillsDirs, s); return nil })
 	fs.Func("clear-skills", "drop all skills dirs (true)", func(string) error { p.SkillsDirs = nil; return nil })
 	fs.Func("disable-tool", "drop a tool by name (repeatable)", func(s string) error { p.DisableTools = append(p.DisableTools, s); return nil })
@@ -137,6 +163,7 @@ func applyProfileFlags(p *Profile, args []string, o IO) int {
 	intf("max-turns", &p.MaxTurns)
 	intf("max-tokens", &p.MaxTokens)
 	intf("timeout-ms", &p.TimeoutMs)
+	intf("repairs", &p.Repairs)
 	fs.Func("tools", "on | off", func(s string) error {
 		v := s == "on" || s == "true"
 		p.Tools = &v
@@ -206,12 +233,29 @@ func looksLikeSecret(s string) bool {
 	return strings.HasPrefix(s, "sk-") || len(s) > 64
 }
 
-// redactProfile hides a raw token in output; a ${VAR} reference is not a
-// secret and stays visible.
+// redactProfile hides a raw token and secret-looking raw env values in output;
+// ${VAR} references are not secrets and stay visible.
 func redactProfile(p *Profile) *Profile {
-	if p.Token != "" && !strings.Contains(p.Token, "$") {
-		cp := *p
+	cp := *p
+	changed := false
+	if cp.Token != "" && !strings.Contains(cp.Token, "$") {
 		cp.Token = "[set, hidden]"
+		changed = true
+	}
+	if len(cp.Env) > 0 {
+		envCopy := make(map[string]string, len(cp.Env))
+		for k, v := range cp.Env {
+			up := strings.ToUpper(k)
+			if v != "" && !strings.Contains(v, "$") && (strings.Contains(up, "KEY") || strings.Contains(up, "TOKEN") || strings.Contains(up, "SECRET") || strings.Contains(up, "PASS")) {
+				envCopy[k] = "[set, hidden]"
+				changed = true
+			} else {
+				envCopy[k] = v
+			}
+		}
+		cp.Env = envCopy
+	}
+	if changed {
 		return &cp
 	}
 	return p

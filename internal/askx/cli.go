@@ -163,7 +163,7 @@ func ask(args []string, o IO) int {
 	fs.StringVar(&f.profile, "p", "", "short for --profile")
 	fs.StringVar(&f.model, "model", "", "override the profile's model")
 	fs.StringVar(&f.baseURL, "base-url", "", "override the profile's endpoint")
-	fs.StringVar(&f.style, "style", "", "openai | anthropic")
+	fs.StringVar(&f.style, "style", "", "openai | anthropic | acp | cli")
 	fs.StringVar(&f.keyEnv, "key-env", "", "NAME of the env var holding the API key")
 	fs.Var(&f.files, "f", "input file (repeatable)")
 	fs.Var(&f.files, "file", "input file (repeatable)")
@@ -226,6 +226,18 @@ func ask(args []string, o IO) int {
 	expandVal(&p.BaseURL, lookup)
 	expandVal(&p.Model, lookup)
 	expandVal(&p.Token, lookup)
+	expandVal(&p.Command, lookup)
+	for i := range p.Args {
+		expandVal(&p.Args[i], lookup)
+	}
+	if len(p.Env) > 0 {
+		envExpanded := make(map[string]string, len(p.Env))
+		for k, v := range p.Env {
+			expandVal(&v, lookup)
+			envExpanded[k] = v
+		}
+		p.Env = envExpanded
+	}
 	expandVal(&p.SystemPrompt, lookup)
 	expandVal(&p.McpConfig, lookup)
 	for i := range p.SkillsDirs {
@@ -241,7 +253,7 @@ func ask(args []string, o IO) int {
 	// precedence: flag > env > profile
 	p.BaseURL = firstNonEmpty(f.baseURL, o.Env("ASKX_BASE_URL"), p.BaseURL)
 	p.Model = firstNonEmpty(f.model, o.Env("ASKX_MODEL"), p.Model)
-	p.Style = firstNonEmpty(f.style, p.Style, "openai")
+	p.Style = strings.ToLower(firstNonEmpty(f.style, p.Style, "openai"))
 	if f.keyEnv != "" && looksLikeSecret(f.keyEnv) {
 		return bad(ExitUsage, "--key-env takes an env var NAME, not a key value (value not shown)")
 	}
@@ -258,11 +270,17 @@ func ask(args []string, o IO) int {
 	if f.timeoutMs > 0 {
 		p.TimeoutMs = f.timeoutMs
 	}
-	if p.BaseURL == "" || p.Model == "" {
-		return bad(ExitConfig, "profile %q needs base_url and model (askx profile edit %s --base-url URL --model M)", name, name)
-	}
-	if p.KeyEnv != "" && token == "" && o.Env(p.KeyEnv) == "" {
-		return bad(ExitConfig, "env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...", p.KeyEnv, name, p.KeyEnv)
+	if isAdapterStyle(p.Style) {
+		if err := validateAdapterProfile(name, p); err != nil {
+			return bad(ExitConfig, "%v", err)
+		}
+	} else {
+		if p.BaseURL == "" || p.Model == "" {
+			return bad(ExitConfig, "profile %q needs base_url and model (askx profile edit %s --base-url URL --model M)", name, name)
+		}
+		if p.KeyEnv != "" && token == "" && o.Env(p.KeyEnv) == "" {
+			return bad(ExitConfig, "env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...", p.KeyEnv, name, p.KeyEnv)
+		}
 	}
 	toolsOn := p.toolsOn() && !f.noTools
 	if f.withTools {
@@ -278,8 +296,12 @@ func ask(args []string, o IO) int {
 	}
 
 	rid := newID()
+	ep := hostOnly(p.BaseURL)
+	if isAdapterStyle(p.Style) {
+		ep = adapterEndpointLabel(p)
+	}
 	rec := Record{TS: time.Now().UTC().Format(time.RFC3339), RequestID: rid, SessionID: f.session,
-		Profile: name, Model: p.Model, Endpoint: hostOnly(p.BaseURL), Tools: toolsOn}
+		Profile: name, Model: p.Model, Endpoint: ep, Tools: toolsOn}
 	start := time.Now()
 	finish := func(code int, r response) int {
 		rec.DurationMs = time.Since(start).Milliseconds()
@@ -448,25 +470,73 @@ func ask(args []string, o IO) int {
 	if f.system != "" {
 		sys += " " + f.system
 	}
-	co := tn.ClientOptions{BaseURL: p.BaseURL, Style: tn.ClientStyle(p.Style), Model: p.Model, APIKeyEnv: p.KeyEnv,
-		SystemPrompt: sys, MaxTurns: p.MaxTurns, TimeoutMs: p.TimeoutMs, Hooks: hooks, StopRecovery: true}
-	if token != "" {
-		co.APIKey, co.APIKeyEnv = token, "" // raw or ${VAR} token resolved from env/.env
-	}
-	if token == "" && p.KeyEnv == "" && !knownHost(p.BaseURL) {
-		co.APIKey = "askx-no-key" // local servers need none; toolnexus refuses an empty key for unknown hosts
-	}
-	if p.MaxTokens > 0 {
-		co.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
-	}
+	var store tn.ConversationStore
 	if f.session != "" {
 		st, err := tn.NewFileConversationStore(filepath.Join(h, "sessions"))
 		if err != nil {
 			return finish(ExitConfig, response{Status: "error", Error: "session store: " + err.Error()})
 		}
-		co.Store = st
+		store = st
 	}
-	client := tn.CreateClient(co)
+	var client *tn.Client
+	switch p.Style {
+	case "acp":
+		var acpStderr io.Writer
+		if f.verbose {
+			acpStderr = o.Stderr
+		}
+		acpClient, modelLabel, err := buildACPClient(ctx, p, cwd, acpStderr)
+		if err != nil {
+			return finish(ExitError, response{Status: "error", Error: concise(err)})
+		}
+		defer acpClient.Close()
+		p.Model, rec.Model = modelLabel, modelLabel
+		ioOpts := tn.InProcessOptions{
+			Model:        modelLabel,
+			Generate:     acpClient.Generate,
+			SystemPrompt: sys,
+			MaxTurns:     p.MaxTurns,
+			TimeoutMs:    p.TimeoutMs,
+			Hooks:        hooks,
+			Store:        store,
+		}
+		if p.MaxTokens > 0 {
+			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
+		}
+		client = tn.CreateInProcessClient(ioOpts)
+	case "cli":
+		ca, modelLabel, err := buildCLIAdapter(p, cwd)
+		if err != nil {
+			return finish(ExitConfig, response{Status: "error", Error: err.Error()})
+		}
+		p.Model, rec.Model = modelLabel, modelLabel
+		ioOpts := tn.InProcessOptions{
+			Model:        modelLabel,
+			Generate:     ca.Generate,
+			SystemPrompt: sys,
+			MaxTurns:     p.MaxTurns,
+			TimeoutMs:    p.TimeoutMs,
+			Hooks:        hooks,
+			Store:        store,
+		}
+		if p.MaxTokens > 0 {
+			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
+		}
+		client = tn.CreateInProcessClient(ioOpts)
+	default:
+		co := tn.ClientOptions{BaseURL: p.BaseURL, Style: tn.ClientStyle(p.Style), Model: p.Model, APIKeyEnv: p.KeyEnv,
+			SystemPrompt: sys, MaxTurns: p.MaxTurns, TimeoutMs: p.TimeoutMs, Hooks: hooks, StopRecovery: true, Store: store}
+		if token != "" {
+			co.APIKey, co.APIKeyEnv = token, "" // raw or ${VAR} token resolved from env/.env
+		}
+		if token == "" && p.KeyEnv == "" && !knownHost(p.BaseURL) {
+			co.APIKey = "askx-no-key" // local servers need none; toolnexus refuses an empty key for unknown hosts
+		}
+		if p.MaxTokens > 0 {
+			co.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
+		}
+		client = tn.CreateClient(co)
+	}
 	var res tn.RunResult
 	if f.session != "" {
 		res, err = client.Ask(ctx, prompt, tk, f.session)

@@ -52,18 +52,34 @@ PROFILES
     profiles:
       mine:
         endpoint: https://api.openai.com/v1     # or base_url:
-        style: openai                            # openai | anthropic
+        style: openai                            # openai | anthropic | acp | cli
         model: gpt-4o-mini
         token: ${MY_TOKEN}                       # raw value, or a ${VAR} reference
         mcp_config: ~/mcp.json                   # mcp settings json
         skills_dirs: [~/skills]                  # skills paths
+      devin-acp:
+        style: acp                               # or kind: acp (ToolNexus warm ACP session)
+        preset: devin                            # devin | opencode, or custom command + args
+        model: sonnet
+        mode: bypass                             # ACP session mode (alias: permissionMode)
+        mcp_config: ~/mcp.json                   # tools/MCP/skills stay on the host Toolkit
+        skills_dirs: [~/skills]
+      claude-cli:
+        style: cli                               # or kind: cli (custom CLI adapter)
+        preset: claude                           # claude | devin | opencode | copilot | gemini, or command + args
+        model: sonnet
+        repairs: 2                               # validation repair retries (default 2, <0 off)
   token takes a raw value (stored in profiles.yaml, mode 0600) or a ${VAR} ref;
   key_env: NAME is the old style. ${VAR} resolves from the process env, then
   $ASKX_HOME/.env, then ~/.env; paths (mcp_config, skills_dirs, workdir, -o,
-  -f) expand the same way. askx profile show never prints a raw token.
+  -f, command, args, env) expand the same way. askx profile show never prints a raw token.
   CLI: askx profile create NAME --base-url U --model M [--token T|--key-env NAME]
+       askx profile create NAME --style acp --preset devin|opencode [--model M] [--mode bypass]
+       askx profile create NAME --style cli --preset claude|devin|opencode|copilot|gemini [--model M]
+       askx profile create NAME --style cli --command CMD [--arg A]... [--stdin true|false]
   askx profile edit NAME [flags]   askx profile use NAME   askx profile show [NAME]
-  flags: --base-url --model --style openai|anthropic --token --key-env --system --mcp-config
+  flags: --base-url --model --style openai|anthropic|acp|cli --preset --command --arg --clear-args
+         --mode --repairs --stdin true|false --env K=V --token --key-env --system --mcp-config
          --skills-dir --clear-skills --disable-tool --enable-tool --tools on|off
          --max-turns --max-tokens --timeout-ms --allow-outside-cwd true|false
          --bash allow|deny --workdir DIR --deny-command REGEX --default-deny on|off
