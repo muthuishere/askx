@@ -272,6 +272,77 @@ func TestLibraryMultimodalFiles(t *testing.T) {
 	}
 }
 
+func TestLibraryTemplates(t *testing.T) {
+	homeDir := t.TempDir()
+	workDir := t.TempDir()
+	var sawTools bool
+	var sawSystem string
+	srv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
+		if tools, ok := body["tools"].([]any); ok && len(tools) > 0 {
+			sawTools = true
+		}
+		msgs, _ := body["messages"].([]any)
+		for _, m := range msgs {
+			mm, _ := m.(map[string]any)
+			if mm["role"] == "system" {
+				sawSystem, _ = mm["content"].(string)
+			}
+		}
+		return map[string]any{"role": "assistant", "content": `{"ok":true}`}
+	})
+	cfg := &askx.Config{
+		DefaultProfile: "default",
+		Profiles: map[string]*askx.Profile{
+			"default": {BaseURL: srv.URL + "/v1", Style: "openai", Model: "mock-default"},
+			"tplprof": {BaseURL: srv.URL + "/v1", Style: "openai", Model: "mock-tpl"},
+		},
+	}
+	if err := askx.SaveConfig(homeDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	tplDir := filepath.Join(homeDir, "templates")
+	if err := os.MkdirAll(tplDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tplContent := "---\nprofile: tplprof\ntools: false\nsystem: Library template system\nschema: '{\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"]}'\n---\nAnalyze this.\n"
+	if err := os.WriteFile(filepath.Join(tplDir, "check.md"), []byte(tplContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := askx.ListTemplates(homeDir)
+	if err != nil || len(list) != 1 || list[0].Name != "check" {
+		t.Fatalf("ListTemplates: err=%v list=%#v", err, list)
+	}
+	loaded, err := askx.LoadTemplate(homeDir, "check")
+	if err != nil || loaded.Profile != "tplprof" || loaded.Body != "Analyze this." {
+		t.Fatalf("LoadTemplate: err=%v tpl=%#v", err, loaded)
+	}
+
+	res, err := askx.Ask(context.Background(), askx.Request{
+		Home:     homeDir,
+		Workdir:  workDir,
+		Template: "check",
+		Prompt:   "extra input",
+	})
+	if err != nil {
+		t.Fatalf("Ask with template: %v", err)
+	}
+	if res.Profile != "tplprof" || res.Model != "mock-tpl" {
+		t.Fatalf("expected tplprof/mock-tpl, got %s/%s", res.Profile, res.Model)
+	}
+	if sawTools {
+		t.Fatalf("expected tools: false from template")
+	}
+	if !contains(sawSystem, "Library template system") {
+		t.Fatalf("expected template system instruction, got %q", sawSystem)
+	}
+
+	// Path traversal rejected with ErrConfig.
+	if _, err := askx.LoadTemplate(homeDir, "../../etc/passwd"); !errors.Is(err, askx.ErrConfig) {
+		t.Fatalf("expected ErrConfig for traversal, got %v", err)
+	}
+}
+
 func contains(s, sub string) bool {
 	return len(s) >= len(sub) && (s == sub || indexStr(s, sub) >= 0)
 }

@@ -85,6 +85,7 @@ type DoctorResult struct {
 // Request configures one programmatic Ask call.
 type Request struct {
 	Prompt       string
+	Template     string
 	Files        []string
 	Profile      string
 	Model        string
@@ -100,6 +101,7 @@ type Request struct {
 	Workdir      string
 	OutFile      string
 	NoTools      bool
+	WithTools    bool
 	NoBash       bool
 	MaxTurns     int
 	MaxTokens    int
@@ -207,6 +209,30 @@ func ReadAuditRecords(homeDir string) ([]Record, error) {
 	return recs, nil
 }
 
+// ListTemplates lists stored named prompt templates in homeDir.
+func ListTemplates(homeDir string) ([]TemplateInfo, error) {
+	if homeDir == "" {
+		homeDir = DefaultHome(nil)
+	}
+	items, err := listTemplates(homeDir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrConfig, err)
+	}
+	return items, nil
+}
+
+// LoadTemplate loads a named prompt template from homeDir.
+func LoadTemplate(homeDir, name string) (*Template, error) {
+	if homeDir == "" {
+		homeDir = DefaultHome(nil)
+	}
+	tpl, err := loadTemplate(homeDir, name)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrConfig, err)
+	}
+	return tpl, nil
+}
+
 // RunInitLib runs programmatic discovery and writes profiles.yaml.
 func RunInitLib(ctx context.Context, opts InitOptions) (*InitResult, error) {
 	env := opts.Env
@@ -303,12 +329,23 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	if err != nil {
 		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: %v", ErrConfig, err)
 	}
+	var tpl *Template
+	if req.Template != "" {
+		var terr error
+		tpl, terr = loadTemplate(h, req.Template)
+		if terr != nil {
+			return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: %v", ErrConfig, terr)
+		}
+	}
 	lookup := envLookup(envWithHome, loadEnvFiles(envWithHome))
 
 	workdir := req.Workdir
 	outFile := req.OutFile
 	mcpFlag := req.McpConfig
 	schemaSpec := req.Schema
+	if schemaSpec == "" && tpl != nil {
+		schemaSpec = tpl.Schema
+	}
 	skills := append([]string{}, req.SkillsDirs...)
 	files := append([]string{}, req.Files...)
 	expandVal(&workdir, lookup)
@@ -328,7 +365,11 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: %v", ErrConfig, scErr)
 	}
 
-	name := firstNonEmpty(req.Profile, envWithHome("ASKX_PROFILE"), cfg.DefaultProfile, "default")
+	tplProfile := ""
+	if tpl != nil {
+		tplProfile = tpl.Profile
+	}
+	name := firstNonEmpty(req.Profile, tplProfile, envWithHome("ASKX_PROFILE"), cfg.DefaultProfile, "default")
 	pp, ok := cfg.Profiles[name]
 	if !ok {
 		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: no profile %q", ErrConfig, name)
@@ -384,6 +425,9 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	if looksLikeSecret(p.KeyEnv) {
 		return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: profile %q key_env is not an env var NAME", ErrConfig, name)
 	}
+	if tpl != nil && tpl.MaxTurns > 0 {
+		p.MaxTurns = tpl.MaxTurns
+	}
 	if req.MaxTurns > 0 {
 		p.MaxTurns = req.MaxTurns
 	}
@@ -406,13 +450,26 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 		}
 	}
 
-	toolsOn := p.toolsOn() && !req.NoTools
+	toolsOn := p.toolsOn()
+	if tpl != nil && tpl.Tools != nil {
+		toolsOn = *tpl.Tools
+	}
+	if req.NoTools {
+		toolsOn = false
+	}
+	if req.WithTools {
+		toolsOn = true
+	}
 
 	var pos []string
 	if req.Prompt != "" {
 		pos = []string{req.Prompt}
 	}
-	inp, perr := buildInput(pos, files, IO{})
+	tplBody := ""
+	if tpl != nil {
+		tplBody = tpl.Body
+	}
+	inp, perr := buildInputWithTemplate(tplBody, pos, files, IO{})
 	if perr != nil {
 		return &Result{ExitCode: ExitIO}, fmt.Errorf("%w: %v", ErrIO, perr)
 	}
@@ -577,8 +634,12 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 	if outFile != "" {
 		sys += " Your reply is written verbatim to the file " + filepath.Base(outFile) + ": reply with only the file content, no commentary and no code fences."
 	}
-	if req.System != "" {
-		sys += " " + req.System
+	tplSystem := ""
+	if tpl != nil {
+		tplSystem = tpl.System
+	}
+	if extraSys := firstNonEmpty(req.System, tplSystem); extraSys != "" {
+		sys += " " + extraSys
 	}
 	if sc != nil {
 		sys += "\n\n" + sc.systemInstruction()

@@ -97,7 +97,7 @@ func askPath(args []string) bool {
 	switch args[0] {
 	case "ask":
 		return true
-	case "profile", "profiles", "audit", "session", "help", "-h", "--help",
+	case "profile", "profiles", "audit", "session", "template", "templates", "help", "-h", "--help",
 		"install", "uninstall", "skill", "version", "--version":
 		return false
 	}

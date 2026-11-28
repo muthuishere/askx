@@ -7,10 +7,11 @@ USAGE
   askx profile list|show|create|edit|import|remove|use [NAME] [flags]
   askx audit list [-n N] | show ID | path
   askx session list [--long] | delete ID | path
+  askx template list | show NAME | path
   askx install [--dir DIR]... | uninstall   put the agent skill where agents read skills
   askx skill                             print the agent skill
   askx help [TOPIC] | version
-  topics: output tools permissions profiles import audit exit
+  topics: output tools permissions profiles templates import audit exit
 
 OUTPUT
   Default is PLAIN TEXT: the answer, nothing else. Scripts pass --json for the
@@ -28,11 +29,26 @@ OUTPUT
   "session" is echoed when --session was passed. Diagnostics go to stderr (-v).
   File content is never echoed. Nothing is truncated: max_tokens is unset unless you set it,
   and replies cut by the model's length limit are continued.
-  INPUT: PROMPT words, -f FILE (repeatable) and piped stdin are joined in that order.
-  -f detects images (.png, .jpg, .jpeg, .webp, .gif) and PDFs (.pdf) and attaches them
-  as structured multimodal parts (base64 + MIME type, including native ACP blocks) rather
-  than inlining binary bytes as text. Other files are inlined as text unchanged. Audit logs
-  never record base64 attachment payloads.
+  INPUT: optional -t/--template NAME body, PROMPT words, -f FILE (repeatable) and piped stdin
+  are joined in that order. -f detects images (.png, .jpg, .jpeg, .webp, .gif) and PDFs (.pdf)
+  and attaches them as structured multimodal parts (base64 + MIME type, including native ACP
+  blocks) rather than inlining binary bytes as text. Other files are inlined as text unchanged.
+  Audit logs never record base64 attachment payloads.
+
+TEMPLATES
+  Named prompt templates live in $ASKX_HOME/templates/NAME.md with optional YAML frontmatter:
+    ---
+    profile: fast
+    schema: '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
+    tools: false
+    system: Be concise.
+    max_turns: 4
+    ---
+    Summarize the following input in 3 bullets.
+  Use with: askx -t NAME [PROMPT...] (or --template NAME). Explicit CLI flags (-p, --schema,
+  --no-tools, --with-tools, --system, --max-turns) always override template frontmatter defaults.
+  Manage with: askx template list | show NAME | path. Missing templates, invalid frontmatter,
+  and path traversal in NAME return exit 3.
 
 TOOLS
   ToolNexus builtins (read, write, edit, bash, grep, glob, ...) are ON by default; the model
@@ -120,4 +136,4 @@ EXIT
   6 policy denied a tool call (run stopped)
 
 FILES
-  $ASKX_HOME (default ~/.config/askx): config.json, mcp/, sessions/, audit/
+  $ASKX_HOME (default ~/.config/askx): profiles.yaml, mcp/, sessions/, audit/, templates/

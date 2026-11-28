@@ -75,6 +75,12 @@ func (p promptInput) auditPrompt() string {
 // buildInput assembles positional prompt words, -f FILE attachments (both text
 // and multimodal images/PDFs in exact input order), and optional piped stdin.
 func buildInput(pos []string, files []string, o IO) (promptInput, error) {
+	return buildInputWithTemplate("", pos, files, o)
+}
+
+// buildInputWithTemplate prepends an optional template body before positional
+// prompt words, -f FILE attachments (text + multimodal), and piped stdin.
+func buildInputWithTemplate(tplBody string, pos []string, files []string, o IO) (promptInput, error) {
 	var inp promptInput
 	var buf strings.Builder
 
@@ -86,7 +92,15 @@ func buildInput(pos []string, files []string, o IO) (promptInput, error) {
 		buf.Reset()
 	}
 
-	if joined := strings.Join(pos, " "); joined != "" {
+	tplBody = strings.TrimSpace(tplBody)
+	userPos := strings.TrimSpace(strings.Join(pos, " "))
+	if tplBody != "" {
+		buf.WriteString(tplBody)
+		if userPos != "" {
+			buf.WriteString("\n\n")
+			buf.WriteString(userPos)
+		}
+	} else if joined := strings.Join(pos, " "); joined != "" {
 		buf.WriteString(joined)
 	}
 

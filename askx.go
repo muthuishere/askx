@@ -48,6 +48,8 @@ type (
 	DoctorOptions     = iaskx.DoctorOptions
 	DoctorResult      = iaskx.DoctorResult
 	DoctorCheck       = iaskx.DoctorCheck
+	Template          = iaskx.Template
+	TemplateInfo      = iaskx.TemplateInfo
 )
 
 // DefaultHome returns the default askx config directory ($ASKX_HOME,
@@ -92,4 +94,14 @@ func DeleteSession(homeDir, id string) error {
 // ReadAudit returns all audit records stored under homeDir.
 func ReadAudit(homeDir string) ([]Record, error) {
 	return iaskx.ReadAuditRecords(homeDir)
+}
+
+// ListTemplates returns metadata for all named prompt templates under homeDir.
+func ListTemplates(homeDir string) ([]TemplateInfo, error) {
+	return iaskx.ListTemplates(homeDir)
+}
+
+// LoadTemplate loads a named prompt template from $ASKX_HOME/templates/<name>.md.
+func LoadTemplate(homeDir, name string) (*Template, error) {
+	return iaskx.LoadTemplate(homeDir, name)
 }
