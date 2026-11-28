@@ -29,10 +29,12 @@ Do not use it for decisions that need your judgement, or for work that needs a s
     askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check this"
     askx --no-bash "..."                                                # tools without the shell
     askx -p hosted "..."                                                # another profile
+    askx -t summarize -f notes.md                                       # run a named prompt template
+    askx template list; askx template show summarize                    # inspect stored templates
     askx --session s1 "draft the intro"; askx --session s1 "shorter"    # resume a conversation
     askx session list --long; askx session delete s1                     # manage stored sessions
 
-Input order: prompt words, then each -f FILE, then piped stdin. Add output instructions with --system "...".
+Input order: optional `-t/--template NAME` body, prompt words, then each -f FILE, then piped stdin. Add output instructions with --system "...".
 
 ## Read the result
 
@@ -98,6 +100,15 @@ ${VAR} resolves from the process env, then $ASKX_HOME/.env, then ~/.env; paths e
 profile show redacts a raw token ("[set, hidden]"); a ${VAR} ref stays visible.
 Precedence: flag > env (ASKX_PROFILE, ASKX_MODEL, ASKX_BASE_URL) > profile > built-in default.
 
+## Templates
+
+Reusable prompt templates live in `$ASKX_HOME/templates/<name>.md` with optional YAML frontmatter (`profile`, `schema`, `tools`, `system`, `max_turns`) and a markdown body combined with any user prompt, `-f` files, or piped stdin:
+
+    askx -t NAME [PROMPT...]
+    askx template list | show NAME | path
+
+Explicit CLI flags (`-p`, `--schema`, `--no-tools`, `--system`, `--max-turns`) always override template frontmatter defaults.
+
 ## Audit
 
     askx audit list -n 5      askx audit show REQUEST_ID
@@ -106,4 +117,4 @@ No prompt or answer text unless the profile sets --audit-content true.
 
 ## Help
 
-askx help [output|tools|permissions|profiles|import|audit|exit]
+askx help [output|tools|permissions|profiles|templates|import|audit|exit]

@@ -91,6 +91,8 @@ func Main(args []string, o IO) int {
 			return auditCmd(args[1:], o)
 		case "session":
 			return sessionCmd(args[1:], o)
+		case "template", "templates":
+			return templateCmd(args[1:], o)
 		case "help", "-h", "--help":
 			t := ""
 			if len(args) > 1 {
@@ -153,11 +155,11 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 }
 
 type askFlags struct {
-	profile, model, baseURL, style, keyEnv, out, session, system, mcp, schema string
-	files, skills, disable                                                    multi
-	noTools, withTools, verbose, noBash, jsonOut, full, text                  bool
-	workdir                                                                   string
-	maxTurns, maxTokens, timeoutMs                                            int
+	profile, model, baseURL, style, keyEnv, out, session, system, mcp, schema, template string
+	files, skills, disable                                                              multi
+	noTools, withTools, verbose, noBash, jsonOut, full, text                            bool
+	workdir                                                                             string
+	maxTurns, maxTokens, timeoutMs                                                      int
 }
 
 func ask(args []string, o IO) int {
@@ -177,6 +179,8 @@ func ask(args []string, o IO) int {
 	fs.StringVar(&f.session, "session", "", "session id: continue (or start) a stored conversation")
 	fs.StringVar(&f.system, "system", "", "extra system instruction (e.g. output format)")
 	fs.StringVar(&f.schema, "schema", "", "JSON Schema (file path or inline JSON) to validate the final answer against")
+	fs.StringVar(&f.template, "t", "", "named prompt template from $ASKX_HOME/templates/NAME.md")
+	fs.StringVar(&f.template, "template", "", "same as -t")
 	fs.StringVar(&f.mcp, "with-mcp", "", "path to an mcp.json to add for this call")
 	fs.Var(&f.skills, "skills-dir", "skills directory to add (repeatable)")
 	fs.Var(&f.disable, "disable-tool", "drop a tool by name (repeatable)")
@@ -212,14 +216,26 @@ func ask(args []string, o IO) int {
 	if err != nil {
 		return bad(ExitConfig, "%v", err)
 	}
+	var tpl *Template
+	if f.template != "" {
+		var terr error
+		tpl, terr = loadTemplate(h, f.template)
+		if terr != nil {
+			return bad(ExitConfig, "%v", terr)
+		}
+	}
 	lookup := envLookup(o.Env, loadEnvFiles(o.Env))
 	expandVal(&f.workdir, lookup)
 	expandVal(&f.out, lookup)
 	expandVal(&f.mcp, lookup)
-	if !strings.HasPrefix(strings.TrimSpace(f.schema), "{") {
-		expandVal(&f.schema, lookup)
+	schemaSpec := f.schema
+	if schemaSpec == "" && tpl != nil {
+		schemaSpec = tpl.Schema
 	}
-	sc, scErr := loadSchema(f.schema)
+	if !strings.HasPrefix(strings.TrimSpace(schemaSpec), "{") {
+		expandVal(&schemaSpec, lookup)
+	}
+	sc, scErr := loadSchema(schemaSpec)
 	if scErr != nil {
 		return bad(ExitConfig, "%v", scErr)
 	}
@@ -229,7 +245,11 @@ func ask(args []string, o IO) int {
 	for i := range f.files {
 		expandVal(&f.files[i], lookup)
 	}
-	name := firstNonEmpty(f.profile, o.Env("ASKX_PROFILE"), cfg.DefaultProfile, "default")
+	tplProfile := ""
+	if tpl != nil {
+		tplProfile = tpl.Profile
+	}
+	name := firstNonEmpty(f.profile, tplProfile, o.Env("ASKX_PROFILE"), cfg.DefaultProfile, "default")
 	pp, ok := cfg.Profiles[name]
 	if !ok {
 		return bad(ExitConfig, "no profile %q (askx profile list)", name)
@@ -274,6 +294,9 @@ func ask(args []string, o IO) int {
 	if looksLikeSecret(p.KeyEnv) {
 		return bad(ExitConfig, "profile %q key_env is not an env var NAME (value not shown); fix with askx profile edit %s --key-env NAME", name, name)
 	}
+	if tpl != nil && tpl.MaxTurns > 0 {
+		p.MaxTurns = tpl.MaxTurns
+	}
 	if f.maxTurns > 0 {
 		p.MaxTurns = f.maxTurns
 	}
@@ -295,12 +318,22 @@ func ask(args []string, o IO) int {
 			return bad(ExitConfig, "env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...", p.KeyEnv, name, p.KeyEnv)
 		}
 	}
-	toolsOn := p.toolsOn() && !f.noTools
+	toolsOn := p.toolsOn()
+	if tpl != nil && tpl.Tools != nil {
+		toolsOn = *tpl.Tools
+	}
+	if f.noTools {
+		toolsOn = false
+	}
 	if f.withTools {
 		toolsOn = true
 	}
 
-	prompt, perr := buildPrompt(pos, f.files, o)
+	tplBody := ""
+	if tpl != nil {
+		tplBody = tpl.Body
+	}
+	prompt, perr := buildPromptWithTemplate(tplBody, pos, f.files, o)
 	if perr != nil {
 		return bad(ExitIO, "%v", perr)
 	}
@@ -480,8 +513,12 @@ func ask(args []string, o IO) int {
 	if f.out != "" {
 		sys += " Your reply is written verbatim to the file " + filepath.Base(f.out) + ": reply with only the file content, no commentary and no code fences."
 	}
-	if f.system != "" {
-		sys += " " + f.system
+	tplSystem := ""
+	if tpl != nil {
+		tplSystem = tpl.System
+	}
+	if extraSys := firstNonEmpty(f.system, tplSystem); extraSys != "" {
+		sys += " " + extraSys
 	}
 	if sc != nil {
 		sys += "\n\n" + sc.systemInstruction()
@@ -635,8 +672,22 @@ func ask(args []string, o IO) int {
 const defaultSystem = "Answer briefly and naturally; never pad. Use a tool only when the task needs it (reading or changing files, running a command); a plain question gets a plain answer. When you create or change files, do it with the tools and reply with one short line."
 
 func buildPrompt(pos []string, files []string, o IO) (string, error) {
+	return buildPromptWithTemplate("", pos, files, o)
+}
+
+func buildPromptWithTemplate(tplBody string, pos []string, files []string, o IO) (string, error) {
 	var b strings.Builder
-	b.WriteString(strings.Join(pos, " "))
+	tplBody = strings.TrimSpace(tplBody)
+	userPos := strings.TrimSpace(strings.Join(pos, " "))
+	if tplBody != "" {
+		b.WriteString(tplBody)
+		if userPos != "" {
+			b.WriteString("\n\n")
+			b.WriteString(userPos)
+		}
+	} else {
+		b.WriteString(strings.Join(pos, " "))
+	}
 	for _, p := range files {
 		data, err := os.ReadFile(p)
 		if err != nil {
