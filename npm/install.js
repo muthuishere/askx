@@ -82,11 +82,7 @@ async function main() {
     fs.mkdirSync(binDir, { recursive: true });
     const binName = goos === "windows" ? "askx.exe" : "askx";
     if (ext === "zip") {
-      execFileSync(
-        "powershell",
-        ["-NoProfile", "-Command", `Expand-Archive -Path '${archivePath}' -DestinationPath '${tmp}' -Force`],
-        { stdio: "inherit" }
-      );
+      execFileSync("tar", ["-xf", archivePath, "-C", tmp], { stdio: "inherit" });
     } else {
       execFileSync("tar", ["-xzf", archivePath, "-C", tmp], { stdio: "inherit" });
     }

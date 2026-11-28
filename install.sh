@@ -18,7 +18,7 @@ need tar
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$OS" in
   darwin|linux) ;;
-  *) echo "askx install: unsupported OS '$OS' (use install.cmd or install.ps1 on Windows)" >&2; exit 1 ;;
+  *) echo "askx install: unsupported OS '$OS' (use install.cmd on Windows)" >&2; exit 1 ;;
 esac
 
 ARCH=$(uname -m)

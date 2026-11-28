@@ -19,12 +19,9 @@ Docs site: **https://muthuishere.github.io/askx/**
 curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh
 ```
 
-**Windows (CMD or PowerShell, no Go required):**
+**Windows (CMD, no Go or PowerShell required):**
 ```cmd
 curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd && install.cmd
-```
-```powershell
-irm https://raw.githubusercontent.com/muthuishere/askx/main/install.ps1 | iex
 ```
 
 **npm (macOS, Linux, Windows):**
