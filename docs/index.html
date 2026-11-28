@@ -177,9 +177,15 @@
           <span>10-second quickstart</span>
           <button class="copy-btn" data-copy="quickstart">Copy</button>
         </div>
-        <pre id="quickstart">go install github.com/muthuishere/askx/cmd/askx@v0.1.0
-askx init &amp;&amp; askx doctor                                    # auto-discovers Ollama, CLIs &amp; API keys
+        <pre id="quickstart"># macOS / Linux (one-liner)
+curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh
+# Windows (PowerShell / CMD)
+irm https://raw.githubusercontent.com/muthuishere/askx/main/install.ps1 | iex
+# or npm / Go
+npm install -g @muthuishere/askx
+go install github.com/muthuishere/askx/cmd/askx@v0.1.0
 
+askx init &amp;&amp; askx doctor                                    # auto-discovers Ollama, CLIs &amp; API keys
 askx "summarize in 3 bullets" -f README.md                  # plain text answer
 askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check"
 askx --stream-json -p ollama "explain this diff"            # clean NDJSON events for CI/orchestrators

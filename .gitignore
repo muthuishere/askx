@@ -1,2 +1,4 @@
-bin/
-dist/
+/bin/
+/dist/
+npm/bin/askx
+npm/bin/askx.exe

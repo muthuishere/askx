@@ -1,0 +1,50 @@
+{
+  "name": "@muthuishere/askx",
+  "version": "0.1.0",
+  "description": "One completion CLI across OpenAI, Anthropic, Ollama, ACP agents (Devin, OpenCode), and custom CLI adapters (Claude, Copilot, Gemini) — with host-owned tools, MCP, skills, JSON Schema validation, guardrails, and audit logs.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/muthuishere/askx.git"
+  },
+  "homepage": "https://muthuishere.github.io/askx/",
+  "bugs": {
+    "url": "https://github.com/muthuishere/askx/issues"
+  },
+  "keywords": [
+    "cli",
+    "llm",
+    "ai-agents",
+    "mcp",
+    "acp",
+    "ollama",
+    "claude",
+    "devin",
+    "openai",
+    "anthropic",
+    "structured-output"
+  ],
+  "bin": {
+    "askx": "bin/askx.js"
+  },
+  "files": [
+    "bin/askx.js",
+    "install.js",
+    "README.md"
+  ],
+  "scripts": {
+    "postinstall": "node install.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ]
+}

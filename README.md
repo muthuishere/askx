@@ -14,8 +14,31 @@ Docs site: **https://muthuishere.github.io/askx/**
 
 ## Install
 
+**macOS & Linux (one-liner, no Go required):**
+```sh
+curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh
+```
+
+**Windows (CMD or PowerShell, no Go required):**
+```cmd
+curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd && install.cmd
+```
+```powershell
+irm https://raw.githubusercontent.com/muthuishere/askx/main/install.ps1 | iex
+```
+
+**npm (macOS, Linux, Windows):**
+```sh
+npm install -g @muthuishere/askx
+```
+
+**Go:**
 ```sh
 go install github.com/muthuishere/askx/cmd/askx@v0.1.0
+```
+
+Then run:
+```sh
 askx init && askx doctor    # auto-discovers Ollama, installed CLIs & API keys
 ```
 
