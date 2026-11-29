@@ -118,4 +118,71 @@ func TestCatalogProfileMetadataTemplatesAndSubagentSkills(t *testing.T) {
 			t.Fatalf("expected %s to be removed by uninstall --subagents", rel)
 		}
 	}
+
+	// 8. askx catalog --category ops --json works cleanly
+	stdout, stderr, code = runRaw(homeDir, nil, "catalog", "--category", "ops", "--json")
+	if code != ExitOK || !strings.Contains(stdout, `"log-triage"`) {
+		t.Fatalf("catalog --json: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	// 9. askx skill --template ci-triage and --format claude|codex|opencode
+	stdout, stderr, code = runRaw(homeDir, nil, "skill", "--template", "ci-triage")
+	if code != ExitOK {
+		t.Fatalf("skill --template: code=%d stderr=%q", code, stderr)
+	}
+	for _, want := range []string{"name: askx-ci-triage", "askx -t ci-triage", "When a CI job fails"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("rendered template skill missing %q:\n%s", want, stdout)
+		}
+	}
+	for _, tc := range []struct {
+		format string
+		want   string
+	}{
+		{"claude", "tools: Bash"},
+		{"codex", "developer_instructions ="},
+		{"opencode", "mode: subagent"},
+	} {
+		stdout, stderr, code = runRaw(homeDir, nil, "skill", "--profile", "log-triage", "--format", tc.format)
+		if code != ExitOK || !strings.Contains(stdout, tc.want) {
+			t.Fatalf("skill --format %s: code=%d want=%q stdout=%q stderr=%q", tc.format, code, tc.want, stdout, stderr)
+		}
+	}
+
+	// 10. Native host agent install & uninstall across Claude, Codex, OpenCode
+	fakeUserHome := t.TempDir()
+	for _, d := range []string{
+		filepath.Join(fakeUserHome, ".claude"),
+		filepath.Join(fakeUserHome, ".codex"),
+		filepath.Join(fakeUserHome, ".config", "opencode"),
+	} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := map[string]string{"HOME": fakeUserHome}
+	stdout, stderr, code = runRaw(homeDir, env, "install", "--subagents")
+	if code != ExitOK {
+		t.Fatalf("install --subagents native: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	nativeFiles := []string{
+		filepath.Join(fakeUserHome, ".claude", "agents", "askx-log-triage.md"),
+		filepath.Join(fakeUserHome, ".codex", "agents", "askx-log-triage.toml"),
+		filepath.Join(fakeUserHome, ".config", "opencode", "agent", "askx-log-triage.md"),
+		filepath.Join(fakeUserHome, ".claude", "skills", "askx-log-triage", "SKILL.md"),
+	}
+	for _, p := range nativeFiles {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("expected installed native/skill file %s: %v", p, err)
+		}
+	}
+	stdout, stderr, code = runRaw(homeDir, env, "uninstall", "--subagents")
+	if code != ExitOK {
+		t.Fatalf("uninstall --subagents native: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	for _, p := range nativeFiles {
+		if _, err := os.Stat(p); err == nil {
+			t.Fatalf("expected %s to be removed by uninstall --subagents", p)
+		}
+	}
 }

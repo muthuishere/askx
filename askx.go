@@ -136,6 +136,27 @@ func RenderSubagentSkill(name string, p *Profile) string {
 	return iaskx.RenderSubagentSkill(name, p)
 }
 
+// RenderTemplateSkill renders a standard SKILL.md document for a single named
+// prompt template.
+func RenderTemplateSkill(t *Template) string {
+	return iaskx.RenderTemplateSkill(t)
+}
+
+// RenderClaudeAgent renders a native Claude Code subagent (.md) for a profile.
+func RenderClaudeAgent(name string, p *Profile) string {
+	return iaskx.RenderClaudeAgent(name, p)
+}
+
+// RenderCodexAgent renders a native Codex CLI subagent (.toml) for a profile.
+func RenderCodexAgent(name string, p *Profile) string {
+	return iaskx.RenderCodexAgent(name, p)
+}
+
+// RenderOpenCodeAgent renders a native OpenCode subagent (.md) for a profile.
+func RenderOpenCodeAgent(name string, p *Profile) string {
+	return iaskx.RenderOpenCodeAgent(name, p)
+}
+
 // StartWarmServer starts a local per-ASKX_HOME warm daemon in-process.
 func StartWarmServer(ctx context.Context, opts WarmOptions) (*WarmServer, error) {
 	return iaskx.StartWarmServer(ctx, opts)

@@ -100,8 +100,132 @@ func RenderSubagentSkill(name string, p *Profile) string {
 func yamlQuoteInline(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `"`, `\"`)
 	return `"` + s + `"`
+}
+
+func subagentProactiveDesc(name string, p *Profile) string {
+	desc := strings.TrimSpace(p.Description)
+	when := strings.TrimSpace(p.WhenToUse)
+	var parts []string
+	if desc != "" {
+		parts = append(parts, strings.TrimRight(desc, "."))
+	} else {
+		parts = append(parts, fmt.Sprintf("Specialist worker backed by askx profile %q", name))
+	}
+	if when != "" {
+		parts = append(parts, "Use proactively when: "+strings.TrimRight(when, "."))
+	}
+	if cat := strings.TrimSpace(p.Category); cat != "" {
+		parts = append(parts, "Category: "+cat)
+	}
+	return strings.Join(parts, ". ") + "."
+}
+
+// RenderTemplateSkill renders a standard SKILL.md document for a single named
+// prompt template so coding agents can discover and invoke `askx -t <name>`.
+func RenderTemplateSkill(t *Template) string {
+	slug := SubagentSkillSlug(t.Name)
+	if slug == "" {
+		slug = "askx-template"
+	}
+	cat := strings.TrimSpace(t.Category)
+	if cat == "" {
+		cat = "general"
+	}
+	desc := strings.TrimSpace(t.Description)
+	when := strings.TrimSpace(t.WhenToUse)
+
+	var fmDescParts []string
+	if desc != "" {
+		fmDescParts = append(fmDescParts, strings.TrimRight(desc, "."))
+	} else {
+		fmDescParts = append(fmDescParts, fmt.Sprintf("Reusable askx template %q", t.Name))
+	}
+	fmDescParts = append(fmDescParts, "Category: "+cat)
+	if when != "" {
+		fmDescParts = append(fmDescParts, "Use when: "+strings.TrimRight(when, "."))
+	}
+	if len(t.Tags) > 0 {
+		fmDescParts = append(fmDescParts, "Tags: "+strings.Join(t.Tags, ", "))
+	}
+	fmDesc := strings.Join(fmDescParts, ". ") + "."
+
+	var b strings.Builder
+	b.WriteString("---\n")
+	b.WriteString("name: " + slug + "\n")
+	b.WriteString("description: " + yamlQuoteInline(fmDesc) + "\n")
+	b.WriteString("---\n\n")
+	fmt.Fprintf(&b, "# %s (`askx -t %s`)\n\n", slug, t.Name)
+	if desc != "" {
+		b.WriteString(desc + "\n\n")
+	}
+	fmt.Fprintf(&b, "- **Category:** `%s`\n", cat)
+	if t.Profile != "" {
+		fmt.Fprintf(&b, "- **Profile:** `%s`\n", t.Profile)
+	}
+	if when != "" {
+		fmt.Fprintf(&b, "- **When to use:** %s\n", when)
+	}
+	if len(t.Tags) > 0 {
+		fmt.Fprintf(&b, "- **Tags:** %s\n", strings.Join(t.Tags, ", "))
+	}
+	b.WriteString("\n## Invoke\n\n")
+	fmt.Fprintf(&b, "    askx -t %s [-f FILE] [\"<extra instructions>\"] [--json]\n", t.Name)
+	return b.String()
+}
+
+// RenderClaudeAgent renders a native Claude Code subagent definition
+// (~/.claude/agents/askx-<slug>.md or .claude/agents/askx-<slug>.md) so Claude
+// Code proactively delegates matching tasks into an isolated subagent context.
+func RenderClaudeAgent(name string, p *Profile) string {
+	slug := SubagentSkillSlug(name)
+	if slug == "" {
+		slug = "askx-subagent"
+	}
+	var b strings.Builder
+	b.WriteString("---\n")
+	b.WriteString("name: " + slug + "\n")
+	b.WriteString("description: " + yamlQuoteInline(subagentProactiveDesc(name, p)) + "\n")
+	b.WriteString("tools: Bash\n")
+	b.WriteString("---\n\n")
+	fmt.Fprintf(&b, "You are the `%s` specialist worker backed by `askx -p %s`.\n\n", slug, name)
+	fmt.Fprintf(&b, "Delegate the task directly by running `askx -p %s` via Bash (use `--no-tools` for pure analysis/log triage, `-f <path>` for input files, and `--schema` when structured output is requested). Return the concise answer from `askx` without re-doing the work yourself.\n\n", name)
+	fmt.Fprintf(&b, "```sh\naskx -p %s --no-tools -f <path> \"<question>\"\n```\n", name)
+	return b.String()
+}
+
+// RenderCodexAgent renders a native Codex CLI subagent definition
+// (~/.codex/agents/askx-<slug>.toml or .codex/agents/askx-<slug>.toml).
+func RenderCodexAgent(name string, p *Profile) string {
+	slug := SubagentSkillSlug(name)
+	if slug == "" {
+		slug = "askx-subagent"
+	}
+	instructions := fmt.Sprintf("Run `askx -p %s --no-tools -f <path> \"<question>\"` (or omit `-f` for prompt-only tasks) and return the concise output directly without redoing the work.", name)
+	var b strings.Builder
+	b.WriteString("name = " + yamlQuoteInline(slug) + "\n")
+	b.WriteString("description = " + yamlQuoteInline(subagentProactiveDesc(name, p)) + "\n")
+	b.WriteString("developer_instructions = " + yamlQuoteInline(instructions) + "\n")
+	return b.String()
+}
+
+// RenderOpenCodeAgent renders a native OpenCode subagent definition
+// (~/.config/opencode/agent/askx-<slug>.md or .opencode/agent/askx-<slug>.md).
+func RenderOpenCodeAgent(name string, p *Profile) string {
+	slug := SubagentSkillSlug(name)
+	if slug == "" {
+		slug = "askx-subagent"
+	}
+	var b strings.Builder
+	b.WriteString("---\n")
+	b.WriteString("description: " + yamlQuoteInline(subagentProactiveDesc(name, p)) + "\n")
+	b.WriteString("mode: subagent\n")
+	b.WriteString("---\n\n")
+	fmt.Fprintf(&b, "Delegate this task to `askx -p %s` via shell (pass `-f <path>` for files and `--no-tools` for pure analysis) and return the concise result.\n\n", name)
+	fmt.Fprintf(&b, "```sh\naskx -p %s --no-tools -f <path> \"<question>\"\n```\n", name)
+	return b.String()
 }
 
 // BuildCatalog lists all configured profiles and named templates with their
@@ -181,11 +305,12 @@ func BuildCatalog(homeDir, category string) ([]CatalogEntry, error) {
 	return entries, nil
 }
 
-// catalogCmd: askx catalog [--category CAT]
+// catalogCmd: askx catalog [--category CAT] [--json]
 func catalogCmd(args []string, o IO) int {
 	fs := flag.NewFlagSet("catalog", flag.ContinueOnError)
 	fs.SetOutput(o.Stderr)
 	cat := fs.String("category", "", "filter by category (case-insensitive)")
+	_ = fs.Bool("json", true, "output JSON (default)")
 	if err := fs.Parse(args); err != nil {
 		return fail(o, ExitUsage, "%v", err)
 	}
@@ -201,20 +326,34 @@ func catalogCmd(args []string, o IO) int {
 	})
 }
 
-// skillCmd: askx skill [--profile NAME]
+// skillCmd: askx skill [--profile NAME | --template NAME] [--format skill|claude|codex|opencode]
 func skillCmd(args []string, o IO) int {
 	fs := flag.NewFlagSet("skill", flag.ContinueOnError)
 	fs.SetOutput(o.Stderr)
-	prof := fs.String("profile", "", "render an agent SKILL.md for this configured profile")
+	prof := fs.String("profile", "", "render a subagent skill/agent for this configured profile")
 	fs.StringVar(prof, "p", "", "short for --profile")
+	tpl := fs.String("template", "", "render a SKILL.md for this named template")
+	fs.StringVar(tpl, "t", "", "short for --template")
+	format := fs.String("format", "skill", "output format for --profile: skill | claude | codex | opencode")
 	if err := fs.Parse(args); err != nil {
 		return fail(o, ExitUsage, "%v", err)
 	}
-	if *prof == "" {
+	if *prof != "" && *tpl != "" {
+		return fail(o, ExitUsage, "--profile and --template are mutually exclusive")
+	}
+	if *prof == "" && *tpl == "" {
 		fmt.Fprint(o.Stdout, skillText)
 		return ExitOK
 	}
 	h := home(o.Env)
+	if *tpl != "" {
+		t, err := loadTemplate(h, *tpl)
+		if err != nil {
+			return fail(o, ExitConfig, "%v", err)
+		}
+		fmt.Fprint(o.Stdout, RenderTemplateSkill(t))
+		return ExitOK
+	}
 	cfg, err := loadConfig(h)
 	if err != nil {
 		return fail(o, ExitConfig, "%v", err)
@@ -223,6 +362,17 @@ func skillCmd(args []string, o IO) int {
 	if !ok {
 		return fail(o, ExitConfig, "no profile %q (askx profile list)", *prof)
 	}
-	fmt.Fprint(o.Stdout, RenderSubagentSkill(*prof, p))
+	switch strings.ToLower(strings.TrimSpace(*format)) {
+	case "", "skill":
+		fmt.Fprint(o.Stdout, RenderSubagentSkill(*prof, p))
+	case "claude":
+		fmt.Fprint(o.Stdout, RenderClaudeAgent(*prof, p))
+	case "codex":
+		fmt.Fprint(o.Stdout, RenderCodexAgent(*prof, p))
+	case "opencode":
+		fmt.Fprint(o.Stdout, RenderOpenCodeAgent(*prof, p))
+	default:
+		return fail(o, ExitUsage, "unsupported --format %q (want skill, claude, codex, or opencode)", *format)
+	}
 	return ExitOK
 }

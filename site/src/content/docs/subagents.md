@@ -1,9 +1,9 @@
 ---
 title: Reusable subagent skills
-description: Annotate askx profiles with category and when_to_use metadata and install them as standard SKILL.md subagents for any coding agent.
+description: Annotate askx profiles with category and when_to_use metadata and export them as both native host agents (.claude/agents, .codex/agents, .opencode/agent) and standard SKILL.md skills.
 ---
 
-Small, focused `askx` profiles (like a local Ollama log-triage model, a cheap Haiku PR-diff summarizer, or a schema-enforced SQL reviewer) are most useful when your main coding agent knows **when** to delegate to them.
+Small, focused `askx` profiles (like a local Ollama log-triage model, a cheap Haiku PR-diff summarizer, or a schema-enforced SQL reviewer) are most useful when your main coding agent delegates to them automatically.
 
 ## 1. Annotate profiles or templates
 
@@ -24,27 +24,40 @@ profiles:
 ## 2. Browse the catalog
 
 ```bash
-# Human-readable grouped by category
+# JSON catalog grouped by category
 askx catalog
-
-# Filter by category or emit JSON for orchestrators
-askx catalog --category ops --json
+askx catalog --category ops
 ```
 
-## 3. Export or install as standard `SKILL.md` subagents
+## 3. Export native host agents & `SKILL.md` skills
 
-Every annotated profile can be rendered as a standalone Agent Skill (`SKILL.md`) with clean frontmatter (`name: askx-<profile>`, `description`, category, `when_to_use`, tags) and copy-paste invocation commands:
+`SKILL.md` files work when explicitly invoked, whereas **native host agents** (`~/.claude/agents/*.md`, `~/.codex/agents/*.toml`, `~/.config/opencode/agent/*.md`) trigger **proactive, unprompted delegation** inside an isolated subagent context.
+
+`askx install --subagents` installs **both**:
 
 ```bash
-# Preview the generated SKILL.md for one profile or template
-askx skill --profile log-triage
-askx skill --template pr-summary
+# Preview any format before installing
+askx skill --profile log-triage                   # SKILL.md
+askx skill --profile log-triage --format claude   # native .claude/agents/askx-log-triage.md
+askx skill --profile log-triage --format codex    # native .codex/agents/askx-log-triage.toml
+askx skill --profile log-triage --format opencode # native .opencode/agent/askx-log-triage.md
+askx skill --template sql-check                   # SKILL.md for a named template
 
-# Install askx + one SKILL.md per annotated profile into Claude, Codex, Devin & ~/.agents/skills
+# Install askx + subagent skills + native host agents into detected hosts
 askx install --subagents
 
-# Clean removal
+# Or target a single repository's .claude dirs
+askx install --subagents --dir .claude/skills --agents-dir .claude/agents
+
+# Clean removal of both skills and native agents
 askx uninstall --subagents
 ```
 
-Once installed, Claude Code, Codex, Devin, and any agent reading `~/.agents/skills` sees `askx-log-triage` alongside your other skills and delegates matching work automatically.
+Detected install targets (created only when the host's parent directory exists):
+
+| Host | Skill (`SKILL.md`) | Native subagent (proactive delegation) |
+|---|---|---|
+| Claude Code | `~/.claude/skills/askx-<name>/SKILL.md` | `~/.claude/agents/askx-<name>.md` |
+| Codex CLI | `~/.codex/skills/askx-<name>/SKILL.md` | `~/.codex/agents/askx-<name>.toml` |
+| OpenCode | `~/.agents/skills/askx-<name>/SKILL.md` | `~/.config/opencode/agent/askx-<name>.md` |
+| Devin / others | `~/.config/devin/skills/askx-<name>/SKILL.md`, `~/.agents/skills/...` | — |

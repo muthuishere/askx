@@ -15,8 +15,9 @@ askx template list | show NAME | path
 askx session list [--long] | delete ID | path
 askx warm start [--ttl 10m] | status | stop
 askx audit list [-n N] | show ID | path
-askx skill [--profile NAME | --template NAME]
-askx install [--subagents] | uninstall [--subagents]
+askx skill [--profile NAME | --template NAME] [--format skill|claude|codex|opencode]
+askx install [--subagents] [--skills-only] [--dir DIR] [--agents-dir DIR]
+askx uninstall [--subagents] [--dir DIR] [--agents-dir DIR]
 askx help [TOPIC] | version
 ```
 
