@@ -158,6 +158,9 @@ func loadMediaPart(path string) (tn.ContentPart, error) {
 	if info.Size() == 0 {
 		return tn.ContentPart{}, fmt.Errorf("read input %s: file is empty", path)
 	}
+	if err := validateMediaFile(path); err != nil {
+		return tn.ContentPart{}, fmt.Errorf("read input %v", err)
+	}
 	part := tn.File(path)
 	if err := part.Validate(0); err != nil {
 		return tn.ContentPart{}, fmt.Errorf("read input %s: %v", path, err)

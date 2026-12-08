@@ -190,3 +190,7 @@ FILES
 
 - askx --session ID continues one canonical conversation across any profile, model or harness.
 - askx session show|rewind|drop|branch|backups|restore ID: stable message IDs, previews by default (--yes applies, backup first, restore reverses). Conversation only: files and tool effects are not undone. See docs/SESSIONS.md.
+
+## Images
+
+- askx -f IMAGE... "question" attaches png/jpg/webp/gif or pdf (content-checked, 20 MB limit). Works on openai/anthropic, codex-cli (-i), ACP agents that accept images; other backends fail with an explicit error. See docs/IMAGES.md.

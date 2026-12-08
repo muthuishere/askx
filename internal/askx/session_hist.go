@@ -129,8 +129,19 @@ func msgText(m any) string {
 			if pm, ok := p.(map[string]any); ok {
 				if t, ok := pm["text"].(string); ok {
 					parts = append(parts, t)
-				} else if t, _ := pm["type"].(string); t != "" {
-					parts = append(parts, "["+t+"]")
+				} else if t, _ := pm["type"].(string); t == "image_url" {
+					u := ""
+					if iu, ok := pm["image_url"].(map[string]any); ok {
+						u, _ = iu["url"].(string)
+					}
+					parts = append(parts, describeImagePart(u))
+				} else if t != "" {
+					if d, ok := pm["data"].(string); ok {
+						mt, _ := pm["mimeType"].(string)
+						parts = append(parts, fmt.Sprintf("[%s %s ~%dKB]", t, mt, len(d)*3/4/1024))
+					} else {
+						parts = append(parts, "["+t+"]")
+					}
 				}
 			}
 		}

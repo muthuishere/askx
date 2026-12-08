@@ -600,6 +600,9 @@ func (d *devinClient) Generate(req tn.InProcessRequest) (tn.InProcessResponse, e
 
 // GenerateStream runs one assistant turn, emitting text deltas as they arrive.
 func (d *devinClient) GenerateStream(ctx context.Context, req tn.InProcessRequest, emit func(tn.StreamEvent)) (tn.InProcessResponse, error) {
+	if bodyHasMedia(req.Body) {
+		return tn.InProcessResponse{}, errNoMedia("native devin")
+	}
 	body, err := d.buildRequest(req)
 	if err != nil {
 		return tn.InProcessResponse{}, err

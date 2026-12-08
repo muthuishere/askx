@@ -300,6 +300,7 @@ type cliAdapter struct {
 	stdin   bool
 	timeout time.Duration
 	repairs int
+	images  bool // the CLI takes image files via -i (codex exec)
 }
 
 var claudePresetArgs = []string{
@@ -411,11 +412,30 @@ func buildCLIAdapter(p Profile, cwd string) (*cliAdapter, string, error) {
 		stdin:   stdin,
 		timeout: timeout,
 		repairs: repairs,
+		images:  preset == "codex" && p.Command == "",
 	}, modelLabel, nil
 }
 
 func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, error) {
-	body, err := json.MarshalIndent(req.Body, "", "  ")
+	sanitized, media := extractMediaFromBody(req.Body)
+	if len(media) > 0 {
+		if !a.images {
+			return tn.InProcessResponse{}, errNoMedia("cli (" + a.bin + ")")
+		}
+		paths, cleanup, err := materializeImages(media)
+		defer cleanup()
+		if err != nil {
+			return tn.InProcessResponse{}, err
+		}
+		cp := *a
+		args := []string{a.args[0]}
+		for _, p := range paths {
+			args = append(args, "-i", p)
+		}
+		cp.args = append(args, a.args[1:]...)
+		a = &cp
+	}
+	body, err := json.MarshalIndent(sanitized, "", "  ")
 	if err != nil {
 		return tn.InProcessResponse{}, fmt.Errorf("cli adapter: encode request: %w", err)
 	}
