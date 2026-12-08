@@ -4,6 +4,8 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/muthuishere/askx.svg)](https://pkg.go.dev/github.com/muthuishere/askx)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-38bdf8)](https://muthuishere.github.io/askx/)
 
+AskX by Muthuishere is open source (MIT).
+
 **One completion CLI and Go library across OpenAI, Anthropic, Ollama, ACP agents (`devin`, `opencode`), and custom CLI adapters (`claude`, `devin`, `opencode`, `copilot`, `gemini`)** — with host-owned tools, MCP servers, skills, validated JSON Schema output, fallback chains, streaming, multimodal attachments, warm sessions, permission guardrails, and JSONL audit logs.
 
 Built on [ToolNexus](https://github.com/muthuishere/toolnexus). Single static `CGO_ENABLED=0` binary for **macOS, Linux, and Windows**.
@@ -31,7 +33,7 @@ npm install -g @muthuishere/askx
 
 **Go:**
 ```sh
-go install github.com/muthuishere/askx/cmd/askx@v0.1.0
+go install github.com/muthuishere/askx/cmd/askx@v0.2.0
 ```
 
 Then run:
@@ -101,7 +103,7 @@ askx profile sync            # add profiles for installed agent CLIs
 ## Go Library
 
 ```sh
-go get github.com/muthuishere/askx@v0.1.0
+go get github.com/muthuishere/askx@v0.2.0
 ```
 
 ```go
@@ -131,3 +133,9 @@ See [examples/library/main.go](examples/library/main.go).
 - Agent skill: [skills/askx/SKILL.md](skills/askx/SKILL.md) (`askx install` installs it into detected coding agents).
 - Local gate: `task check` (`gofmt`, `go vet`, `SKILL.md` sync, `GOOS=windows` + `GOOS=linux` cross-compile, unit tests).
 - Local release build: `task release:snapshot`.
+
+## Limitations
+- Image input is not supported on native Devin, `claude-cli` or other text-only CLI adapters (explicit error); `opencode-acp` rejects image blocks upstream (toolnexus#285). OpenAI/Anthropic image parts are unit-tested only.
+- Windows binaries are built but untested by the author. CodeMode needs node 18+ or bun.
+- No performance or uniqueness claims; `bench/README.md` documents one small run.
+- Docs: `docs/PROFILES.md`, `docs/SESSIONS.md`, `docs/IMAGES.md`, `docs/LIBRARY.md`. License: MIT.

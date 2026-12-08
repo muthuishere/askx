@@ -10,9 +10,14 @@ const raw = 'https://raw.githubusercontent.com/muthuishere/askx/main';
 const installSh = `curl -fsSL ${raw}/install.sh | sh`;
 const installCmd = `curl -fsSL ${raw}/install.cmd -o install.cmd && install.cmd`;
 const installNpm = `npm install -g @muthuishere/askx`;
-const installGo = `go install github.com/muthuishere/askx/cmd/askx@v0.1.0`;
+const installGo = `go install github.com/muthuishere/askx/cmd/askx@v0.2.0`;
 
 const specs = [
+	{ label: 'Harness modes', body: 'Per call: --coretools toolnexus (standard), freehand, codemode (needs node 18+ or bun), raw or native, using ToolNexus v0.32.0.' },
+	{ label: 'Sessions', body: 'One session ID works across profiles. askx session show, rewind, drop, branch, backups and restore edit history safely (preview first, backup before changes).' },
+	{ label: 'Attachments', body: '--attach takes a path, https URL, data URI, stdin or a base64 file. URL fetch is bounded and refuses private addresses by default. Unsupported backends fail with an explicit error.' },
+	{ label: 'Discovery', body: 'askx profile sync finds installed CLIs (Devin, Codex via codex exec, Claude, Gemini, Copilot, OpenCode, Grok) and writes profiles.' },
+	{ label: 'Known limits', body: 'No image input on native Devin or claude-cli; opencode ACP rejects images (upstream issue); Windows binaries are untested; no performance claims are made.' },
 	{
 		label: 'Backends',
 		body: 'OpenAI-compatible HTTP endpoints (OpenAI, Ollama, vLLM, OpenRouter), Anthropic Messages API, warm ACP sessions (Devin, OpenCode), and CLI adapters (Claude, Devin, OpenCode, Copilot, Gemini, or any custom command).',

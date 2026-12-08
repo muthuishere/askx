@@ -1,22 +1,25 @@
 ---
-title: Compare
-description: How askx compares to Unix LLM CLIs and vendor coding CLIs.
+title: Where askx fits
+description: What askx is for, what it does today, and its limits.
 ---
 
-`askx` bridges two categories that normally do not overlap: Unix pipe LLM CLIs (`llm`, `mods`, `aichat`) and vendor-specific headless coding agents (`claude -p`, `codex exec`).
+`askx` is an open-source (MIT) headless completion CLI and Go library by Muthuishere. One `profiles.yaml` selects the model or agent behind `-p NAME`; tools, MCP servers, skills, schemas, budgets and guardrails stay on the host.
 
-| Capability | askx | llm / mods / aichat | claude -p / codex exec |
-|---|---|---|---|
-| Single static Go binary (macOS / Linux / Windows) | <span class="win">Yes (CGO=0)</span> | Varies (Python / Go / Rust) | Vendor runtime |
-| HTTP APIs + ACP agents + CLI subscriptions in one config | <span class="win">Yes</span> | HTTP APIs only | Single vendor |
-| Host-owned tools, MCP & skills across all backends | <span class="win">Yes</span> | Partial / none | Agent-owned only |
-| `--schema` JSON Schema validation + repair loop | <span class="win">All backends</span> | Some APIs only | Limited |
-| Hard-stop policy denial (exit 6) + JSONL audit log | <span class="win">Yes</span> | No | Varies |
-| Profile fallback chains + token/cost budgets | <span class="win">Yes</span> | No | No |
-| Reusable subagent catalog & `SKILL.md` export | <span class="win">Yes</span> | No | No |
-| Importable Go library API | <span class="win">Yes</span> | No | No |
+## What it does today (tested)
+- HTTP APIs (OpenAI-compatible, Anthropic), native Devin, ACP agents and coding CLIs behind one profile format.
+- Tool harness per call: `--coretools toolnexus|freehand|codemode|raw|native` (ToolNexus v0.32.0).
+- `askx profile sync` discovers installed CLIs (including `codex exec`) and writes profiles.
+- Portable sessions shared by every profile, with `session show|rewind|drop|branch|backups|restore`.
+- `--attach` for images and PDFs from a path, https URL, data URI, stdin or a base64 file.
+- JSON Schema output with a repair loop, fallback chains, budgets, policy denial (exit 6), JSONL audit log.
+- Importable Go API (`Ask`, `AskStream`).
+
+## Honest limits
+- Image input: not supported on native Devin, `claude-cli` or other text-only CLI adapters (explicit error, exit 3); `opencode-acp` currently rejects image blocks (upstream issue).
+- OpenAI/Anthropic image parts are unit-tested, not live-tested. Windows binaries are built but not tested by the author.
+- CodeMode needs node 18+ or bun. Token/cost figures are not available from native Devin.
+- No benchmark or speed claims are made here; see `bench/README.md` for the one small run and its caveats.
 
 ## When to pick something else
-
-- If you only want an interactive terminal chat UI with conversation history browsing, a TUI client like `aichat` or `claude` interactive mode is a better fit.
-- `askx` is built for **repeatable, scripted, and agent-delegated completions** — where predictable exit codes, host-owned guardrails, structured schemas, and backend portability matter most.
+- For an interactive chat UI or conversation browsing, use a TUI client or the vendor CLI's interactive mode.
+- `askx` targets repeatable, scripted and agent-delegated completions with predictable exit codes.
