@@ -816,7 +816,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		var genStream func(context.Context, tn.InProcessRequest, func(tn.StreamEvent)) (tn.InProcessResponse, error)
 		var modelLabel string
 		if !streamMode {
-			if wg, ml, ok := tryWarmGenerate(ctx, h, name, p, cwd); ok {
+			if wg, ml, ok := tryWarmGenerate(ctx, h, warmName(h, name, f.session), p, cwd); ok {
 				gen, modelLabel = wg, ml
 			}
 		}
@@ -855,7 +855,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 	case "cli":
 		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
 		var modelLabel string
-		if wg, ml, ok := tryWarmGenerate(ctx, h, name, p, cwd); ok {
+		if wg, ml, ok := tryWarmGenerate(ctx, h, warmName(h, name, f.session), p, cwd); ok {
 			gen, modelLabel = wg, ml
 		} else {
 			ca, ml, err := buildCLIAdapter(p, cwd)

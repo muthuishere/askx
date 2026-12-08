@@ -161,3 +161,8 @@ askx help [output|tools|permissions|profiles|templates|import|audit|warm|exit]
 - Annotate a profile (--description, --category, --when-to-use) and askx install --subagents exports it as a subagent for other agents.
 
 - coretools per call: askx --coretools toolnexus|freehand|codemode|raw|native (overrides the profile); --no-tools drops the harness. See docs/PROFILES.md (when to choose each).
+
+## Sessions
+
+- askx --session ID continues one canonical conversation across any profile, model or harness.
+- askx session show|rewind|drop|branch|backups|restore ID: stable message IDs, previews by default (--yes applies, backup first, restore reverses). Conversation only: files and tool effects are not undone. See docs/SESSIONS.md.

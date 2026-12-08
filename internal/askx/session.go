@@ -21,6 +21,9 @@ func sessionCmd(args []string, o IO) int {
 	if err != nil {
 		return fail(o, ExitConfig, "session store: %v", err)
 	}
+	if code, ok := sessionHistCmd(args, o); ok {
+		return code
+	}
 	switch args[0] {
 	case "path":
 		return out(o, map[string]any{"status": "ok", "dir": sessionDir(h)})
@@ -65,5 +68,5 @@ func sessionCmd(args []string, o IO) int {
 		}
 		return out(o, map[string]any{"status": "ok", "deleted": args[1]})
 	}
-	return fail(o, ExitUsage, "unknown: askx session %s (list|delete|path)", args[0])
+	return fail(o, ExitUsage, "unknown: askx session %s (list|show|rewind|drop|branch|backups|restore|delete|path)", args[0])
 }

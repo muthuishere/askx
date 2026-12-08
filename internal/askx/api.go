@@ -870,7 +870,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		var genStream func(context.Context, tn.InProcessRequest, func(tn.StreamEvent)) (tn.InProcessResponse, error)
 		var modelLabel string
 		if req.OnEvent == nil {
-			if wg, ml, ok := tryWarmGenerate(ctx, h, name, p, effectiveDir); ok {
+			if wg, ml, ok := tryWarmGenerate(ctx, h, warmName(h, name, req.Session), p, effectiveDir); ok {
 				gen, modelLabel = wg, ml
 			}
 		}
@@ -902,7 +902,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 	case "cli":
 		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
 		var modelLabel string
-		if wg, ml, ok := tryWarmGenerate(ctx, h, name, p, effectiveDir); ok {
+		if wg, ml, ok := tryWarmGenerate(ctx, h, warmName(h, name, req.Session), p, effectiveDir); ok {
 			gen, modelLabel = wg, ml
 		} else {
 			ca, ml, err := buildCLIAdapter(p, effectiveDir)
