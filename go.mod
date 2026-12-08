@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/google/jsonschema-go v0.4.2
-	github.com/muthuishere/toolnexus/golang v0.31.1-0.20261208051051-d1c1b29bf591
+	github.com/muthuishere/toolnexus/golang v0.32.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	gopkg.in/yaml.v3 v3.0.1
 )
