@@ -1,0 +1,532 @@
+{
+  "date": "2026-12-08T11:56:55.641Z",
+  "runs": 3,
+  "model": "swe-2-1-medium",
+  "setup_commands": [
+    "askx init"
+  ],
+  "discovered_profiles": [
+    "claude-cli",
+    "cm",
+    "codex-cli",
+    "copilot-cli",
+    "cx",
+    "devin-cli",
+    "devin-cli-acp",
+    "devin-cli-grpc",
+    "fh",
+    "freehand-acp",
+    "grok-acp",
+    "opencode-acp",
+    "std"
+  ],
+  "not_run": [
+    "pi",
+    "acpx",
+    "aider",
+    "gemini"
+  ],
+  "codemode_note": "codemode tool_calls undercount: ToolNexus #273 (inner calls emit no tool metric); not comparable",
+  "table": [
+    {
+      "case": "modes|askx:std|bash-file",
+      "success": "3/3",
+      "median_ms": 6328,
+      "median_tool_calls": 1,
+      "median_tokens": null
+    },
+    {
+      "case": "modes|askx:std|mcp-tool",
+      "success": "3/3",
+      "median_ms": 3537,
+      "median_tool_calls": 1,
+      "median_tokens": null
+    },
+    {
+      "case": "modes|askx:fh|bash-file",
+      "success": "3/3",
+      "median_ms": 4509,
+      "median_tool_calls": 1,
+      "median_tokens": null
+    },
+    {
+      "case": "modes|askx:fh|mcp-tool",
+      "success": "3/3",
+      "median_ms": 4416,
+      "median_tool_calls": 1,
+      "median_tokens": null
+    },
+    {
+      "case": "modes|askx:cm|bash-file",
+      "success": "3/3",
+      "median_ms": 3607,
+      "median_tool_calls": 2,
+      "median_tokens": null
+    },
+    {
+      "case": "modes|askx:cm|mcp-tool",
+      "success": "3/3",
+      "median_ms": 4584,
+      "median_tool_calls": 2,
+      "median_tokens": null
+    },
+    {
+      "case": "continuity|askx:std->cx|recall",
+      "success": "3/3",
+      "median_ms": 6607,
+      "median_tool_calls": null,
+      "median_tokens": null
+    },
+    {
+      "case": "continuity|askx:std->fh|recall",
+      "success": "3/3",
+      "median_ms": 2700,
+      "median_tool_calls": null,
+      "median_tokens": null
+    },
+    {
+      "case": "continuity|askx:std->cm|recall",
+      "success": "3/3",
+      "median_ms": 2357,
+      "median_tool_calls": null,
+      "median_tokens": null
+    },
+    {
+      "case": "comparators|claude|bash-file",
+      "success": "3/3",
+      "median_ms": 6861,
+      "median_tool_calls": null,
+      "median_tokens": null
+    },
+    {
+      "case": "comparators|codex|bash-file",
+      "success": "3/3",
+      "median_ms": 11526,
+      "median_tool_calls": null,
+      "median_tokens": null
+    },
+    {
+      "case": "comparators|opencode|bash-file",
+      "success": "0/3",
+      "median_ms": 5555,
+      "median_tool_calls": null,
+      "median_tokens": null
+    }
+  ],
+  "rows": [
+    {
+      "suite": "modes",
+      "tool": "askx:std",
+      "task": "bash-file",
+      "run": 1,
+      "ms": 6806,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:std",
+      "task": "mcp-tool",
+      "run": 1,
+      "ms": 3537,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:fh",
+      "task": "bash-file",
+      "run": 1,
+      "ms": 5919,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:fh",
+      "task": "mcp-tool",
+      "run": 1,
+      "ms": 4416,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:cm",
+      "task": "bash-file",
+      "run": 1,
+      "ms": 3607,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 2,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:cm",
+      "task": "mcp-tool",
+      "run": 1,
+      "ms": 4310,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 2,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "continuity",
+      "tool": "askx:std->cx",
+      "task": "recall",
+      "run": 1,
+      "ms": 6369,
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "suite": "continuity",
+      "tool": "askx:std->fh",
+      "task": "recall",
+      "run": 1,
+      "ms": 1861,
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "suite": "continuity",
+      "tool": "askx:std->cm",
+      "task": "recall",
+      "run": 1,
+      "ms": 2290,
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "suite": "comparators",
+      "tool": "claude",
+      "task": "bash-file",
+      "run": 1,
+      "ms": 10706,
+      "ok": true,
+      "exit": 0,
+      "noncomparable": "different model, own agent loop; tokens/cost not exposed here",
+      "tool_calls": null,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "comparators",
+      "tool": "codex",
+      "task": "bash-file",
+      "run": 1,
+      "ms": 13785,
+      "ok": true,
+      "exit": 0,
+      "noncomparable": "different model, own agent loop; tokens/cost not exposed here",
+      "tool_calls": null,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "comparators",
+      "tool": "opencode",
+      "task": "bash-file",
+      "run": 1,
+      "ms": 7352,
+      "ok": false,
+      "exit": 0,
+      "noncomparable": "different model, own agent loop; tokens/cost not exposed here",
+      "tool_calls": null,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:std",
+      "task": "bash-file",
+      "run": 2,
+      "ms": 6328,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:std",
+      "task": "mcp-tool",
+      "run": 2,
+      "ms": 4500,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:fh",
+      "task": "bash-file",
+      "run": 2,
+      "ms": 4509,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:fh",
+      "task": "mcp-tool",
+      "run": 2,
+      "ms": 4375,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:cm",
+      "task": "bash-file",
+      "run": 2,
+      "ms": 12631,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 2,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:cm",
+      "task": "mcp-tool",
+      "run": 2,
+      "ms": 4584,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 2,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "continuity",
+      "tool": "askx:std->cx",
+      "task": "recall",
+      "run": 2,
+      "ms": 6742,
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "suite": "continuity",
+      "tool": "askx:std->fh",
+      "task": "recall",
+      "run": 2,
+      "ms": 2700,
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "suite": "continuity",
+      "tool": "askx:std->cm",
+      "task": "recall",
+      "run": 2,
+      "ms": 3067,
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "suite": "comparators",
+      "tool": "claude",
+      "task": "bash-file",
+      "run": 2,
+      "ms": 6861,
+      "ok": true,
+      "exit": 0,
+      "noncomparable": "different model, own agent loop; tokens/cost not exposed here",
+      "tool_calls": null,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "comparators",
+      "tool": "codex",
+      "task": "bash-file",
+      "run": 2,
+      "ms": 10378,
+      "ok": true,
+      "exit": 0,
+      "noncomparable": "different model, own agent loop; tokens/cost not exposed here",
+      "tool_calls": null,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "comparators",
+      "tool": "opencode",
+      "task": "bash-file",
+      "run": 2,
+      "ms": 5555,
+      "ok": false,
+      "exit": 0,
+      "noncomparable": "different model, own agent loop; tokens/cost not exposed here",
+      "tool_calls": null,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:std",
+      "task": "bash-file",
+      "run": 3,
+      "ms": 5464,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:std",
+      "task": "mcp-tool",
+      "run": 3,
+      "ms": 2726,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:fh",
+      "task": "bash-file",
+      "run": 3,
+      "ms": 4177,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:fh",
+      "task": "mcp-tool",
+      "run": 3,
+      "ms": 7923,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 1,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:cm",
+      "task": "bash-file",
+      "run": 3,
+      "ms": 2714,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 2,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "modes",
+      "tool": "askx:cm",
+      "task": "mcp-tool",
+      "run": 3,
+      "ms": 4731,
+      "ok": true,
+      "exit": 0,
+      "tool_calls": 2,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "continuity",
+      "tool": "askx:std->cx",
+      "task": "recall",
+      "run": 3,
+      "ms": 6607,
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "suite": "continuity",
+      "tool": "askx:std->fh",
+      "task": "recall",
+      "run": 3,
+      "ms": 4402,
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "suite": "continuity",
+      "tool": "askx:std->cm",
+      "task": "recall",
+      "run": 3,
+      "ms": 2357,
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "suite": "comparators",
+      "tool": "claude",
+      "task": "bash-file",
+      "run": 3,
+      "ms": 5986,
+      "ok": true,
+      "exit": 0,
+      "noncomparable": "different model, own agent loop; tokens/cost not exposed here",
+      "tool_calls": null,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "comparators",
+      "tool": "codex",
+      "task": "bash-file",
+      "run": 3,
+      "ms": 11526,
+      "ok": true,
+      "exit": 0,
+      "noncomparable": "different model, own agent loop; tokens/cost not exposed here",
+      "tool_calls": null,
+      "tokens": null,
+      "cost_usd": null
+    },
+    {
+      "suite": "comparators",
+      "tool": "opencode",
+      "task": "bash-file",
+      "run": 3,
+      "ms": 3595,
+      "ok": false,
+      "exit": 0,
+      "noncomparable": "different model, own agent loop; tokens/cost not exposed here",
+      "tool_calls": null,
+      "tokens": null,
+      "cost_usd": null
+    }
+  ]
+}
