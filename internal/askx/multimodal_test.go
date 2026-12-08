@@ -94,7 +94,7 @@ func TestMultimodalImageExtensions(t *testing.T) {
 		t.Run(tc.filename, func(t *testing.T) {
 			e := newEnv(t, text("ok"))
 			p := filepath.Join(e.work, tc.filename)
-			raw := []byte{0x01, 0x02, 0x03, 0xff, 0xfe}
+			raw := magicFor(tc.wantMime)
 			if err := os.WriteFile(p, raw, 0o600); err != nil {
 				t.Fatal(err)
 			}
