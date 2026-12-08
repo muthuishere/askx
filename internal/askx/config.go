@@ -18,6 +18,7 @@ import (
 type Profile struct {
 	BaseURL         string            `json:"base_url,omitempty" yaml:"base_url,omitempty"`
 	Style           string            `json:"style,omitempty" yaml:"style,omitempty"` // openai (default) | anthropic | acp | cli
+	Type            string            `json:"type,omitempty" yaml:"type,omitempty"`   // "" (completion profile) | jev (judgement endpoint: use askx jev)
 	Model           string            `json:"model,omitempty" yaml:"model,omitempty"`
 	Token           string            `json:"token,omitempty" yaml:"token,omitempty"`     // raw or ${VAR}; redacted in output
 	KeyEnv          string            `json:"key_env,omitempty" yaml:"key_env,omitempty"` // NAME of the env var holding the key

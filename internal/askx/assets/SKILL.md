@@ -172,3 +172,5 @@ askx help [output|tools|permissions|profiles|templates|import|audit|warm|exit]
 - askx -f IMAGE... "question" attaches png/jpg/webp/gif or pdf (content-checked, 20 MB limit). Works on openai/anthropic, codex-cli (-i), ACP agents that accept images; other backends fail with an explicit error. See docs/IMAGES.md.
 
 - askx --attach SRC (repeatable): image/PDF from a path, http(s) URL, data: URI, - (stdin) or b64:FILE; -f still works. See docs/IMAGES.md, docs/LIBRARY.md (library vs CLI).
+
+- askx jev <verb>: JevX judgements (is, pick, rank, filter, ask). Profile type: jev (style typesafe|cloudflare). docs/JEVX-CONSOLIDATION.md

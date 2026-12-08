@@ -10,7 +10,7 @@ const raw = 'https://raw.githubusercontent.com/muthuishere/askx/main';
 const installSh = `curl -fsSL ${raw}/install.sh | sh`;
 const installCmd = `curl -fsSL ${raw}/install.cmd -o install.cmd && install.cmd`;
 const installNpm = `npm install -g @muthuishere/askx`;
-const installGo = `go install github.com/muthuishere/askx/cmd/askx@v0.2.0`;
+const installGo = `go install github.com/muthuishere/askx/cmd/askx@v0.3.0`;
 
 const specs = [
 	{ label: 'Harness modes', body: 'Per call: --coretools toolnexus (standard), freehand, codemode (needs node 18+ or bun), raw or native, using ToolNexus v0.32.0.' },

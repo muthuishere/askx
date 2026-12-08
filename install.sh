@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Install askx prebuilt binary from GitHub Releases (macOS & Linux).
 #   curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh
-#   ASKX_VERSION=v0.2.0 ASKX_INSTALL_DIR=/usr/local/bin sh install.sh
+#   ASKX_VERSION=v0.3.0 ASKX_INSTALL_DIR=/usr/local/bin sh install.sh
 set -eu
 
 REPO="muthuishere/askx"

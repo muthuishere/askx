@@ -1,6 +1,6 @@
 {
   "name": "@muthuishere/askx",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "One completion CLI across OpenAI, Anthropic, Ollama, ACP agents (Devin, OpenCode), and custom CLI adapters (Claude, Copilot, Gemini) — with host-owned tools, MCP, skills, JSON Schema validation, guardrails, and audit logs.",
   "license": "MIT",
   "repository": {

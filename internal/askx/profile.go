@@ -134,6 +134,7 @@ func applyProfileFlags(p *Profile, args []string, o IO) int {
 	str := func(n string, dst *string, u string) { fs.Func(n, u, func(s string) error { *dst = s; return nil }) }
 	str("base-url", &p.BaseURL, "endpoint, e.g. http://127.0.0.1:8080/v1")
 	str("model", &p.Model, "model id")
+	str("type", &p.Type, "jev for a judgement endpoint (style then means typesafe | cloudflare)")
 	str("style", &p.Style, "openai | anthropic | devin-grpc | devin-acp | devin-cli | claude-acp | claude-cli | copilot-cli | codex-cli | gemini-cli | acp | cli | devin")
 	str("preset", &p.Preset, "adapter preset (acp: devin|opencode|freehand; cli: claude|devin|opencode|copilot|gemini|freehand)")
 	str("command", &p.Command, "custom adapter executable (acp/cli)")

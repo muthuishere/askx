@@ -88,6 +88,8 @@ func Main(args []string, o IO) int {
 		switch args[0] {
 		case "profile", "profiles":
 			return profileCmd(args[1:], o)
+		case "jev", "jevx":
+			return jevCmd(args[1:], o)
 		case "init":
 			return initCmd(args[1:], o)
 		case "doctor":

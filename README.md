@@ -33,7 +33,7 @@ npm install -g @muthuishere/askx
 
 **Go:**
 ```sh
-go install github.com/muthuishere/askx/cmd/askx@v0.2.0
+go install github.com/muthuishere/askx/cmd/askx@v0.3.0
 ```
 
 Then run:
@@ -103,7 +103,7 @@ askx profile sync            # add profiles for installed agent CLIs
 ## Go Library
 
 ```sh
-go get github.com/muthuishere/askx@v0.2.0
+go get github.com/muthuishere/askx@v0.3.0
 ```
 
 ```go
@@ -139,3 +139,6 @@ See [examples/library/main.go](examples/library/main.go).
 - Windows binaries are built but untested by the author. CodeMode needs node 18+ or bun.
 - No performance or uniqueness claims; `bench/README.md` documents one small run.
 - Docs: `docs/PROFILES.md`, `docs/SESSIONS.md`, `docs/IMAGES.md`, `docs/LIBRARY.md`. License: MIT.
+
+## JevX inside AskX
+The JevX judgement CLI (yes/no, pick, rank, filter) now lives here: `askx jev is|pick|rank|filter|ask ...` (and the `jevx` binary). A profile with `type: jev` points at a Jev endpoint; its `style` is the Jev format (`typesafe` or `cloudflare`). See `docs/JEVX-CONSOLIDATION.md` and `docs/jevx/`.

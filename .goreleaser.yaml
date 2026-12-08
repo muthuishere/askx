@@ -4,7 +4,8 @@ version: 2
 project_name: askx
 
 builds:
-  - main: ./cmd/askx
+  - id: askx
+    main: ./cmd/askx
     binary: askx
     env: [CGO_ENABLED=0]
     goos: [darwin, linux, windows]
@@ -14,6 +15,17 @@ builds:
         goarch: arm64
     ldflags:
       - -s -w -X github.com/muthuishere/askx/internal/askx.Version={{.Version}}
+  - id: jevx
+    main: ./cmd/jevx
+    binary: jevx
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: windows
+        goarch: arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}}
 
 archives:
   - formats: [tar.gz]
