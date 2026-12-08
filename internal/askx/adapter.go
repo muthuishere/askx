@@ -25,7 +25,7 @@ const (
 
 func isAdapterStyle(style string) bool {
 	s := strings.ToLower(strings.TrimSpace(style))
-	return s == "acp" || s == "cli"
+	return s == "acp" || s == "cli" || s == "devin"
 }
 
 func adapterEndpointLabel(p Profile) string {
@@ -45,20 +45,24 @@ func validateAdapterProfile(name string, p Profile) error {
 		if preset == "" && p.Command == "" {
 			return fmt.Errorf("profile %q (style acp) needs --preset devin|opencode or --command CMD", name)
 		}
-		if preset != "" && preset != "devin" && preset != "opencode" {
-			return fmt.Errorf("profile %q: unknown acp preset %q (use devin, opencode, or --command)", name, p.Preset)
+		if preset != "" && preset != "devin" && preset != "opencode" && preset != "freehand" {
+			return fmt.Errorf("profile %q: unknown acp preset %q (use devin, opencode, freehand, or --command)", name, p.Preset)
 		}
 		return nil
 	case "cli":
 		if preset == "" && p.Command == "" {
-			return fmt.Errorf("profile %q (style cli) needs --preset claude|devin|opencode|copilot|gemini or --command CMD", name)
+			return fmt.Errorf("profile %q (style cli) needs --preset claude|devin|opencode|copilot|gemini|freehand or --command CMD", name)
 		}
 		switch preset {
-		case "", "claude", "devin", "opencode", "copilot", "gemini":
+		case "", "claude", "devin", "opencode", "copilot", "gemini", "freehand":
 			return nil
 		default:
-			return fmt.Errorf("profile %q: unknown cli preset %q (use claude, devin, opencode, copilot, gemini, or --command)", name, p.Preset)
+			return fmt.Errorf("profile %q: unknown cli preset %q (use claude, devin, opencode, copilot, gemini, freehand, or --command)", name, p.Preset)
 		}
+	case "devin":
+		// Native backend: credentials come from Devin's own store, so no
+		// base_url/model/key_env is required.
+		return nil
 	default:
 		return nil
 	}
@@ -242,6 +246,12 @@ func buildACPClient(ctx context.Context, p Profile, cwd string, stderr io.Writer
 		args = append([]string{"acp"}, p.Args...)
 		mode = p.Mode
 		acpModel = p.Model
+	case "freehand":
+		// Microsoft Research's FreeHand harness: `freehand acp` speaks ACP v1.
+		command = firstNonEmpty(p.Command, "freehand")
+		args = append([]string{"acp"}, p.Args...)
+		mode = p.Mode
+		acpModel = p.Model
 	default:
 		command = p.Command
 		args = append([]string{}, p.Args...)
@@ -320,6 +330,14 @@ func buildCLIAdapter(p Profile, cwd string) (*cliAdapter, string, error) {
 	case "devin":
 		bin = "devin"
 		args = []string{"--prompt-file", placeholderFile, "-p", "--permission-mode", firstNonEmpty(p.Mode, "dangerous")}
+		if p.Model != "" {
+			args = append(args, "--model", p.Model)
+		}
+		args = append(args, p.Args...)
+	case "freehand":
+		// Headless one-shot: `freehand -p "<prompt>"`; the final summary is stdout.
+		bin = "freehand"
+		args = []string{"-p", placeholderPrompt}
 		if p.Model != "" {
 			args = append(args, "--model", p.Model)
 		}

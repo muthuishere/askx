@@ -13,7 +13,7 @@ import (
 
 // Profile is one named completion setup. token may hold a raw value or a
 // ${VAR} reference; key_env names an env var. Never both required.
-// Style may be "openai" (default), "anthropic", "acp" (ToolNexus ACP child
+// Style may be "openai" (default), "anthropic", "devin" (native Devin backend), "acp" (ToolNexus ACP child
 // process), or "cli" (one-shot custom CLI adapter).
 type Profile struct {
 	BaseURL         string            `json:"base_url,omitempty" yaml:"base_url,omitempty"`
@@ -21,7 +21,7 @@ type Profile struct {
 	Model           string            `json:"model,omitempty" yaml:"model,omitempty"`
 	Token           string            `json:"token,omitempty" yaml:"token,omitempty"`     // raw or ${VAR}; redacted in output
 	KeyEnv          string            `json:"key_env,omitempty" yaml:"key_env,omitempty"` // NAME of the env var holding the key
-	Preset          string            `json:"preset,omitempty" yaml:"preset,omitempty"`   // acp: devin|opencode; cli: claude|devin|opencode|copilot|gemini
+	Preset          string            `json:"preset,omitempty" yaml:"preset,omitempty"`   // acp: devin|opencode|freehand; cli: claude|devin|opencode|copilot|gemini|freehand
 	Command         string            `json:"command,omitempty" yaml:"command,omitempty"` // custom executable (overrides preset binary)
 	Args            []string          `json:"args,omitempty" yaml:"args,omitempty"`       // argv template ({{file}}, {{prompt}}) or extra args
 	Mode            string            `json:"mode,omitempty" yaml:"mode,omitempty"`       // acp session mode (e.g. bypass) or cli permission mode
@@ -112,8 +112,12 @@ func seedConfig() *Config {
 	return &Config{DefaultProfile: "default", Profiles: map[string]*Profile{
 		"default": {BaseURL: "http://127.0.0.1:8080/v1", Style: "openai", Model: "local",
 			Note: "local OpenAI-compatible server (llama.cpp / vLLM / ollama). Edit with: askx profile edit default --base-url ... --model ..."},
-		"devin": {Style: "openai", Model: "",
-			Note: "template for a Devin-compatible setup: set --base-url, --model, --key-env, --mcp-config, --skills-dir"},
+		"devin-cli-grpc": {Style: "devin", Model: "swe-2-1-medium", Fallback: []string{"devin-cli-acp"},
+			Note: "Devin native wire (Connect RPC, no CLI process); askx owns tools. Falls back to devin-cli-acp. List models: askx models devin-cli-grpc"},
+		"devin-cli-acp": {Style: "acp", Preset: "devin", Mode: "bypass",
+			Note: "Devin CLI over ACP; askx keeps MCP/skills/policy. List models: askx models devin-cli-acp"},
+		"devin-cli": {Style: "cli", Preset: "devin", Fallback: []string{"devin-cli-acp"},
+			Note: "Devin CLI one-shot (devin runs its own tools); falls back to devin-cli-acp. List models: askx models devin-cli"},
 	}}
 }
 

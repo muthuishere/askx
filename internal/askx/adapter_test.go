@@ -340,7 +340,7 @@ func TestProfileCLIAdapterFlagsAndValidation(t *testing.T) {
 	homeDir := t.TempDir()
 	// Create an ACP preset profile with env redaction
 	stdout, stderr, code := runRaw(homeDir, nil,
-		"profile", "create", "devin-acp",
+		"profile", "create", "acp-preset-test",
 		"--style", "acp",
 		"--preset", "devin",
 		"--model", "sonnet",

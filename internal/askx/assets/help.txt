@@ -3,6 +3,7 @@ askx: one completion request in, one JSON line out. Built on ToolNexus.
 USAGE
   askx [ask] [PROMPT...] [flags]        run one request
   askx init [--force]                    auto-discover local servers, agent CLIs and API keys into profiles.yaml
+  askx models [PROFILE]                  list model ids for a profile (Devin: devin models; OpenAI-style: /models); any id works with --model
   askx doctor                            check every configured profile (reachability, binaries, keys, MCP, skills)
   askx profile list|show|create|edit|import|remove|use [NAME] [flags]
   askx audit list [-n N] | show ID | path

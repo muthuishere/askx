@@ -126,7 +126,10 @@ func runInit(args []string, o IO, deps initDeps) int {
 		name    string
 		profile *Profile
 	}{
-		{"devin", "devin-acp", &Profile{Style: "acp", Preset: "devin", Mode: "bypass", Note: "auto-discovered Devin ACP"}},
+		{"devin", "devin-cli", &Profile{Style: "cli", Preset: "devin", Note: "Devin CLI shell path (devin runs its own tools); pick a model: askx profile edit devin-cli --model <id> (ids: devin models)", Fallback: []string{"devin-cli-acp"}}},
+		{"devin", "devin-cli-acp", &Profile{Style: "acp", Preset: "devin", Mode: "bypass", Note: "Devin CLI over ACP; askx keeps MCP/skills/policy. Contract-based, survives Devin updates; pick a model: askx profile edit devin-cli-acp --model <id>"}},
+		{"devin", "devin-cli-grpc", &Profile{Style: "devin", Model: "swe-2-1-medium", Fallback: []string{"devin-cli-acp"}, Note: "Devin native wire (Connect RPC, no CLI process); askx owns tools. Undocumented API, falls back to devin-cli-acp; pick a model: askx profile edit devin-cli-grpc --model <id>"}},
+		{"freehand", "freehand-acp", &Profile{Style: "acp", Preset: "freehand", Note: "auto-discovered Freehand ACP"}},
 		{"opencode", "opencode-acp", &Profile{Style: "acp", Preset: "opencode", Note: "auto-discovered OpenCode ACP"}},
 		{"claude", "claude-cli", &Profile{Style: "cli", Preset: "claude", Note: "auto-discovered Claude CLI"}},
 		{"copilot", "copilot-cli", &Profile{Style: "cli", Preset: "copilot", Note: "auto-discovered Copilot CLI"}},
@@ -210,9 +213,11 @@ func doctorCmd(args []string, o IO) int {
 func runDoctor(args []string, o IO, deps initDeps) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(o.Stderr)
+	liveFlag := fs.Bool("live", false, "run a live probe for style devin (opt-in; uses a little quota)")
 	if err := fs.Parse(args); err != nil {
 		return fail(o, ExitUsage, "%v", err)
 	}
+	live := *liveFlag || truthyEnv(o.Env("ASKX_DOCTOR_LIVE"))
 
 	h := home(o.Env)
 	cfg, err := loadConfig(h)
@@ -222,6 +227,8 @@ func runDoctor(args []string, o IO, deps initDeps) int {
 	lookup := envLookup(o.Env, loadEnvFiles(o.Env))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	liveCtx, liveCancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer liveCancel()
 
 	checks := make([]doctorCheck, 0, len(cfg.Profiles))
 	allOK := true
@@ -251,6 +258,21 @@ func runDoctor(args []string, o IO, deps initDeps) int {
 		if isAdapterStyle(style) {
 			if err := validateAdapterProfile(name, p); err != nil {
 				addProb(err.Error(), fmt.Sprintf("askx profile edit %s --preset <name> or --command <bin>", name))
+			} else if style == "devin" {
+				key, _, keyErr := loadDevinCredentials()
+				if keyErr != nil && key == "" && lookup("WINDSURF_API_KEY") == "" && p.KeyEnv == "" && p.Token == "" {
+					addProb("no Devin credential found", `run "devin /login" once, or set WINDSURF_API_KEY`)
+				} else if live {
+					pp := p
+					if pp.Token == "" && pp.KeyEnv != "" {
+						if v := lookup(pp.KeyEnv); v != "" {
+							pp.Token = v
+						}
+					}
+					if perr := probeDevin(liveCtx, pp); perr != nil {
+						addProb("live probe failed: "+perr.Error(), `run "devin auth" once, or set WINDSURF_API_SERVER_URL`)
+					}
+				}
 			} else {
 				bin := adapterBinary(p)
 				if bin != "" {
@@ -339,6 +361,8 @@ func adapterBinary(p Profile) string {
 		return "copilot"
 	case "gemini":
 		return "gemini"
+	case "freehand":
+		return "freehand"
 	default:
 		return ""
 	}

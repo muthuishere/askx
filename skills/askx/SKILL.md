@@ -95,7 +95,7 @@ Profiles live in $ASKX_HOME/profiles.yaml; each has a style (`openai` | `anthrop
         skills_dirs: [~/skills]
       claude-cli:
         style: cli                  # or kind: cli (custom CLI adapter, prompt on stdin or {{file}}/{{prompt}})
-        preset: claude              # claude | devin | opencode | copilot | gemini, or custom command + args
+        preset: claude              # claude | devin | opencode | copilot | gemini | freehand, or custom command + args
         model: sonnet
 
 ${VAR} resolves from the process env, then $ASKX_HOME/.env, then ~/.env; paths expand the same way.
@@ -108,7 +108,7 @@ ${VAR} resolves from the process env, then $ASKX_HOME/.env, then ~/.env; paths e
     askx install --subagents                                        export profiles with description/when_to_use as agent skills
     askx profile create NAME --base-url URL --model M [--token T|--key-env ENV_NAME]
     askx profile create NAME --style acp --preset devin|opencode [--model M] [--mode bypass]
-    askx profile create NAME --style cli --preset claude|devin|opencode|copilot|gemini [--model M]
+    askx profile create NAME --style cli --preset claude|devin|opencode|copilot|gemini|freehand [--model M]
     askx profile create NAME --style cli --command CMD [--arg A]... [--stdin true|false]
     askx profile edit NAME --bash deny --deny-command 'git push' --max-turns 6 --max-tokens-budget 50000 --max-cost 0.25 --cost-per-1m-in 0.15 --cost-per-1m-out 0.60
     askx profile edit NAME --fallback backup --fallback openai           # --clear-fallback to remove

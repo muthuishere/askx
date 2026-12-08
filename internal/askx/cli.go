@@ -90,6 +90,8 @@ func Main(args []string, o IO) int {
 			return initCmd(args[1:], o)
 		case "doctor":
 			return doctorCmd(args[1:], o)
+		case "models":
+			return modelsCmd(args[1:], o)
 		case "audit":
 			return auditCmd(args[1:], o)
 		case "session":
@@ -178,7 +180,7 @@ func ask(args []string, o IO) int {
 	fs.StringVar(&f.profile, "p", "", "short for --profile")
 	fs.StringVar(&f.model, "model", "", "override the profile's model")
 	fs.StringVar(&f.baseURL, "base-url", "", "override the profile's endpoint")
-	fs.StringVar(&f.style, "style", "", "openai | anthropic | acp | cli")
+	fs.StringVar(&f.style, "style", "", "openai | anthropic | acp | cli | devin")
 	fs.StringVar(&f.keyEnv, "key-env", "", "NAME of the env var holding the API key")
 	fs.Var(&f.files, "f", "input file: text, image (.png/.jpg/.jpeg/.webp/.gif), or .pdf (repeatable)")
 	fs.Var(&f.files, "file", "input file: text, image (.png/.jpg/.jpeg/.webp/.gif), or .pdf (repeatable)")
@@ -761,6 +763,41 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 	var metrics runMetrics
 	var client *tn.Client
 	switch p.Style {
+	case "devin":
+		dc, err := newDevinClient(p)
+		if err != nil {
+			// A missing/expired credential is exactly what the ACP fallback can
+			// survive (the CLI owns its own login), so let the chain continue.
+			if len(p.Fallback) > 0 {
+				return finish(ExitError, response{Status: "error", Error: err.Error()})
+			}
+			return finish(ExitConfig, response{Status: "error", Error: err.Error()})
+		}
+		p.Model, rec.Model = dc.model, dc.model
+		ioOpts := tn.InProcessOptions{
+			Model:          dc.model,
+			Generate:       dc.Generate,
+			GenerateStream: dc.GenerateStream,
+			SystemPrompt:   sys,
+			MaxTurns:       p.MaxTurns,
+			TimeoutMs:      p.TimeoutMs,
+			Hooks:          hooks,
+			Store:          store,
+			OnError: func(info tn.ErrorInfo) tn.Tier {
+				if devinRetryable(info.Err) {
+					return tn.TierRetry
+				}
+				return tn.TierFail
+			},
+			OnMetric: func(ev tn.MetricEvent) {
+				metrics.onMetric(ev)
+				budget.onMetric(ev)
+			},
+		}
+		if p.MaxTokens > 0 {
+			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
+		}
+		client = tn.CreateInProcessClient(ioOpts)
 	case "acp":
 		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
 		var genStream func(context.Context, tn.InProcessRequest, func(tn.StreamEvent)) (tn.InProcessResponse, error)

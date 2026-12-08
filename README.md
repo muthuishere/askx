@@ -50,6 +50,7 @@ askx --full "rename Foo to Bar in src/foo.go"                # JSON with tool ca
 askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check"
 askx --stream-json -p ollama "explain this diff"             # clean NDJSON events for CI
 askx -p ollama -f screenshot.png "what is on this screen?"   # multimodal image & PDF attachments
+askx --style devin "rename Foo to Bar in src/foo.go"         # native Devin backend, tools included
 askx -t pr-review -f diff.patch                              # named prompt templates
 askx warm start --ttl 10m                                    # keep ACP/CLI sessions warm
 cat log.txt | askx "what failed?"
@@ -58,7 +59,8 @@ askx "write a README for this package" -f main.go -o README.md
 
 ## Features
 
-- **Unified multi-backend profiles (`~/.config/askx/profiles.yaml`)**: `openai`, `anthropic`, `acp` (warm JSON-RPC stdio via `toolnexus.LoadACP`), and `cli` (presets `claude`, `devin`, `opencode`, `copilot`, `gemini`, or any custom `command` + `args`).
+- **Unified multi-backend profiles (`~/.config/askx/profiles.yaml`)**: `openai`, `anthropic`, `devin` (native: talks to Devin's own backend in-process with the credentials `devin /login` already stored — no CLI child process), `acp` (warm JSON-RPC stdio via `toolnexus.LoadACP`), and `cli` (presets `claude`, `devin`, `opencode`, `copilot`, `gemini`, or any custom `command` + `args`).
+- **Composable backends**: `devin-cli-grpc` calls Devin's own backend in-process (askx runs the tools, the default), `devin-cli-acp` is the update-proof ACP fallback, `devin-cli` is the one-shot CLI path, and [FreeHand](https://microsoft.github.io/FreeHand/) can drive or be driven (`--style acp --preset freehand`, ACP v1) — see `docs/DEVIN.md` and `docs/FREEHAND.md`.
 - **Host-owned tools, MCP & skills**: builtins (`read`, `write`, `edit`, `bash`, `grep`, `glob`), `mcp_config`, and `skills_dirs` always run on the host Toolkit under `askx`'s policy hooks — regardless of which backend answers.
 - **Validated structured output (`--schema FILE|JSON`)**: validates against JSON Schema with automatic repair retries across every backend; returns parsed `"data"` in `--json`/`--full`.
 - **Zero-config onboarding**: `askx init` probes local Ollama/OpenAI endpoints, installed CLIs, and standard env vars (storing `key_env` names only, never raw secrets); `askx doctor` checks every profile.

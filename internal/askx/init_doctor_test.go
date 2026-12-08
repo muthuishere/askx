@@ -69,7 +69,7 @@ func TestInitDiscoveryPreservesExistingAndNeverStoresSecrets(t *testing.T) {
 	if cfg.DefaultProfile != "ollama" {
 		t.Fatalf("expected default ollama, got %q", cfg.DefaultProfile)
 	}
-	for _, want := range []string{"ollama", "devin-acp", "claude-cli", "openai"} {
+	for _, want := range []string{"ollama", "devin-cli", "devin-cli-acp", "devin-cli-grpc", "claude-cli", "openai"} {
 		if cfg.Profiles[want] == nil {
 			t.Fatalf("missing discovered profile %q in %v", want, cfg.names())
 		}

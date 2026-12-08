@@ -335,7 +335,7 @@ func TestProfileLifecycle(t *testing.T) {
 		t.Fatal("duplicate create allowed")
 	}
 	m, _ := e.run("", "profile", "list")
-	if len(m["profiles"].([]any)) != 3 { // default, devin, p2
+	if len(m["profiles"].([]any)) != 5 { // default, devin-cli-grpc, devin-cli-acp, devin-cli, p2
 		t.Fatalf("list %v", m)
 	}
 	e.run("", "profile", "edit", "p2", "--model", "m3")

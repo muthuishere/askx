@@ -120,8 +120,8 @@ func applyProfileFlags(p *Profile, args []string, o IO) int {
 	str := func(n string, dst *string, u string) { fs.Func(n, u, func(s string) error { *dst = s; return nil }) }
 	str("base-url", &p.BaseURL, "endpoint, e.g. http://127.0.0.1:8080/v1")
 	str("model", &p.Model, "model id")
-	str("style", &p.Style, "openai | anthropic | acp | cli")
-	str("preset", &p.Preset, "adapter preset (acp: devin|opencode; cli: claude|devin|opencode|copilot|gemini)")
+	str("style", &p.Style, "openai | anthropic | acp | cli | devin")
+	str("preset", &p.Preset, "adapter preset (acp: devin|opencode|freehand; cli: claude|devin|opencode|copilot|gemini|freehand)")
 	str("command", &p.Command, "custom adapter executable (acp/cli)")
 	str("mode", &p.Mode, "acp session mode (e.g. bypass) or cli permission mode")
 	str("key-env", &p.KeyEnv, "NAME of the env var with the key (never the value)")
