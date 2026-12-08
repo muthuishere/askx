@@ -183,3 +183,5 @@ FILES
 - askx profile sync --prune removes only managed: auto profiles whose binary is gone; profiles you wrote are never touched.
 - Codex uses the cli preset codex (codex exec, read-only sandbox, prompt on stdin), because codex-acp is broken upstream.
 - Annotate a profile (--description, --category, --when-to-use) and askx install --subagents exports it as a subagent for other agents.
+
+- coretools per call: askx --coretools toolnexus|freehand|codemode|raw|native (overrides the profile); --no-tools drops the harness. See docs/PROFILES.md (when to choose each).

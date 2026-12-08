@@ -97,7 +97,10 @@ func validateCoreTools(name string, p Profile) error {
 }
 
 // harnessFor returns the harness a profile asks for, or nil.
-func harnessFor(p Profile, hooks *tn.Hooks) (tn.Harness, error) {
+func harnessFor(p Profile, hooks *tn.Hooks, toolsOn bool) (tn.Harness, error) {
+	if !toolsOn {
+		return nil, nil // --no-tools: a harness would add its own tools
+	}
 	svc, ok := coreServices[normCore(p)]
 	if !ok {
 		return nil, nil

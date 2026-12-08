@@ -91,6 +91,7 @@ type Request struct {
 	Model           string
 	BaseURL         string
 	Style           string
+	CoreTools       string // toolnexus | freehand | codemode | raw | native (overrides the profile)
 	KeyEnv          string
 	Session         string
 	System          string
@@ -535,6 +536,9 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 	p.BaseURL = firstNonEmpty(req.BaseURL, envWithHome("ASKX_BASE_URL"), p.BaseURL)
 	p.Model = firstNonEmpty(req.Model, envWithHome("ASKX_MODEL"), p.Model)
 	p.Style = strings.ToLower(firstNonEmpty(req.Style, p.Style, "openai"))
+	if req.CoreTools != "" {
+		p.CoreTools = req.CoreTools
+	}
 	if err := resolveProfileExt(DefaultHome(nil), name, &p); err != nil {
 		return failEarly(ExitConfig, fmt.Errorf("%w: %v", ErrConfig, err))
 	}
@@ -855,7 +859,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		metrics.onMetric(ev)
 		budget.onMetric(ev)
 	}
-	hz, herr := harnessFor(p, hooks)
+	hz, herr := harnessFor(p, hooks, toolsOn)
 	if herr != nil {
 		return finish(ExitConfig, "", nil, nil, herr)
 	}

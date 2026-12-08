@@ -168,6 +168,7 @@ type askFlags struct {
 	noTools, withTools, verbose, noBash, jsonOut, full, text                            bool
 	stream, streamJSON                                                                  bool
 	workdir                                                                             string
+	coretools                                                                           string
 	maxTurns, maxTokens, maxTokensBudget, timeoutMs                                     int
 	maxCost                                                                             float64
 }
@@ -180,6 +181,7 @@ func ask(args []string, o IO) int {
 	fs.StringVar(&f.profile, "p", "", "short for --profile")
 	fs.StringVar(&f.model, "model", "", "override the profile's model")
 	fs.StringVar(&f.baseURL, "base-url", "", "override the profile's endpoint")
+	fs.StringVar(&f.coretools, "coretools", "", "who supplies the built-in tools: toolnexus (default) | freehand | codemode | raw | native")
 	fs.StringVar(&f.style, "style", "", "openai | anthropic | acp | cli | devin")
 	fs.StringVar(&f.keyEnv, "key-env", "", "NAME of the env var holding the API key")
 	fs.Var(&f.files, "f", "input file: text, image (.png/.jpg/.jpeg/.webp/.gif), or .pdf (repeatable)")
@@ -376,6 +378,9 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 	p.BaseURL = firstNonEmpty(f.baseURL, o.Env("ASKX_BASE_URL"), p.BaseURL)
 	p.Model = firstNonEmpty(f.model, o.Env("ASKX_MODEL"), p.Model)
 	p.Style = strings.ToLower(firstNonEmpty(f.style, p.Style, "openai"))
+	if isPrimary && f.coretools != "" {
+		p.CoreTools = f.coretools
+	}
 	if err := resolveProfileExt(home(o.Env), name, &p); err != nil {
 		return bad(ExitConfig, "%v", err)
 	}
@@ -764,7 +769,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		store = st
 	}
 	var metrics runMetrics
-	hz, herr := harnessFor(p, hooks)
+	hz, herr := harnessFor(p, hooks, toolsOn)
 	if herr != nil {
 		return finish(ExitConfig, response{Status: "error", Error: herr.Error()})
 	}

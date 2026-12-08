@@ -73,6 +73,28 @@ askx "write a README for this package" -f main.go -o README.md
 - **Reusable subagent catalog & agent skill export**: annotate profiles/templates with `category`, `description`, `when_to_use`, and `tags`; inspect with `askx catalog [--category CAT]`, render with `askx skill --profile NAME`, and export every annotated profile as a standard `askx-<name>/SKILL.md` via `askx install --subagents` so Claude Code, Devin, Codex, OpenCode, and Antigravity auto-route to your specialist subagents.
 - **Guardrails, budgets & audit**: workdir symlink/hardlink confinement, destructive-command deny-list (hard stop exit 6), `--max-tokens-budget` / `--max-cost` (exit 4), and JSONL audit logs with partial usage preserved on aborts.
 
+
+## Harness modes: standard, Freehand, CodeMode
+
+Every profile picks who supplies the built-in tools with `coretools` (profile field, `askx profile create/edit --coretools`, or per call `askx --coretools MODE`; the flag wins). All three modes come from the released ToolNexus Go v0.32.0; askx does not reimplement them. askx policy, permissions, budgets and audit apply to all of them. `--no-tools` drops the harness too.
+
+| mode | what the model gets | choose it when |
+|---|---|---|
+| `toolnexus` (default) | the normal toolkit: read, write, edit, bash, grep, glob, plus MCP and skills | everyday tasks; the safest default; works on weaker models |
+| `freehand` | one `bash` tool plus a history-prune tool, MCP and skills kept; the model manages its own context | shell-centric work and long sessions; strong models |
+| `codemode` | one REPL tool: the model writes JavaScript (`ops.name(args)`, `print()`) that calls the tools; needs node >= 18 or bun | many dependent tool calls in one turn, loops and filtering over tool output |
+| `raw` | no tools | pure analysis (same as `--no-tools`) |
+| `native` | the external CLI's own agent (cli styles only); askx policy and audit do not cover it | you want Codex/Claude/Devin to do the work itself |
+
+Native CLI abilities (a CLI's own tools, sandbox, memory) are the external program's, not ToolNexus's. Harness modes work on any style, including `cli` and `acp` profiles, because askx runs the tools. Unsupported combinations fail with a config error (exit 3): `native` on a non-cli style, `freehand`/`codemode` on a style file with `tools: none`, codemode without node or bun.
+
+```sh
+askx -p devin-cli-grpc --coretools freehand "find the largest file under src and tell me its size"
+askx -p devin-cli-grpc --coretools codemode --with-mcp mcp.json "call every tool and summarize"
+askx profile create reviewer --style codex-cli --coretools freehand --soul souls/reviewer.md
+askx profile sync            # add profiles for installed agent CLIs
+```
+
 ## Go Library
 
 ```sh
