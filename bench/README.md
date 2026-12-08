@@ -23,17 +23,17 @@ node bench/bench.mjs --runs 3 --askx ./askx --out bench/results.json
 
 | case | success | median ms | median tool calls | median tokens |
 |---|---|---|---|---|
- /  modes / askx:std / bash-file | 3/3 | 6328 | 1 | n/a |
- /  modes / askx:std / mcp-tool | 3/3 | 3537 | 1 | n/a |
- /  modes / askx:fh / bash-file | 3/3 | 4509 | 1 | n/a |
- /  modes / askx:fh / mcp-tool | 3/3 | 4416 | 1 | n/a |
- /  modes / askx:cm / bash-file | 3/3 | 3607 | 2 | n/a |
- /  modes / askx:cm / mcp-tool | 3/3 | 4584 | 2 | n/a |
- /  continuity / askx:std->cx / recall | 3/3 | 6607 | n/a | n/a |
- /  continuity / askx:std->fh / recall | 3/3 | 2700 | n/a | n/a |
- /  continuity / askx:std->cm / recall | 3/3 | 2357 | n/a | n/a |
- /  comparators / claude / bash-file | 3/3 | 6861 | n/a | n/a |
- /  comparators / codex / bash-file | 3/3 | 11526 | n/a | n/a |
- /  comparators / opencode / bash-file | 0/3 | 5555 | n/a | n/a |
+| modes:askx:std:bash-file | 3/3 | 6328 | 1 | n/a |
+| modes:askx:std:mcp-tool | 3/3 | 3537 | 1 | n/a |
+| modes:askx:fh:bash-file | 3/3 | 4509 | 1 | n/a |
+| modes:askx:fh:mcp-tool | 3/3 | 4416 | 1 | n/a |
+| modes:askx:cm:bash-file | 3/3 | 3607 | 2 | n/a |
+| modes:askx:cm:mcp-tool | 3/3 | 4584 | 2 | n/a |
+| continuity:askx:std->cx:recall | 3/3 | 6607 | n/a | n/a |
+| continuity:askx:std->fh:recall | 3/3 | 2700 | n/a | n/a |
+| continuity:askx:std->cm:recall | 3/3 | 2357 | n/a | n/a |
+| comparators:claude:bash-file | 3/3 | 6861 | n/a | n/a |
+| comparators:codex:bash-file | 3/3 | 11526 | n/a | n/a |
+| comparators:opencode:bash-file | 0/3 | 5555 | n/a | n/a |
 - opencode scored 0/3 in the harness but returned `otter-91` when run by hand in a scratch directory (twice). Cause not established; treat the opencode row as unreliable.
 - Single machine, one day, small N; differences of a second or two are noise.
