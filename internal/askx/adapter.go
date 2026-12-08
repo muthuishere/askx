@@ -54,10 +54,10 @@ func validateAdapterProfile(name string, p Profile) error {
 			return fmt.Errorf("profile %q (style cli) needs --preset claude|devin|opencode|copilot|gemini|freehand or --command CMD", name)
 		}
 		switch preset {
-		case "", "claude", "devin", "opencode", "copilot", "gemini", "freehand":
+		case "", "claude", "devin", "opencode", "copilot", "gemini", "codex", "freehand":
 			return nil
 		default:
-			return fmt.Errorf("profile %q: unknown cli preset %q (use claude, devin, opencode, copilot, gemini, freehand, or --command)", name, p.Preset)
+			return fmt.Errorf("profile %q: unknown cli preset %q (use claude, devin, opencode, copilot, gemini, codex, freehand, or --command)", name, p.Preset)
 		}
 	case "devin":
 		// Native backend: credentials come from Devin's own store, so no
@@ -357,6 +357,16 @@ func buildCLIAdapter(p Profile, cwd string) (*cliAdapter, string, error) {
 			args = append(args, "--model", p.Model)
 		}
 		args = append(args, p.Args...)
+	case "codex":
+		// codex exec: prompt on stdin, read-only sandbox so the CLI does not act on its own; the host owns the tools.
+		bin = "codex"
+		args = []string{"exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only"}
+		if p.Model != "" {
+			args = append(args, "-m", p.Model)
+		}
+		args = append(args, p.Args...)
+		args = append(args, "-")
+		stdin = true
 	case "gemini":
 		bin = "gemini"
 		args = []string{"-p", placeholderPrompt}

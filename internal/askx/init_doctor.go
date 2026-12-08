@@ -124,21 +124,7 @@ func runInit(args []string, o IO, deps initDeps) int {
 	}
 
 	// 2. Installed local agent CLIs (works on Windows .exe/.cmd, Linux, macOS via exec.LookPath)
-	cliProbes := []struct {
-		bin     string
-		name    string
-		profile *Profile
-	}{
-		{"devin", "devin-cli", &Profile{Style: "cli", Preset: "devin", Note: "Devin CLI shell path (devin runs its own tools); pick a model: askx profile edit devin-cli --model <id> (ids: devin models)", Fallback: []string{"devin-cli-acp"}}},
-		{"devin", "devin-cli-acp", &Profile{Style: "acp", Preset: "devin", Mode: "bypass", Note: "Devin CLI over ACP; askx keeps MCP/skills/policy. Contract-based, survives Devin updates; pick a model: askx profile edit devin-cli-acp --model <id>"}},
-		{"devin", "devin-cli-grpc", &Profile{Style: "devin", Model: "swe-2-1-medium", Fallback: []string{"devin-cli-acp"}, Note: "Devin native wire (Connect RPC, no CLI process); askx owns tools. Undocumented API, falls back to devin-cli-acp; pick a model: askx profile edit devin-cli-grpc --model <id>"}},
-		{"freehand", "freehand-acp", &Profile{Style: "acp", Preset: "freehand", Note: "auto-discovered Freehand ACP"}},
-		{"opencode", "opencode-acp", &Profile{Style: "acp", Preset: "opencode", Note: "auto-discovered OpenCode ACP"}},
-		{"claude", "claude-cli", &Profile{Style: "cli", Preset: "claude", Note: "auto-discovered Claude CLI"}},
-		{"copilot", "copilot-cli", &Profile{Style: "cli", Preset: "copilot", Note: "auto-discovered Copilot CLI"}},
-		{"gemini", "gemini-cli", &Profile{Style: "cli", Preset: "gemini", Note: "auto-discovered Gemini CLI"}},
-	}
-	for _, cp := range cliProbes {
+	for _, cp := range defaultCLIProbes() {
 		if _, err := deps.lookPath(cp.bin); err == nil {
 			p := *cp.profile
 			found = append(found, candidate{cp.name, &p})

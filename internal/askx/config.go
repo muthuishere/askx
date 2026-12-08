@@ -36,6 +36,7 @@ type Profile struct {
 	CostPer1MIn     float64           `json:"cost_per_1m_in,omitempty" yaml:"cost_per_1m_in,omitempty"`
 	CostPer1MOut    float64           `json:"cost_per_1m_out,omitempty" yaml:"cost_per_1m_out,omitempty"`
 	TimeoutMs       int               `json:"timeout_ms,omitempty" yaml:"timeout_ms,omitempty"`
+	Managed         string            `json:"managed,omitempty" yaml:"managed,omitempty"`                     // "auto": created by init or profile sync; sync may prune it
 	Soul            string            `json:"soul,omitempty" yaml:"soul,omitempty"`                           // path to a markdown system prompt (relative to askx home)
 	CoreTools       string            `json:"coretools,omitempty" yaml:"coretools,omitempty"`                 // toolnexus (default) | freehand | codemode | raw | native
 	Tools           *bool             `json:"tools,omitempty" yaml:"tools,omitempty"`                         // nil = on

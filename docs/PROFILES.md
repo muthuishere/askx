@@ -49,3 +49,10 @@ system prompt. Setting both `soul` and `system_prompt` is an error. `askx profil
 
 `askx doctor` lists the registered harnesses and warns about `native`. `coretools` is set with `askx profile create/edit --coretools`.
 The seam to ToolNexus is the `CoreToolsService` interface in `internal/askx/coretools.go`.
+
+## Discovery and sync
+
+- askx init and askx profile sync add a profile for each installed agent CLI (devin, freehand, opencode, claude, copilot, gemini, codex, grok). New profiles carry managed: auto.
+- askx profile sync --prune removes only managed: auto profiles whose binary is gone; profiles you wrote are never touched.
+- Codex uses the cli preset codex (codex exec, read-only sandbox, prompt on stdin), because codex-acp is broken upstream.
+- Annotate a profile (--description, --category, --when-to-use) and askx install --subagents exports it as a subagent for other agents.

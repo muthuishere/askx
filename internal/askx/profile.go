@@ -31,6 +31,20 @@ func profileCmd(args []string, o IO) int {
 		name, rest = rest[0], rest[1:]
 	}
 	switch verb {
+	case "sync":
+		prune := false
+		for _, a := range rest {
+			if a == "--prune" {
+				prune = true
+			}
+		}
+		added, removed := syncProfiles(cfg, nil, prune)
+		if len(added)+len(removed) > 0 {
+			if err := saveConfig(h, cfg); err != nil {
+				return fail(o, ExitIO, "%v", err)
+			}
+		}
+		return out(o, map[string]any{"status": "ok", "added": added, "removed": removed, "total": len(cfg.Profiles)})
 	case "list", "ls":
 		type row struct {
 			Name        string   `json:"name"`
@@ -111,7 +125,7 @@ func profileCmd(args []string, o IO) int {
 		}
 		return out(o, map[string]any{"status": "ok", "default": name})
 	}
-	return fail(o, ExitUsage, "unknown: askx profile %s (list|show|create|edit|import|remove|use)", verb)
+	return fail(o, ExitUsage, "unknown: askx profile %s (list|show|create|edit|sync|import|remove|use)", verb)
 }
 
 func applyProfileFlags(p *Profile, args []string, o IO) int {

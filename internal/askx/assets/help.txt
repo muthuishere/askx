@@ -176,3 +176,10 @@ FILES
 - soul: path to a markdown system prompt (relative to the askx home); not with system_prompt
 - coretools: toolnexus (default) | freehand | codemode (not shipped upstream yet) | raw | native (cli only)
 - see docs/PROFILES.md
+
+## Discovery and sync
+
+- askx init and askx profile sync add a profile for each installed agent CLI (devin, freehand, opencode, claude, copilot, gemini, codex, grok). New profiles carry managed: auto.
+- askx profile sync --prune removes only managed: auto profiles whose binary is gone; profiles you wrote are never touched.
+- Codex uses the cli preset codex (codex exec, read-only sandbox, prompt on stdin), because codex-acp is broken upstream.
+- Annotate a profile (--description, --category, --when-to-use) and askx install --subagents exports it as a subagent for other agents.
