@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	tn "github.com/muthuishere/toolnexus/golang"
+	"github.com/muthuishere/toolnexus/golang/coderuntime"
+	"github.com/muthuishere/toolnexus/golang/harness/codemode"
 	"github.com/muthuishere/toolnexus/golang/harness/freehand"
 )
 
@@ -27,14 +29,14 @@ type CoreToolsService interface {
 	Name() string
 	// Harness builds the harness for profile p, running in dir. A nil harness with a nil
 	// error means "no harness" (plain toolkit).
-	Harness(p Profile, dir string) (tn.Harness, error)
+	Harness(p Profile, dir string, hooks *tn.Hooks) (tn.Harness, error)
 }
 
 type freehandService struct{}
 
 func (freehandService) Name() string { return CoreFreehand }
 
-func (freehandService) Harness(p Profile, dir string) (tn.Harness, error) {
+func (freehandService) Harness(p Profile, dir string, _ *tn.Hooks) (tn.Harness, error) {
 	o := freehand.Options{Dir: dir, AcknowledgeTrusted: true, Meter: &freehand.MeterOptions{}}
 	if p.CostPer1MIn > 0 || p.CostPer1MOut > 0 {
 		in, out := p.CostPer1MIn, p.CostPer1MOut
@@ -50,17 +52,23 @@ func (freehandService) Harness(p Profile, dir string) (tn.Harness, error) {
 	return h, err
 }
 
-// stubService is a placeholder for a ToolNexus harness that has not shipped yet.
-type stubService struct{ name string }
+type codemodeService struct{}
 
-func (s stubService) Name() string { return s.name }
-func (s stubService) Harness(Profile, string) (tn.Harness, error) {
-	return nil, fmt.Errorf("%w: coretools %q is not available yet (ToolNexus has not shipped it)", ErrConfig, s.name)
+func (codemodeService) Name() string { return CoreCodeMode }
+
+// Harness runs inner ops calls through the host hooks (InnerHooks) so askx policy and audit still apply.
+func (codemodeService) Harness(p Profile, dir string, hooks *tn.Hooks) (tn.Harness, error) {
+	h, err := tn.LookupHarness("codemode", codemode.Options{AcknowledgeTrusted: true, InnerHooks: hooks != nil, Hooks: hooks})
+	var ru *coderuntime.RuntimeUnavailableError
+	if errors.As(err, &ru) {
+		return nil, fmt.Errorf("%w: %v", ErrConfig, err)
+	}
+	return h, err
 }
 
 var coreServices = map[string]CoreToolsService{
 	CoreFreehand: freehandService{},
-	CoreCodeMode: stubService{CoreCodeMode},
+	CoreCodeMode: codemodeService{},
 }
 
 // RegisterCoreService lets a host or test replace a core tools service.
@@ -89,13 +97,13 @@ func validateCoreTools(name string, p Profile) error {
 }
 
 // harnessFor returns the harness a profile asks for, or nil.
-func harnessFor(p Profile) (tn.Harness, error) {
+func harnessFor(p Profile, hooks *tn.Hooks) (tn.Harness, error) {
 	svc, ok := coreServices[normCore(p)]
 	if !ok {
 		return nil, nil
 	}
 	dir, _ := os.Getwd()
-	return svc.Harness(p, dir)
+	return svc.Harness(p, dir, hooks)
 }
 
 // styleAliases maps the new connection names to the (style, preset) pairs used internally.

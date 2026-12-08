@@ -855,7 +855,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		metrics.onMetric(ev)
 		budget.onMetric(ev)
 	}
-	hz, herr := harnessFor(p)
+	hz, herr := harnessFor(p, hooks)
 	if herr != nil {
 		return finish(ExitConfig, "", nil, nil, herr)
 	}

@@ -67,13 +67,15 @@ func TestCoreTools(t *testing.T) {
 	if !(Profile{}).toolsOn() {
 		t.Error("default tools on")
 	}
-	if _, err := harnessFor(Profile{CoreTools: "codemode"}); err == nil || !strings.Contains(err.Error(), "not available yet") {
-		t.Errorf("codemode stub: %v", err)
+	if h, err := harnessFor(Profile{CoreTools: "codemode"}, nil); err != nil && !strings.Contains(err.Error(), "runtime") {
+		t.Errorf("codemode: %v", err)
+	} else if err == nil && h == nil {
+		t.Error("codemode: nil harness")
 	}
-	if h, err := harnessFor(Profile{}); h != nil || err != nil {
+	if h, err := harnessFor(Profile{}, nil); h != nil || err != nil {
 		t.Error("default has no harness")
 	}
-	if h, err := harnessFor(Profile{CoreTools: "freehand"}); err != nil || h == nil {
+	if h, err := harnessFor(Profile{CoreTools: "freehand"}, nil); err != nil || h == nil {
 		t.Errorf("freehand: %v", err)
 	}
 }

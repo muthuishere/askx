@@ -43,7 +43,7 @@ system prompt. Setting both `soul` and `system_prompt` is an error. `askx profil
 |---|---|
 | `toolnexus` (default) | the ToolNexus toolkit |
 | `freehand` | the ToolNexus freehand harness over the same client and toolkit; MCP and skills stay callable |
-| `codemode` | placeholder: ToolNexus has not shipped it; askx errors until `CoreToolsService` is replaced |
+| `codemode` | the ToolNexus codemode harness (node or bun runtime); inner calls go through askx hooks so policy and audit apply |
 | `raw` | no tools (same as `--no-tools`) |
 | `native` | the provider's own agent; cli styles only; askx policy and audit do not cover it |
 

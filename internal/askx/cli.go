@@ -764,7 +764,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		store = st
 	}
 	var metrics runMetrics
-	hz, herr := harnessFor(p)
+	hz, herr := harnessFor(p, hooks)
 	if herr != nil {
 		return finish(ExitConfig, response{Status: "error", Error: herr.Error()})
 	}
