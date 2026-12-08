@@ -376,6 +376,9 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 	p.BaseURL = firstNonEmpty(f.baseURL, o.Env("ASKX_BASE_URL"), p.BaseURL)
 	p.Model = firstNonEmpty(f.model, o.Env("ASKX_MODEL"), p.Model)
 	p.Style = strings.ToLower(firstNonEmpty(f.style, p.Style, "openai"))
+	if err := resolveProfileExt(home(o.Env), name, &p); err != nil {
+		return bad(ExitConfig, "%v", err)
+	}
 	if f.keyEnv != "" && looksLikeSecret(f.keyEnv) {
 		return bad(ExitUsage, "--key-env takes an env var NAME, not a key value (value not shown)")
 	}
@@ -761,6 +764,10 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		store = st
 	}
 	var metrics runMetrics
+	hz, herr := harnessFor(p)
+	if herr != nil {
+		return finish(ExitConfig, response{Status: "error", Error: herr.Error()})
+	}
 	var client *tn.Client
 	switch p.Style {
 	case "devin":
@@ -797,6 +804,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		if p.MaxTokens > 0 {
 			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
 		}
+		ioOpts.Harness = hz
 		client = tn.CreateInProcessClient(ioOpts)
 	case "acp":
 		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
@@ -837,6 +845,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		if p.MaxTokens > 0 {
 			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
 		}
+		ioOpts.Harness = hz
 		client = tn.CreateInProcessClient(ioOpts)
 	case "cli":
 		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
@@ -867,6 +876,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		if p.MaxTokens > 0 {
 			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
 		}
+		ioOpts.Harness = hz
 		client = tn.CreateInProcessClient(ioOpts)
 	default:
 		co := tn.ClientOptions{BaseURL: p.BaseURL, Style: tn.ClientStyle(p.Style), Model: p.Model, APIKeyEnv: p.KeyEnv,
@@ -884,6 +894,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		if p.MaxTokens > 0 {
 			co.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
 		}
+		co.Harness = hz
 		client = tn.CreateClient(co)
 	}
 	var res tn.RunResult

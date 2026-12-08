@@ -145,3 +145,10 @@ When the warm daemon is running, `askx -p <acp-or-claude-profile>` reuses a pers
 ## Help
 
 askx help [output|tools|permissions|profiles|templates|import|audit|warm|exit]
+
+## Profiles: style, soul, coretools
+
+- style: devin-grpc|devin-acp|devin-cli|claude-acp|claude-cli|copilot-cli|codex-cli|gemini-cli|openai|anthropic (old spellings still work), or a user file in ~/.config/askx/styles/NAME.yaml
+- soul: path to a markdown system prompt (relative to the askx home); not with system_prompt
+- coretools: toolnexus (default) | freehand | codemode (not shipped upstream yet) | raw | native (cli only)
+- see docs/PROFILES.md

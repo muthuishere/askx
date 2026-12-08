@@ -1,11 +1,14 @@
 package askx
 
 import (
+	"sort"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	tn "github.com/muthuishere/toolnexus/golang"
 	"net/http"
 	"net/url"
 	"os"
@@ -245,8 +248,12 @@ func runDoctor(args []string, o IO, deps initDeps) int {
 			expandVal(&p.SkillsDirs[i], lookup)
 		}
 		style := strings.ToLower(firstNonEmpty(p.Style, "openai"))
+		label := style
+		p.Style = style
+		normalizeStyle(&p)
+		style = p.Style
 
-		dc := doctorCheck{Profile: name, Style: style, OK: true}
+		dc := doctorCheck{Profile: name, Style: label, OK: true}
 		addProb := func(msg, fix string) {
 			dc.OK = false
 			dc.Problems = append(dc.Problems, msg)
@@ -324,6 +331,12 @@ func runDoctor(args []string, o IO, deps initDeps) int {
 			}
 		}
 
+		if err := validateCoreTools(name, p); err != nil {
+			addProb(err.Error(), "set coretools to toolnexus, freehand, codemode, raw or native (cli only)")
+		}
+		if c := normCore(p); (c == CoreRaw || c == CoreNative) && (p.McpConfig != "" || len(p.SkillsDirs) > 0) {
+			addProb("mcp_config and skills_dirs are ignored under coretools "+c, "remove them or use coretools toolnexus|freehand")
+		}
 		if !dc.OK {
 			allOK = false
 		}
@@ -336,11 +349,23 @@ func runDoctor(args []string, o IO, deps initDeps) int {
 		status = "error"
 		code = ExitConfig
 	}
+	var harnesses, warnings []string
+	for _, hi := range tn.Harnesses() {
+		harnesses = append(harnesses, hi.Name)
+	}
+	for n, pr := range cfg.Profiles {
+		if pr != nil && normCore(*pr) == CoreNative {
+			warnings = append(warnings, "profile "+n+": coretools native, askx policy and audit do not cover the provider's own agent")
+		}
+	}
+	sort.Strings(warnings)
 	b, _ := json.Marshal(map[string]any{
-		"status":  status,
-		"healthy": allOK,
-		"config":  filepath.Join(h, "profiles.yaml"),
-		"checks":  checks,
+		"status":    status,
+		"harnesses": harnesses,
+		"warnings":  warnings,
+		"healthy":   allOK,
+		"config":    filepath.Join(h, "profiles.yaml"),
+		"checks":    checks,
 	})
 	fmt.Fprintln(o.Stdout, string(b))
 	return code

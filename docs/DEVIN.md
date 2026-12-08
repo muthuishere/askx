@@ -128,3 +128,5 @@ numbers in one place — update both together.
 - Unofficial API: field numbers were reverse-engineered from CLI `3000.16.16`.
   Pin `DEVIN_CLI_VERSION` and re-verify after CLI upgrades.
 - `TestDevinLive` is the only network test; opt in with `ASKX_DEVIN_LIVE=1`.
+
+See also docs/PROFILES.md for style names, soul files and coretools (freehand harness).

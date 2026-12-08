@@ -535,6 +535,9 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 	p.BaseURL = firstNonEmpty(req.BaseURL, envWithHome("ASKX_BASE_URL"), p.BaseURL)
 	p.Model = firstNonEmpty(req.Model, envWithHome("ASKX_MODEL"), p.Model)
 	p.Style = strings.ToLower(firstNonEmpty(req.Style, p.Style, "openai"))
+	if err := resolveProfileExt(DefaultHome(nil), name, &p); err != nil {
+		return failEarly(ExitConfig, fmt.Errorf("%w: %v", ErrConfig, err))
+	}
 	if req.KeyEnv != "" && looksLikeSecret(req.KeyEnv) {
 		return failEarly(ExitUsage, fmt.Errorf("%w: key_env takes an env var NAME, not a key value", ErrUsage))
 	}
@@ -852,6 +855,10 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		metrics.onMetric(ev)
 		budget.onMetric(ev)
 	}
+	hz, herr := harnessFor(p)
+	if herr != nil {
+		return finish(ExitConfig, "", nil, nil, herr)
+	}
 	var client *tn.Client
 	switch p.Style {
 	case "acp":
@@ -886,6 +893,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		if p.MaxTokens > 0 {
 			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
 		}
+		ioOpts.Harness = hz
 		client = tn.CreateInProcessClient(ioOpts)
 	case "cli":
 		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
@@ -913,6 +921,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		if p.MaxTokens > 0 {
 			ioOpts.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
 		}
+		ioOpts.Harness = hz
 		client = tn.CreateInProcessClient(ioOpts)
 	default:
 		co := tn.ClientOptions{
@@ -937,6 +946,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		if p.MaxTokens > 0 {
 			co.RequestParams = map[string]any{"max_tokens": p.MaxTokens}
 		}
+		co.Harness = hz
 		client = tn.CreateClient(co)
 	}
 

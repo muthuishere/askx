@@ -152,6 +152,9 @@ func prepareProfile(cfg *Config, name string, isPrimary bool, ov profileOverride
 		p.BaseURL = firstNonEmpty(ov.baseURL, env("ASKX_BASE_URL"), p.BaseURL)
 		p.Model = firstNonEmpty(ov.model, env("ASKX_MODEL"), p.Model)
 		p.Style = strings.ToLower(firstNonEmpty(ov.style, p.Style, "openai"))
+		if err := resolveProfileExt(askxHome(), name, &p); err != nil {
+			return Profile{}, "", ExitConfig, err.Error()
+		}
 		if ov.keyEnv != "" && looksLikeSecret(ov.keyEnv) {
 			if cliHints {
 				return Profile{}, "", ExitUsage, "--key-env takes an env var NAME, not a key value (value not shown)"
@@ -164,6 +167,9 @@ func prepareProfile(cfg *Config, name string, isPrimary bool, ov profileOverride
 		}
 	} else {
 		p.Style = strings.ToLower(firstNonEmpty(p.Style, "openai"))
+		if err := resolveProfileExt(askxHome(), name, &p); err != nil {
+			return Profile{}, "", ExitConfig, err.Error()
+		}
 	}
 	if looksLikeSecret(p.KeyEnv) {
 		if cliHints {
