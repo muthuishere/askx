@@ -31,3 +31,18 @@ Size: about 2.5k lines of CLI and 4k lines of `core/` (cache, memory, plugin, re
 - Whether JevX becomes a subcommand tree (`askx jev`) or its verbs are promoted to top level (`askx is`, `askx pick`).
 - The local checkout's remote (a private git-seed box) differs from the public repo: confirm which is the source of truth before any code moves.
 - Behaviour parity cannot be claimed until output schemas and exit codes are inventoried and golden-tested.
+
+## Design update (owner direction: use the JevX library as a dependency, do not copy it)
+
+Inspected the real API (`go doc github.com/muthuishere/jevx/core`, v0.12.13):
+- **Importable library:** package `core` exports `Ask`, `AskRaw`, `Eval`, cache, memory, plugin and redaction functions, plus the types `Profile`, `Config`, `Settings`, `Answer`. Its only in-module dependency is itself, so askx can import it without pulling the CLI.
+- **Answer types** (`Answer.Type`): noul (a yes/no probability), choice, score, with `Probability`, `Choice`, `Score`, `Probabilities`, `Confidence`. `Settings.Yes/No/MinConfidence` turn a probability into yes / no / unsure.
+- **Profiles:** `core.Profile` = url, model, style (`typesafe` default or `cloudflare`), header map with `$ENV` references (no secrets stored), question pack, per-profile defaults. JevX has its own config file (`core.ConfigPath()`) and global state (`ActiveProfile`, `ForceHosted`, `NoContext`, `LastRaw`).
+- **The CLI is not importable:** the command logic lives in `cmd/jevx` (package main, about 2.5k lines). To reuse it without copying, JevX needs a small upstream change: move it to an importable package such as `jevx/cli` with `Main(args, io) int`. That is a change in the JevX repo and needs the owner's go; nothing was changed there.
+
+Proposed shape in AskX (nothing built yet):
+1. **Style `jev`** in askx profiles: a profile with `style: jev` (url, model, headers or key_env, question pack) is mapped onto `core.Profile`. This reuses AskX config, `askx init` discovery (a Jev endpoint if configured) and `askx doctor`.
+2. **Answer type:** `askx is|pick|rank|filter` output the `core.Answer` JSON as is (type, probability/choice/score, confidence, verdict), so existing JevX consumers keep their schema.
+3. **Session:** judgements are stateless; `--session` is accepted and ignored with a note, never silently used to replay history to a decision endpoint.
+4. **Migration:** read the old JevX config as a source (`askx profile import jevx`), keep the `jevx` binary and config untouched, then decide on aliasing after review. No retirement.
+5. **Prerequisite:** the upstream `jevx/cli` extraction (or import `core` only and re-expose a smaller verb set).
