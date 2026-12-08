@@ -43,6 +43,8 @@ type IO struct {
 	Stdout     io.Writer
 	Stderr     io.Writer
 	Env        func(string) string // nil = os.Getenv
+
+	media []MemMedia // library: in-memory attachments (unexported; set by Request.Media)
 }
 
 type response struct {
@@ -165,6 +167,7 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 type askFlags struct {
 	profile, model, baseURL, style, keyEnv, out, session, system, mcp, schema, template string
 	files, skills, disable                                                              multi
+	attach                                                                              multi
 	noTools, withTools, verbose, noBash, jsonOut, full, text                            bool
 	stream, streamJSON                                                                  bool
 	workdir                                                                             string
@@ -194,6 +197,7 @@ func ask(args []string, o IO) int {
 	fs.StringVar(&f.template, "t", "", "named prompt template from $ASKX_HOME/templates/NAME.md")
 	fs.StringVar(&f.template, "template", "", "same as -t")
 	fs.StringVar(&f.mcp, "with-mcp", "", "path to an mcp.json to add for this call")
+	fs.Var(&f.attach, "attach", "attach an image or PDF: a path, an http(s) URL, a data: URI, - (stdin) or b64:FILE (repeatable; -f still works)")
 	fs.Var(&f.skills, "skills-dir", "skills directory to add (repeatable)")
 	fs.Var(&f.disable, "disable-tool", "drop a tool by name (repeatable)")
 	fs.BoolVar(&f.noTools, "no-tools", false, "completion only: no tools at all")
@@ -448,7 +452,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 	if tpl != nil {
 		tplBody = tpl.Body
 	}
-	inp, perr := buildInputWithTemplate(tplBody, pos, f.files, o)
+	inp, perr := buildInputWithTemplate(tplBody, pos, withAttach(f.files, f.attach), o)
 	if perr != nil {
 		return bad(ExitIO, "%v", perr)
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -84,9 +85,13 @@ type DoctorResult struct {
 
 // Request configures one programmatic Ask call.
 type Request struct {
-	Prompt          string
-	Template        string
-	Files           []string
+	Prompt   string
+	Template string
+	Files    []string
+	// Attachments are images or PDFs: a path, an http(s) URL, a data: URI or b64:FILE (same as the CLI --attach).
+	Attachments []string
+	// Media is in-memory image or PDF data (library only).
+	Media           []MemMedia
 	Profile         string
 	Model           string
 	BaseURL         string
@@ -466,6 +471,12 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 	}
 	skills := append([]string{}, req.SkillsDirs...)
 	files := append([]string{}, req.Files...)
+	for _, a := range req.Attachments {
+		files = append(files, attachRef(a))
+	}
+	for i := range req.Media {
+		files = append(files, memPrefix+strconv.Itoa(i))
+	}
 	expandVal(&workdir, lookup)
 	expandVal(&outFile, lookup)
 	expandVal(&mcpFlag, lookup)
@@ -614,7 +625,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 	if tpl != nil {
 		tplBody = tpl.Body
 	}
-	inp, perr := buildInputWithTemplate(tplBody, pos, files, IO{})
+	inp, perr := buildInputWithTemplate(tplBody, pos, files, IO{media: req.Media})
 	if perr != nil {
 		return failEarly(ExitIO, fmt.Errorf("%w: %v", ErrIO, perr))
 	}

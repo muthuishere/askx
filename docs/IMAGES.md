@@ -1,5 +1,18 @@
 # Image understanding (input only)
 
+## One way to attach: --attach
+
+`--attach SRC` (repeatable) accepts a local path, an http(s) URL, a data: URI, `-` (stdin: raw bytes, a data URI or base64 text) or `b64:FILE` (a file holding base64 or a data URI). Prefer `-` or `b64:` for large data: a data: URI on the command line is visible in argv and shell history. `-f FILE` still works as before (images, PDFs and text files).
+
+```sh
+askx -p codex-cli --attach shot.png "What is on this screen?"
+cat shot.png | askx -p codex-cli --attach - "What is on this screen?"
+askx -p codex-cli --attach b64:shot.b64 "..."
+askx -p codex-cli --attach https://host/diagram.webp "Summarise this diagram"
+```
+
+URLs are downloaded by askx (bytes embedded, so every image-capable backend works): http(s) only, no credentials in the URL, no cookies or auth headers sent, no proxy, 3 redirects at most (http(s) only), 20 s timeout (`ASKX_FETCH_TIMEOUT_S`), size bounded, loopback/private/link-local addresses refused at connect time unless `ASKX_ALLOW_PRIVATE_URLS=1`, type taken from the bytes. Library: `Request.Attachments` and `Request.Media`.
+
 `askx -f IMAGE... "question"` attaches local images (png, jpg, jpeg, webp, gif) or a PDF to the prompt. Image generation is out of scope.
 
 ```sh

@@ -70,6 +70,7 @@ askx "write a README for this package" -f main.go -o README.md
 - **Streaming**: `--stream` (plain text deltas, zero ANSI escapes) and `--stream-json` (typed NDJSON events: `text`, `tool_call`, `tool_result`, `denied`, `done`, `error`).
 - **Multimodal `-f`**: attaches `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, and `.pdf` as structured multimodal parts (including native ACP blocks); base64 payloads are scrubbed from audit logs.
   Backend support, validation and examples: `docs/IMAGES.md`.
+  `--attach SRC` takes a path, https URL, data URI, `-` (stdin) or `b64:FILE`; library vs CLI: `docs/LIBRARY.md`.
 - **Named templates (`-t NAME`)**: reusable `~/.config/askx/templates/*.md` files with optional YAML frontmatter (`profile`, `schema`, `tools`, `system`, `max_turns`).
 - **Cross-platform warm daemon (`askx warm`)**: keeps local ACP/CLI sessions warm across separate CLI calls over `0600` IPC (Unix socket on macOS/Linux, authenticated loopback TCP on Windows).
 - **Reusable subagent catalog & agent skill export**: annotate profiles/templates with `category`, `description`, `when_to_use`, and `tags`; inspect with `askx catalog [--category CAT]`, render with `askx skill --profile NAME`, and export every annotated profile as a standard `askx-<name>/SKILL.md` via `askx install --subagents` so Claude Code, Devin, Codex, OpenCode, and Antigravity auto-route to your specialist subagents.

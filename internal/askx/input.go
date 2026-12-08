@@ -105,6 +105,17 @@ func buildInputWithTemplate(tplBody string, pos []string, files []string, o IO) 
 	}
 
 	for _, p := range files {
+		if strings.HasPrefix(p, attachPrefix) || strings.HasPrefix(p, memPrefix) {
+			part, label, err := resolveRef(p, o)
+			if err != nil {
+				return promptInput{}, err
+			}
+			flushText()
+			inp.parts = append(inp.parts, part)
+			inp.partLabels = append(inp.partLabels, label)
+			inp.hasMedia = true
+			continue
+		}
 		if _, ok := isMultimodalFile(p); ok {
 			part, err := loadMediaPart(p)
 			if err != nil {
