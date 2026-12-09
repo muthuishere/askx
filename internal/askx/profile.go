@@ -93,6 +93,11 @@ func profileCmd(args []string, o IO) int {
 		if code := applyProfileFlags(p, rest, o); code != ExitOK {
 			return code
 		}
+		if p.Type == typeJev {
+			if err := validateJevProfile(name, *p); err != nil {
+				return fail(o, ExitConfig, "%v", err)
+			}
+		}
 		cfg.Profiles[name] = p
 		if len(cfg.Profiles) == 1 || cfg.DefaultProfile == "" {
 			cfg.DefaultProfile = name

@@ -248,6 +248,19 @@ func runDoctor(args []string, o IO, deps initDeps) int {
 			}
 		}
 
+		if p.Type == typeJev {
+			if err := validateJevProfile(name, p); err != nil {
+				addProb(err.Error(), "askx profile edit "+name+" --style typesafe|cloudflare --base-url URL")
+			}
+			if p.KeyEnv != "" && lookup(p.KeyEnv) == "" {
+				addProb(fmt.Sprintf("env var %s is not set", p.KeyEnv), fmt.Sprintf("export %s=... or run under: sec run %s -- askx jev ...", p.KeyEnv, p.KeyEnv))
+			}
+			if !dc.OK {
+				allOK = false
+			}
+			checks = append(checks, dc)
+			continue
+		}
 		if isAdapterStyle(style) {
 			if err := validateAdapterProfile(name, p); err != nil {
 				addProb(err.Error(), fmt.Sprintf("askx profile edit %s --preset <name> or --command <bin>", name))
