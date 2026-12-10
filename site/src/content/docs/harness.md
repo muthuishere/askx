@@ -1,42 +1,77 @@
 ---
 title: Harness modes
-description: Standard (ToolNexus), Freehand and CodeMode tool harnesses in askx, plus raw and native, and when to choose each.
+description: The five askx harness modes (toolnexus, freehand, codemode, raw, native), what the model is given in each, how to select them, and the same task run in every mode.
 ---
 
-A harness is what the model is given to act with: the tool list, how tool calls are expressed, and who manages the context. In askx it is a per-profile setting (`coretools:`) that you can override per call with `--coretools MODE`. The flag wins.
+A harness is what the model works with: the tools it is offered, the system prompt around them, and who executes the tool calls. askx lets you pick it **per call**, independently of the model.
 
-All three tool harnesses come from the released **ToolNexus Go v0.32.0**; askx does not reimplement them. Because askx runs the tools itself, the modes work with every backend style, including `cli` and `acp` profiles, and askx policy, permissions, budgets and audit apply to all of them.
+## Select a mode
 
-| mode | what the model gets | choose it when |
+| where | how | precedence |
 |---|---|---|
-| `toolnexus` (standard, default) | the normal toolkit: `read`, `write`, `edit`, `bash`, `grep`, `glob`, plus MCP servers and skills | everyday tasks; the safest default; works with weaker models |
-| `freehand` | one `bash` tool plus a history-prune tool; MCP and skills stay callable; the model manages its own context | shell-centric work and long sessions on strong models |
-| `codemode` | one REPL tool: the model writes JavaScript (`ops.name(args)`, `print()`) that calls the tools; needs node 18+ or bun | many dependent tool calls in one turn, loops, filtering large tool output before it reaches the model |
-| `raw` | no tools (same as `--no-tools`) | pure analysis, classification, summaries |
-| `native` | the external CLI's own agent and tools (`cli` styles only) | you want Codex, Claude or Devin to do the work their own way |
+| one call | `askx --coretools MODE ...` | highest |
+| a profile | `coretools: MODE` in `profiles.yaml`, or `askx profile create/edit NAME --coretools MODE` | used when no flag is given |
+| Go library | `askx.Request{CoreTools: "MODE"}` | same as the flag |
+| default | `toolnexus` | |
 
-## Examples
+`--no-tools` is the same as `raw`. The three tool harnesses come from ToolNexus Go v0.32.0. askx runs their tools itself, so they work with **every** backend style (HTTP APIs, ACP agents, agent CLIs) and askx policy, budgets and the audit log apply.
+
+## What the model is given
+
+Captured from the requests askx v0.3.0 sent to the model for the same prompt (2026-12-10):
+
+| mode | tools offered to the model | system prompt | who runs the tools | askx policy and audit |
+|---|---|---|---|---|
+| `toolnexus` (standard, default) | `bash`, `read`, `write`, `edit`, `grep`, `glob`, `webfetch`, `question`, `apply_patch`, `todowrite`, plus your MCP tools and skills | short (250 chars) | askx | yes |
+| `freehand` | the same 10 tools plus `history` (the model can prune its own context) | longer (579 chars) freehand instructions | askx | yes |
+| `codemode` | `REPL` and `Poll`: the model writes JavaScript that calls the tools (`ops.name(args)`, `print()`); needs node 18+ or bun | 740 chars | askx (inner calls are listed in `tool_calls`) | yes |
+| `raw` | none | short | nobody | n/a |
+| `native` | the external CLI's own (`cli` styles only) | the CLI's | the external CLI | **no** |
+
+Note: in v0.3.0 `freehand` offers the full standard toolset plus `history`, not a bash-only toolset.
+
+## The same task in every mode
+
+Prompt: *"How many lines are in notes.txt? Use a tool, then answer with just the number."* (a 3-line file). Real run on 2026-12-10 with the askx v0.3.0 release binary and a free local model: Qwen3.6-35B-A3B (UD-Q4_K_M GGUF) on llama.cpp `llama-server` b9620, reasoning off. Your numbers will differ.
 
 ```bash
-askx -p claude-cli --coretools freehand "Use bash to count the files in the current directory."
-askx -p claude-cli --coretools codemode --with-mcp mcp.json "call every tool and summarize"
-askx -p codex-cli  --coretools raw "classify this log line" -f line.txt
-
-# make it the profile default
-askx profile create reviewer --style codex-cli --coretools freehand
+askx profile create qwen-local --style openai --base-url http://127.0.0.1:18180/v1 --model qwen3.6-35b-a3b
+for m in toolnexus freehand codemode raw; do
+  askx -p qwen-local --full --coretools $m "How many lines are in notes.txt? Use a tool, then answer with just the number."
+done
 ```
 
-## What is and is not covered
+| mode | answer | turns | prompt tokens | of which cached | completion tokens | tool calls |
+|---|---|---|---|---|---|---|
+| `toolnexus` | 3 | 2 | 3,465 | 1,738 | 33 | `bash: wc -l < notes.txt` |
+| `freehand` | 3 | 2 | 3,709 | 1,789 | 33 | `bash: wc -l < notes.txt` |
+| `codemode` | 3 | 2 | 1,875 | 948 | 43 | `REPL` → `bash: wc -l < notes.txt` |
+| `raw` | describes the command instead of running it | 1 | 85 | 59 | 42 | none |
 
-- With `toolnexus`, `freehand` and `codemode`, every tool call goes through askx's hooks: workdir confinement, the destructive-command deny list (exit `6`), budgets and the JSONL audit.
-- With `native`, the external program runs its own tools, sandbox and memory. **askx policy and audit do not see those calls.** `askx doctor` warns about native profiles.
-- The deny list is not a sandbox. Use `--no-bash` or a container for untrusted work.
-- Invalid combinations fail before any model call with a config error (exit `3`): `native` on a non-cli style, an unknown mode, `freehand`/`codemode` on a style file with `tools: none`, `codemode` without node or bun.
+Raw `--full` output for the codemode run:
 
-## Not to be confused with FreeHand the backend
+```json
+{"status":"ok","answer":"3","profile":"qwen-local","model":"qwen3.6-35b-a3b","turns":2,"duration_ms":1764,"usage":{"promptTokens":1875,"completionTokens":43,"totalTokens":1918,"cacheReadTokens":948},"tool_calls":[{"name":"bash","ok":true,"decision":"allow","command":"wc -l \u003c notes.txt"},{"name":"REPL","ok":true,"decision":"allow"}]}
+```
 
-Microsoft Research's [FreeHand](https://microsoft.github.io/FreeHand/) is a separate program. askx can also *drive* it as an ACP backend (`freehand-acp` profile). In that setup FreeHand runs bash itself, so askx policy does not see the tool calls. The `--coretools freehand` mode above is the ToolNexus harness, where askx does run the tools.
+This is one small task on one model. It shows what each mode sends and reports; it is not a measurement of which mode is better. Larger self-run task results are on [Harness measurements](../measurements/).
 
-## Seeing what a mode did
+## When to use each
 
-`askx --full` lists every tool call the harness made (`tool_calls`) and the token usage per run, so you can see what each mode did on your own tasks. See [Output, token usage and cost](../output/).
+- **`toolnexus`**: the default for everyday coding tasks; the most conventional tool set, works with weaker models.
+- **`freehand`**: long sessions where the model should manage its own context with `history`.
+- **`codemode`**: tasks with many dependent tool calls, loops, or large tool output the model should filter in code before reading.
+- **`raw`**: analysis, classification, summaries, structured output with no tool use.
+- **`native`**: when you want an external CLI to use its own tools, sandbox and memory instead of askx's.
+
+## Native mode: check it on your CLI first
+
+`native` hands the task to the external CLI and askx does not see its tool calls. In a v0.3.0 check (2026-12-10), `claude-cli` and `codex-cli` in `native` mode answered *without* reading the file ("no file tools are available"), while the same profiles in the default mode ran `wc -l` through askx and answered 3. Verify that your CLI preset actually gets its tools before relying on `native`.
+
+## Errors
+
+Invalid combinations fail before any model call with exit `3`: `native` on a non-cli style (`coretools native is only valid on cli styles`), an unknown mode, `freehand`/`codemode` on a style file with `tools: none`, `codemode` without node or bun. `askx doctor` lists the registered harnesses (`"harnesses":["codemode","freehand"]`).
+
+## FreeHand the program is something else
+
+Microsoft Research's [FreeHand](https://microsoft.github.io/FreeHand/) is a separate agent that askx can drive as an ACP backend (`freehand-acp`). There FreeHand runs bash itself and askx policy does not see it. `--coretools freehand` is the ToolNexus harness, where askx runs the tools.

@@ -15,7 +15,21 @@ ToolNexus built-ins (`read`, `write`, `edit`, `bash`, `grep`, `glob`, ...) are o
 | `--with-mcp FILE` | add MCP servers (`mcp.json` with `mcpServers`, the format Claude and ToolNexus write) |
 | `--skills-dir DIR` | add a skills folder |
 
-Per profile: `mcp_config:`, `skills_dirs:`, `--disable-tool` / `--enable-tool`, `--tools on|off`.
+Per profile: `mcp_config:`, `skills_dirs:`, `--disable-tool` / `--enable-tool`, `--tools on|off`. What each [harness mode](../harness/) offers is listed there.
+
+## MCP tool call (real run)
+
+A minimal stdio MCP server exposing one tool, `word_count`, added for one call. MCP tools appear to the model as `<server>_<tool>`. Real run on 2026-12-10 with the askx v0.3.0 release binary and a free local model: Qwen3.6-35B-A3B (UD-Q4_K_M GGUF) on llama.cpp `llama-server` b9620, reasoning off. Your numbers will differ.
+
+```json
+{"mcpServers":{"demo":{"command":"node","args":["mcp-demo.mjs"]}}}
+```
+```bash
+askx -p qwen-local --full --with-mcp mcp.json "Use the word_count tool to count the words in: the quick brown fox jumps. Answer with just the number."
+```
+```json
+{"status":"ok","answer":"5","profile":"qwen-local","model":"qwen3.6-35b-a3b","turns":2,"duration_ms":2137,"usage":{"promptTokens":3601,"completionTokens":33,"totalTokens":3634,"cacheReadTokens":1806},"tool_calls":[{"name":"demo_word_count","ok":true,"decision":"allow"}]}
+```
 
 ## Import MCP servers and skills from another agent
 
@@ -33,7 +47,7 @@ Copies MCP servers into `$ASKX_HOME/mcp/NAME.json` and adds the agent's skills f
 - A denial stops the run at once with exit `6` and is recorded in the audit. It never triggers a fallback profile.
 
 ```bash
-askx -p openrouter --json "Call the bash tool with exactly this command and nothing else: sudo -n true"
+askx -p qwen-local --json "Call the bash tool with exactly this command and nothing else: sudo -n true"
 # exit 6
 {"status":"error","error":"policy denied: denied command (privilege escalation)","denied":[{"tool":"bash","reason":"denied command (privilege escalation)"}]}
 ```

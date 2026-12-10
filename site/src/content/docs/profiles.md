@@ -1,6 +1,6 @@
 ---
-title: profiles.yaml
-description: Configure OpenAI, Anthropic, Ollama, ACP agents, CLI adapters, fallback chains, budgets, and subagent metadata in one file.
+title: Providers and models
+description: Choose the LLM behind each askx call - OpenAI-compatible APIs, local servers (Ollama, llama.cpp, vLLM), the Anthropic API, native Devin, ACP agents and agent CLIs - and configure them in profiles.yaml.
 ---
 
 `askx` reads its configuration from `~/.config/askx/profiles.yaml` (override with `ASKX_HOME` or `--config`). The file is written with mode `0600`.
@@ -30,6 +30,32 @@ Every call names a profile with `-p NAME`. A profile is one of:
 - `coretools:` the default harness ([Harness modes](../harness/)).
 - `soul:` a markdown file used as the system prompt (`souls/reviewer.md`).
 - `key_env:` the name of the environment variable holding the key. `askx init` only ever writes names. (`token:` also accepts a raw value or a `${VAR}` reference; a raw value is stored in the `0600` file.)
+
+### A free local model
+
+Any OpenAI-compatible local server works: Ollama (`http://127.0.0.1:11434/v1`), llama.cpp `llama-server`, vLLM. Real run against llama.cpp:
+
+```bash
+llama-server -m Qwen3.6-35B-A3B-UD-Q4_K_M.gguf --alias qwen3.6-35b-a3b --port 18180 --jinja   # your model file
+askx profile create qwen-local --style openai --base-url http://127.0.0.1:18180/v1 --model qwen3.6-35b-a3b
+askx models qwen-local
+# {"count":1,"current":"qwen3.6-35b-a3b","models":[{"id":"qwen3.6-35b-a3b"}],"profile":"qwen-local","source":"http://127.0.0.1:18180/v1/models","status":"ok"}
+askx -p qwen-local "Reply with exactly the word: ok"
+# ok
+```
+
+### A hosted API
+
+```bash
+askx profile create claude-api --style anthropic --base-url https://api.anthropic.com \
+  --model YOUR_MODEL_ID --key-env ANTHROPIC_API_KEY      # base_url is required
+askx profile create openrouter --style openai --base-url https://openrouter.ai/api/v1 \
+  --model openai/gpt-4o-mini --key-env OPENROUTER_API_KEY
+```
+
+Keys stay in the environment; `askx profile show` never prints a raw token. Token usage per backend: [Tokens, timing and cost](../tokens/).
+
+### More examples
 
 ```bash
 askx profile create local --style openai --base-url http://127.0.0.1:11434/v1 --model qwen3:4b

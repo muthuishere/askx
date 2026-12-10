@@ -55,9 +55,12 @@ Which profiles you get depends on what is installed. On a machine with Claude Co
 
 Installed a new agent CLI later? `askx profile sync` adds it (and `--prune` removes auto-added profiles whose binary is gone; profiles you wrote are never touched).
 
-## 3. Add an API model (optional)
+## 3. Add a model (optional)
 
 ```bash
+# a free local model on llama.cpp or Ollama
+askx profile create qwen-local --style openai --base-url http://127.0.0.1:18180/v1 --model qwen3.6-35b-a3b
+
 # any OpenAI-compatible server: Ollama, vLLM, OpenRouter, OpenAI ...
 askx profile create local --style openai --base-url http://127.0.0.1:11434/v1 --model qwen3:4b
 
@@ -83,7 +86,7 @@ askx -p claude-api --full --no-tools "Reply with exactly the word: ok"
 # {"status":"ok","answer":"ok","profile":"claude-api","model":"claude-haiku-5-5","turns":1,"duration_ms":917,"usage":{"promptTokens":93,"completionTokens":4,"totalTokens":97}}
 ```
 
-API profiles report token usage; agent CLI and ACP profiles report `0`. Details, cost and budgets: [Output, token usage and cost](../output/).
+API and local-server profiles report token usage; agent CLI, ACP and native Devin profiles report `0`. Details, cost and budgets: [Tokens, timing and cost](../tokens/).
 
 ## 5. Get validated JSON back
 

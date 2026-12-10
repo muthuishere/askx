@@ -53,16 +53,17 @@ AskX is headless: one task per call, no interactive TUI. It can use installed ag
 
 ## Token usage, cost and budgets
 
-`--full` adds profile, model, turns, token usage, cost and tool calls to the JSON answer. API profiles (`openai`, `anthropic` styles) report tokens; agent CLI, ACP and native Devin profiles report `0`. Real run (v0.3.0, 2026-12-10):
+`--full` adds profile, model, turns, wall time, token usage (prompt, completion, total, cached) and tool calls to the JSON answer. API and local-server profiles (`openai`, `anthropic` styles) report tokens; agent CLI, ACP and native Devin profiles report `0` (not available); reasoning tokens are not broken out. Real run (v0.3.0, free local Qwen3.6-35B-A3B on llama.cpp, 2026-12-10):
 
 ```sh
-askx profile create claude-api --style anthropic --base-url https://api.anthropic.com \
-  --model claude-haiku-5-5 --key-env ANTHROPIC_API_KEY
-askx -p claude-api --full --no-tools "Reply with exactly the word: ok"
-# {"status":"ok","answer":"ok","profile":"claude-api","model":"claude-haiku-5-5","turns":1,"duration_ms":917,"usage":{"promptTokens":93,"completionTokens":4,"totalTokens":97}}
+askx profile create qwen-local --style openai --base-url http://127.0.0.1:18180/v1 --model qwen3.6-35b-a3b
+askx -p qwen-local --full --coretools toolnexus "How many lines are in notes.txt? Use a tool, then answer with just the number."
+# {"status":"ok","answer":"3","profile":"qwen-local","model":"qwen3.6-35b-a3b","turns":2,"duration_ms":2020,"usage":{"promptTokens":3465,"completionTokens":33,"totalTokens":3498,"cacheReadTokens":1738},"tool_calls":[{"name":"bash","ok":true,"decision":"allow","command":"wc -l < notes.txt"}]}
 ```
 
-Set `--cost-per-1m-in` / `--cost-per-1m-out` on a profile to get `cost_usd`; `--max-tokens-budget` / `--max-cost` stop a run with exit 4. Every request is also in the JSONL audit log (`askx audit list`). Details: https://muthuishere.github.io/askx/output/
+The same prompt per harness mode (prompt / cached / output tokens): toolnexus 3,465 / 1,738 / 33; freehand 3,709 / 1,789 / 33; codemode 1,875 / 948 / 43; raw 85 / 59 / 42 (no tool, so it only describes the command). One small task, not a ranking.
+
+Set `--cost-per-1m-in` / `--cost-per-1m-out` on a profile to get `cost_usd`; `--max-tokens-budget` / `--max-cost` stop a run with exit 4. Every request is also in the JSONL audit log (`askx audit list`). Details: https://muthuishere.github.io/askx/tokens/
 
 ## Quickstart
 
@@ -120,9 +121,9 @@ Every profile picks who supplies the built-in tools with `coretools` (profile fi
 
 | mode | what the model gets | choose it when |
 |---|---|---|
-| `toolnexus` (default) | the normal toolkit: read, write, edit, bash, grep, glob, plus MCP and skills | everyday tasks; the safest default; works on weaker models |
-| `freehand` | one `bash` tool plus a history-prune tool, MCP and skills kept; the model manages its own context | shell-centric work and long sessions; strong models |
-| `codemode` | one REPL tool: the model writes JavaScript (`ops.name(args)`, `print()`) that calls the tools; needs node >= 18 or bun | many dependent tool calls in one turn, loops and filtering over tool output |
+| `toolnexus` (default) | the standard toolkit: bash, read, write, edit, grep, glob, webfetch, question, apply_patch, todowrite, plus MCP and skills | everyday tasks; the safest default; works on weaker models |
+| `freehand` | the standard tools plus a `history` tool, MCP and skills kept; the model prunes its own context | long sessions; strong models |
+| `codemode` | `REPL` and `Poll` tools: the model writes JavaScript (`ops.name(args)`, `print()`) that calls the tools; needs node >= 18 or bun | many dependent tool calls in one turn, loops and filtering over tool output |
 | `raw` | no tools | pure analysis (same as `--no-tools`) |
 | `native` | the external CLI's own agent (cli styles only); askx policy and audit do not cover it | you want Codex/Claude/Devin to do the work itself |
 
@@ -185,8 +186,12 @@ https://muthuishere.github.io/askx/ :
 [Harness modes](https://muthuishere.github.io/askx/harness/) ·
 [Sessions](https://muthuishere.github.io/askx/sessions/) ·
 [Attachments](https://muthuishere.github.io/askx/attachments/) ·
-[Output, tokens and cost](https://muthuishere.github.io/askx/output/) ·
+[Tokens, timing and cost](https://muthuishere.github.io/askx/tokens/) ·
+[Structured output](https://muthuishere.github.io/askx/structured-output/) ·
 [Tools, MCP and policy](https://muthuishere.github.io/askx/tools/) ·
+[Output and streaming](https://muthuishere.github.io/askx/output/) ·
+[Automation](https://muthuishere.github.io/askx/automation/) ·
+[Harness measurements (self-run)](https://muthuishere.github.io/askx/measurements/) ·
 [Go library](https://muthuishere.github.io/askx/library/) ·
 [JevX](https://muthuishere.github.io/askx/jevx/) ·
 [CLI and exit codes](https://muthuishere.github.io/askx/reference/) ·

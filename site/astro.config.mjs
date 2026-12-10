@@ -50,21 +50,33 @@ export default defineConfig({
 					label: 'Start',
 					items: [
 						{ label: 'Quick start', slug: 'quickstart' },
-						{ label: 'Models and profiles', slug: 'profiles' },
+						{ label: 'Providers and models', slug: 'profiles' },
 					],
 				},
 				{
-					label: 'Core',
+					label: 'LLM capabilities',
 					items: [
 						{ label: 'Harness modes', slug: 'harness' },
+						{ label: 'Tokens, timing and cost', slug: 'tokens' },
+						{ label: 'Structured output', slug: 'structured-output' },
+						{ label: 'Tools, MCP and policy', slug: 'tools' },
+						{ label: 'Output, streaming and audit', slug: 'output' },
+					],
+				},
+				{
+					label: 'Working with askx',
+					items: [
 						{ label: 'Sessions', slug: 'sessions' },
 						{ label: 'Attachments', slug: 'attachments' },
-						{ label: 'Output, tokens and cost', slug: 'output' },
-						{ label: 'Tools, MCP and policy', slug: 'tools' },
+						{ label: 'Automation and scripting', slug: 'automation' },
 						{ label: 'Go library', slug: 'library' },
 						{ label: 'JevX judgements', slug: 'jevx' },
 						{ label: 'Reusable subagent skills', slug: 'subagents' },
 					],
+				},
+				{
+					label: 'Measurements',
+					items: [{ label: 'Harness measurements (self-run)', slug: 'measurements' }],
 				},
 				{
 					label: 'Reference',
