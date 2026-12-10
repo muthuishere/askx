@@ -9,10 +9,12 @@ description: Subcommands, warm daemon, named templates, audit logs, and exit cod
 askx [ask] [PROMPT...] [flags]
 askx init [--force]
 askx doctor
+askx models [PROFILE]
 askx catalog [--category CAT] [--json]
-askx profile list | show | create | edit | import | remove | use
+askx profile list | show | create | edit | sync [--prune] | import | remove | use
 askx template list | show NAME | path
-askx session list [--long] | delete ID | path
+askx session list [--long] | show ID | rewind ID | drop ID | branch ID NEWID | backups ID | restore ID | delete ID | path
+askx jev ask | is | pick | filter | rank | ...
 askx warm start [--ttl 10m] | status | stop
 askx audit list [-n N] | show ID | path
 askx skill [--profile NAME | --template NAME] [--format skill|claude|codex|opencode]
@@ -20,6 +22,24 @@ askx install [--subagents] [--skills-only] [--dir DIR] [--agents-dir DIR]
 askx uninstall [--subagents] [--dir DIR] [--agents-dir DIR]
 askx help [TOPIC] | version
 ```
+
+## Common run flags
+
+| flag | does |
+|---|---|
+| `-p NAME` | profile to use (`askx profile list`) |
+| `--model ID` | override the profile's model (`askx models PROFILE` lists IDs) |
+| `--coretools MODE` | harness for this call: `toolnexus`, `freehand`, `codemode`, `raw`, `native` ([Harness modes](../harness/)) |
+| `--session ID` | continue a conversation, on any profile ([Sessions](../sessions/)) |
+| `-f FILE`, `--attach SRC` | add files, images, PDFs ([Attachments](../attachments/)) |
+| `--schema FILE\|JSON` | validate the answer against a JSON Schema, with repair retries |
+| `--json`, `--full`, `--stream`, `--stream-json` | output format |
+| `--no-tools`, `--with-mcp FILE`, `--skills-dir DIR` | tools, MCP servers and skills |
+| `--fallback a,b` | fallback profiles for this call |
+| `--max-turns`, `--max-tokens-budget`, `--max-cost` | limits (exit `4`) |
+| `-t NAME`, `-o FILE`, `-v` | template, write answer to a file, diagnostics on stderr |
+
+`askx help` and `askx help TOPIC` (`output tools permissions profiles templates import audit warm exit`) print the full reference.
 
 ## Named templates (`-t NAME`)
 

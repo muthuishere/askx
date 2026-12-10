@@ -1,9 +1,11 @@
 ---
 title: Quick start
-description: Install askx, auto-discover local models and CLIs, and run your first completions.
+description: Install askx v0.3.0, discover the agents and models you already have, and run a first task.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Checked on 2026-12-10 against askx v0.3.0 (release binary from `install.sh`). Model replies will differ from the ones shown.
 
 ## 1. Install
 
@@ -12,73 +14,107 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 ```bash
 curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh
 ```
+Installs the latest release into `~/.local/bin` (set `ASKX_INSTALL_DIR` to change it, `ASKX_VERSION=v0.3.0` to pin it).
 </TabItem>
 <TabItem label="Windows (CMD)">
 ```bat
 curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd && install.cmd
 ```
-</TabItem>
-<TabItem label="npm">
-```bash
-npm install -g @muthuishere/askx
-```
+Windows binaries are built on every release but are **not tested by the author** yet.
 </TabItem>
 <TabItem label="Go">
 ```bash
-go install github.com/muthuishere/askx/cmd/askx@v0.1.0
+go install github.com/muthuishere/askx/cmd/askx@v0.3.0
 ```
+Needs Go 1.27+. A binary built this way reports a development version string in `askx version`; the release binaries report `0.3.0`.
+</TabItem>
+<TabItem label="Binaries">
+Download an archive for macOS (arm64, amd64), Linux (amd64, arm64) or Windows (amd64) from the
+[v0.3.0 release](https://github.com/muthuishere/askx/releases/tag/v0.3.0), check it against `checksums.txt`, and put `askx` on your `PATH`.
 </TabItem>
 </Tabs>
 
-## 2. Discover backends
+There is no npm package yet.
 
-`askx init` probes local Ollama (`127.0.0.1:11434`), local OpenAI-compatible servers, installed coding CLIs (`claude`, `devin`, `opencode`, `copilot`, `gemini`), and standard API key env vars. It writes `key_env` names — never raw secrets — to `~/.config/askx/profiles.yaml` (`0600`).
+```bash
+askx version
+# askx 0.3.0
+```
+
+## 2. Discover what you already have
+
+`askx init` probes a local Ollama (`127.0.0.1:11434`), local OpenAI-compatible servers, installed agent CLIs (Devin, FreeHand, OpenCode, Claude, Copilot, Gemini, Codex, Grok) and standard API key environment variables. It writes `~/.config/askx/profiles.yaml` (mode `0600`) and stores **env var names** (`key_env`), not key values.
 
 ```bash
 askx init
-askx doctor
+askx doctor          # checks every profile: binaries, endpoints, keys, MCP, skills
+askx profile list    # the names you pass to -p
 ```
 
-## 3. Run completions
+Which profiles you get depends on what is installed. On a machine with Claude Code and Codex installed, `profile list` includes `claude-cli` and `codex-cli`; the examples below use those names. Swap in any name from your own list.
+
+Installed a new agent CLI later? `askx profile sync` adds it (and `--prune` removes auto-added profiles whose binary is gone; profiles you wrote are never touched).
+
+## 3. Add an API model (optional)
 
 ```bash
-# Simple prompt
-askx "what is the difference between a mutex and a channel in Go?"
+# any OpenAI-compatible server: Ollama, vLLM, OpenRouter, OpenAI ...
+askx profile create local --style openai --base-url http://127.0.0.1:11434/v1 --model qwen3:4b
 
-# Pipe stdin or attach files
-git diff | askx "write a 1-line commit message"
-askx "summarize in 3 bullets" -f README.md
-
-# Pick a specific profile
-askx -p claude-cli "review this diff for race conditions" -f diff.patch
+# Anthropic Messages API; the key stays in the environment
+askx profile create claude-api --style anthropic --base-url https://api.anthropic.com \
+  --model YOUR_MODEL_ID --key-env ANTHROPIC_API_KEY
 ```
 
-## 4. Validated JSON Schema (`--schema`)
-
-Enforce a JSON Schema across **any** backend (OpenAI, Anthropic, Ollama, ACP, or CLI). If the model emits invalid JSON or misses required fields, `askx` runs an automatic repair loop before returning.
+## 4. Run a task
 
 ```bash
-askx --schema '{"type":"object","properties":{"severity":{"enum":["low","medium","high"]},"summary":{"type":"string"}},"required":["severity","summary"]}' \
-  "classify this error log" -f error.log
+askx -p claude-cli "Reply with exactly the word: ok"
+# ok
+
+git diff | askx -p codex-cli "write a one-line commit message"
+askx -p codex-cli "summarize in 3 bullets" -f README.md
 ```
 
-## 5. Streaming (`--stream` and `--stream-json`)
+Output is plain text by default. Scripts use `--json` (one JSON line), `--full` (adds model, turns, token usage, cost, tool calls) or `--stream-json` (NDJSON events).
 
 ```bash
-# Clean plain-text deltas on stdout (zero ANSI escape codes)
-askx --stream -p ollama "explain Go escape analysis"
-
-# Typed NDJSON events for CI pipelines and orchestrators
-askx --stream-json -p ollama "summarize README.md" -f README.md
+askx -p claude-api --full --no-tools "Reply with exactly the word: ok"
+# {"status":"ok","answer":"ok","profile":"claude-api","model":"claude-haiku-5-5","turns":1,"duration_ms":917,"usage":{"promptTokens":93,"completionTokens":4,"totalTokens":97}}
 ```
 
-`--stream-json` emits one JSON object per line with types `text`, `tool_call`, `tool_result`, `denied`, and `done`.
+API profiles report token usage; agent CLI and ACP profiles report `0`. Details, cost and budgets: [Output, token usage and cost](../output/).
 
-## 6. Multimodal attachments (`-f`)
-
-Attach `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, or `.pdf` files with `-f`. Binary attachments are sent as structured multimodal parts (including native ACP blocks) and base64 payloads are scrubbed from audit logs.
+## 5. Get validated JSON back
 
 ```bash
-askx -p ollama -f screenshot.png "what error is shown on this screen?"
-askx -p hosted -f invoice.pdf "extract invoice number and total as JSON"
+askx -p claude-cli --json --no-tools \
+  --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' \
+  "Is 7 a prime number? Reply as JSON with key ok."
+# {"status":"ok","answer":"{\"ok\":true}","data":{"ok":true}}
 ```
+
+If the answer does not match the schema, askx asks the model to repair it (2 retries by default, `repairs:` per profile).
+
+## 6. Pick a harness for the call
+
+```bash
+askx -p claude-cli --coretools freehand "Use bash to count the files in the current directory. Answer with just the number."
+askx -p claude-cli --coretools codemode "List the files here and say how many there are."
+```
+
+See [Harness modes](../harness/) for what each mode gives the model and when to choose it.
+
+## 7. Continue on another agent
+
+```bash
+askx -p claude-cli --session demo "Remember the codeword pelican. Reply with ok."
+askx -p codex-cli  --session demo "What codeword did I give you? One word."
+# pelican
+```
+
+See [Sessions](../sessions/).
+
+## Exit codes
+
+`0` ok · `1` model/endpoint/tool error · `2` usage · `3` config/profile · `4` stopped by a limit (max turns, budget) · `5` file I/O · `6` policy denied a tool call. Full list: [CLI & exit codes](../reference/).

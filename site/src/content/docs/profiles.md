@@ -7,6 +7,35 @@ description: Configure OpenAI, Anthropic, Ollama, ACP agents, CLI adapters, fall
 
 `${VAR}` values expand in order from process environment → `$ASKX_HOME/.env` → `~/.env`. Common `wfnexus` aliases (`kind`, `endpoint`, `permissionMode`) are accepted alongside native keys.
 
+## Choosing a model or provider
+
+Every call names a profile with `-p NAME`. A profile is one of:
+
+| kind | examples | how askx talks to it |
+|---|---|---|
+| HTTP API | OpenAI, OpenRouter, Ollama, vLLM, any OpenAI-compatible server; Anthropic Messages API | `style: openai` / `style: anthropic` through ToolNexus; askx runs the tools |
+| Native Devin | `devin-cli-grpc` | Devin's own backend in-process, with the credentials `devin /login` stored |
+| ACP agent | `devin-cli-acp`, `opencode-acp`, `freehand-acp`, `grok-acp` | warm JSON-RPC session over stdio |
+| Agent CLI | `claude-cli`, `codex-cli` (`codex exec`), `copilot-cli`, `gemini-cli`, `devin-cli`, or your own command | one subprocess per call |
+| Jev endpoint | `type: jev` | only for `askx jev` ([JevX](../jevx/)) |
+
+`askx init` and `askx profile sync` create profiles for the agent CLIs they find (marked `managed: auto`; `sync --prune` removes only those). `askx models PROFILE` lists model IDs where the backend can report them.
+
+### Built-in style names
+
+`devin-grpc`, `devin-acp`, `devin-cli`, `claude-acp`, `claude-cli`, `copilot-acp`, `copilot-cli`, `opencode-acp`, `freehand-acp`, `codex-cli`, `gemini-cli`, `openai`, `anthropic`. The older spellings (`devin`, `acp` + `preset`, `cli` + `preset`) remain as aliases. Your own connection files go in `$ASKX_HOME/styles/*.yaml`.
+
+### Other per-profile settings
+
+- `coretools:` the default harness ([Harness modes](../harness/)).
+- `soul:` a markdown file used as the system prompt (`souls/reviewer.md`).
+- `key_env:` the name of the environment variable holding the key. `askx init` only ever writes names. (`token:` also accepts a raw value or a `${VAR}` reference; a raw value is stored in the `0600` file.)
+
+```bash
+askx profile create local --style openai --base-url http://127.0.0.1:11434/v1 --model qwen3:4b
+askx profile create reviewer --style codex-cli --coretools freehand --soul souls/reviewer.md
+```
+
 ## Example `profiles.yaml`
 
 ```yaml

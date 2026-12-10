@@ -6,43 +6,31 @@ import '@fontsource-variable/jetbrains-mono';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const repo = 'https://github.com/muthuishere/askx';
 const raw = 'https://raw.githubusercontent.com/muthuishere/askx/main';
+const version = 'v0.3.0';
 
 const installSh = `curl -fsSL ${raw}/install.sh | sh`;
 const installCmd = `curl -fsSL ${raw}/install.cmd -o install.cmd && install.cmd`;
-const installNpm = `npm install -g @muthuishere/askx`;
-const installGo = `go install github.com/muthuishere/askx/cmd/askx@v0.3.0`;
+const installGo = `go install github.com/muthuishere/askx/cmd/askx@${version}`;
+const installBin = `# macOS arm64/amd64, Linux amd64/arm64, Windows amd64 + checksums.txt
+${repo}/releases/tag/${version}`;
 
-const specs = [
-	{ label: 'Harness modes', body: 'Per call: --coretools toolnexus (standard), freehand, codemode (needs node 18+ or bun), raw or native, using ToolNexus v0.32.0.' },
-	{ label: 'Sessions', body: 'One session ID works across profiles. askx session show, rewind, drop, branch, backups and restore edit history safely (preview first, backup before changes).' },
-	{ label: 'Attachments', body: '--attach takes a path, https URL, data URI, stdin or a base64 file. URL fetch is bounded and refuses private addresses by default. Unsupported backends fail with an explicit error.' },
-	{ label: 'Discovery', body: 'askx profile sync finds installed CLIs (Devin, Codex via codex exec, Claude, Gemini, Copilot, OpenCode, Grok) and writes profiles.' },
-	{ label: 'Known limits', body: 'No image input on native Devin or claude-cli; opencode ACP rejects images (upstream issue); Windows binaries are untested; no performance claims are made.' },
-	{
-		label: 'Backends',
-		body: 'OpenAI-compatible HTTP endpoints (OpenAI, Ollama, vLLM, OpenRouter), Anthropic Messages API, warm ACP sessions (Devin, OpenCode), and CLI adapters (Claude, Devin, OpenCode, Copilot, Gemini, or any custom command).',
-	},
-	{
-		label: 'Host-owned tools',
-		body: 'read, write, edit, glob, grep, bash, MCP servers, and skills run inside your host Toolkit — never delegated blindly to the remote agent.',
-	},
-	{
-		label: 'Validated JSON Schema',
-		body: '--schema FILE|JSON enforces a JSON Schema across every backend with an automatic repair loop. Downstream scripts never receive unvalidated output.',
-	},
-	{
-		label: 'Reusable subagent skills',
-		body: 'Annotate any profile or template with category, description, when_to_use, and tags. Run askx install --subagents to export standard SKILL.md files that Claude Code, Codex, Devin, and ~/.agents/skills route to automatically.',
-	},
-	{
-		label: 'Fallbacks & budgets',
-		body: 'fallback: [ollama, claude-cli, openai] fails over on connection, timeout, 429/5xx, or credit errors — never on policy denial (exit 6). --max-tokens-budget and --max-cost hard-stop cleanly with exit 4.',
-	},
-	{
-		label: 'Warm daemon & Go library',
-		body: 'askx warm start keeps ACP and stream-json CLI sessions warm over 0600 local IPC. Or skip the CLI and import github.com/muthuishere/askx directly in pure Go (CGO_ENABLED=0).',
-	},
+const why = [
+	{ label: 'Model choice', body: 'One profiles.yaml for OpenAI-compatible APIs (OpenAI, OpenRouter, Ollama, vLLM), the Anthropic API, native Devin, ACP agents (Devin, OpenCode, FreeHand, Grok) and installed agent CLIs (Codex via codex exec, Claude, Gemini, Copilot). Pick one per call with -p NAME.' },
+	{ label: 'Harness choice', body: 'Per call, choose how the model works: the standard ToolNexus toolkit, Freehand (one bash tool, model-managed context), CodeMode (the model writes JavaScript that calls tools), raw (no tools) or native (the CLI\'s own agent).' },
+	{ label: 'Portable sessions', body: 'One --session ID continues on any profile: start with Claude Code, continue with Codex. Show, rewind, drop, branch and restore history, with a preview and a backup before every edit.' },
+	{ label: 'Host-owned tools', body: 'Tools, MCP servers and skills run on your machine under askx policy: workdir confinement, a destructive-command deny list (exit 6), budgets and a JSONL audit log, whichever backend answers (except native mode).' },
+	{ label: 'Scriptable', body: 'Plain text, --json, --full or --stream-json output; --schema validates the answer against a JSON Schema with repair retries; fallback chains; a fixed exit-code contract 0–6.' },
+	{ label: 'Go library', body: 'The same engine as an importable Go package: Ask, AskStream, sessions, attachments, harness selection. Pure Go, CGO_ENABLED=0.' },
 ];
+
+const modes = [
+	{ mode: 'toolnexus', gets: 'read, write, edit, bash, grep, glob, plus MCP and skills', when: 'everyday tasks; the safest default; works with weaker models' },
+	{ mode: 'freehand', gets: 'one bash tool and a history-prune tool; MCP and skills kept; the model manages its own context', when: 'shell-centric work and long sessions on strong models' },
+	{ mode: 'codemode', gets: 'one REPL tool: the model writes JavaScript that calls the tools (needs node 18+ or bun)', when: 'many dependent tool calls in one turn; loops and filtering over tool output' },
+	{ mode: 'raw', gets: 'no tools', when: 'pure analysis' },
+	{ mode: 'native', gets: 'the external CLI\'s own agent (cli styles only); askx policy and audit do not cover it', when: 'you want Codex, Claude or Devin to do the work their own way' },
+];
+
 ---
 
 <!doctype html>
@@ -50,15 +38,15 @@ const specs = [
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>askx — One CLI and Go library for every model, ACP agent, and coding CLI</title>
+		<title>AskX — headless coding-agent CLI and Go library: your model, your harness</title>
 		<meta
 			name="description"
-			content="Swap OpenAI, Anthropic, Ollama, Devin ACP, OpenCode ACP, and Claude / Copilot / Gemini CLI in one profiles.yaml while keeping tools, MCP, skills, schemas, budgets, and guardrails on the host."
+			content="AskX is an MIT-licensed headless coding-agent CLI and Go library. Choose the model or agent per call (OpenAI-compatible and Anthropic APIs, Devin, ACP agents, Codex, Claude, OpenCode) and the tool harness (standard, Freehand, CodeMode), with portable sessions, attachments, JSON Schema output and audit logs."
 		/>
-		<meta property="og:title" content="askx" />
+		<meta property="og:title" content="AskX" />
 		<meta
 			property="og:description"
-			content="One CLI and Go library across HTTP LLM APIs, ACP agents, and coding CLIs — with host-owned tools, MCP, skills, JSON Schema validation, reusable subagent skills, and audit logs."
+			content="Headless coding-agent CLI and Go library: your model, your harness, one command. MIT."
 		/>
 		<meta property="og:type" content="website" />
 		<meta property="og:url" content="https://muthuishere.github.io/askx/" />
@@ -415,6 +403,50 @@ const specs = [
 				color: var(--ink);
 			}
 
+			.note {
+				font-size: 14px;
+				color: var(--grey);
+				margin: 10px 0 0;
+			}
+
+			.table-wrap {
+				overflow-x: auto;
+				margin: 18px 0 12px;
+			}
+
+			table.grid {
+				width: 100%;
+				border-collapse: collapse;
+				font-size: 14.5px;
+				line-height: 1.45;
+			}
+
+			table.grid th,
+			table.grid td {
+				text-align: left;
+				vertical-align: top;
+				padding: 9px 10px;
+				border-bottom: 1px solid var(--rule);
+			}
+
+			table.grid thead th {
+				font-family: var(--mono);
+				font-size: 12.5px;
+				font-weight: 600;
+				color: var(--ink);
+				border-bottom: 1px solid var(--ink);
+			}
+
+			table.grid tbody th {
+				font-weight: 600;
+				color: var(--ink);
+				white-space: nowrap;
+			}
+
+			table.grid code {
+				font-size: 0.9em;
+			}
+
 			@media (max-width: 640px) {
 				main {
 					padding: 40px 18px 64px;
@@ -437,8 +469,8 @@ const specs = [
 				<a class="wordmark" href={`${base}/`}>askx</a>
 				<nav class="nav" aria-label="Primary">
 					<a href={`${base}/quickstart/`}>Quick start</a>
-					<a href={`${base}/profiles/`}>Profiles</a>
-					<a href={`${base}/subagents/`}>Subagents</a>
+					<a href={`${base}/output/`}>Tokens &amp; output</a>
+					<a href={`${base}/harness/`}>Harness modes</a>
 					<a href={`${base}/library/`}>Go library</a>
 					<a href={`${base}/reference/`}>Reference</a>
 					<a href={repo}>GitHub</a>
@@ -448,26 +480,27 @@ const specs = [
 
 		<main>
 			<header class="hero">
-				<p class="kicker">CLI &amp; Go library · v0.1.0</p>
-				<h1>One harness for every model, ACP agent, and coding CLI.</h1>
+				<p class="kicker">Headless coding-agent CLI &amp; Go library · {version} · MIT</p>
+				<h1>Your model, your harness, one command.</h1>
 				<p class="lede">
-					Swap OpenAI, Anthropic, Ollama, Devin ACP, OpenCode ACP, and Claude, Copilot, or Gemini CLI
-					in one <code>profiles.yaml</code> — while tools, MCP servers, skills, JSON schemas,
-					budgets, and policy guardrails stay on the host.
+					AskX runs coding tasks from the shell, scripts and Go code. One <code>profiles.yaml</code>
+					points it at an OpenAI-compatible or Anthropic API, native Devin, an ACP agent, or an agent
+					CLI you already have, such as Codex, Claude Code or OpenCode. For each call you also choose
+					the tool harness: standard ToolNexus tools, Freehand or CodeMode.
 				</p>
 
 				<div class="facts">
-					<span><b>macOS · Linux · Windows</b></span>
-					<span><b>CGO_ENABLED=0</b> static binary</span>
+					<span><b>macOS · Linux</b> (Windows built, untested)</span>
+					<span><b>static Go binary</b></span>
 					<span><b>exit 0–6</b> contract</span>
-					<span><b>Apache-2.0</b></span>
+					<span><b>MIT</b> · by Muthuishere</span>
 				</div>
 
 				<div class="actions">
 					<a class="btn" href={`${base}/quickstart/`}>Read the quick start</a>
-					<a class="link" href={`${base}/library/`}>Go library</a>
+					<a class="link" href={`${base}/harness/`}>Harness modes</a>
 					<a class="link" href={repo}>GitHub</a>
-					<a class="link" href={`${repo}/releases/tag/v0.1.0`}>Release v0.1.0</a>
+					<a class="link" href={`${repo}/releases/tag/${version}`}>Release {version}</a>
 				</div>
 
 				<div class="install">
@@ -475,40 +508,43 @@ const specs = [
 						<div class="tabs" role="tablist" aria-label="Install methods">
 							<button class="tab" role="tab" aria-selected="true" data-tab="sh" type="button">macOS / Linux</button>
 							<button class="tab" role="tab" aria-selected="false" data-tab="cmd" type="button">Windows (CMD)</button>
-							<button class="tab" role="tab" aria-selected="false" data-tab="npm" type="button">npm</button>
 							<button class="tab" role="tab" aria-selected="false" data-tab="go" type="button">Go</button>
+							<button class="tab" role="tab" aria-selected="false" data-tab="bin" type="button">Binaries</button>
 						</div>
 						<button class="copy-btn" id="copy-install" type="button">Copy</button>
 					</div>
 					<pre data-panel="sh">{installSh}</pre>
 					<pre data-panel="cmd" hidden>{installCmd}</pre>
-					<pre data-panel="npm" hidden>{installNpm}</pre>
 					<pre data-panel="go" hidden>{installGo}</pre>
+					<pre data-panel="bin" hidden>{installBin}</pre>
 				</div>
+				<p class="note">No npm package is published yet.</p>
 			</header>
 
-			<h2>What it looks like in practice</h2>
+			<h2>Quick start</h2>
 			<p>
-				Discover local Ollama models, installed coding CLIs, and API key environment variables once.
-				Everything after that uses the same flags, exit codes, and audit log regardless of which
-				backend answers.
+				<code>askx init</code> finds local model servers, installed agent CLIs and API key variables
+				and writes a profile for each (key variable names only). Then every call uses the same flags,
+				output formats and exit codes, whichever backend answers.
 			</p>
 			<pre class="block">{`askx init && askx doctor
+askx profile list                        # e.g. claude-cli, codex-cli, opencode-acp ...
 
-askx "summarize in 3 bullets" -f README.md
-askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check"
-askx --stream-json -p ollama "explain this diff"
-askx -p ollama -f screenshot.png "what error is on this screen?"`}</pre>
+askx -p claude-cli "Reply with exactly the word: ok"
+git diff | askx -p codex-cli "write a one-line commit message"
+askx -p claude-cli --json --no-tools \\
+  --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' \\
+  "Is 7 a prime number?"
+# {"status":"ok","answer":"{\\"ok\\":true}","data":{"ok":true}}`}</pre>
 
-			<h2>Architecture</h2>
+			<h2>Why AskX</h2>
 			<p>
-				Most tools force a split between Unix pipe CLIs that only call HTTP APIs and vendor coding
-				agents that own their own tools, flags, and permissions. <code>askx</code> keeps the harness
-				local and swaps only the model or agent behind <code>-p NAME</code>.
+				In AskX the model is a profile, the harness is a flag, and there is no UI: one command in,
+				one answer and an exit code out. That makes it a fit for scripts, CI and other agents that
+				delegate work.
 			</p>
-
 			<dl class="spec">
-				{specs.map((item) => (
+				{why.map((item) => (
 					<div class="spec-row">
 						<dt>{item.label}</dt>
 						<dd>{item.body}</dd>
@@ -516,64 +552,138 @@ askx -p ollama -f screenshot.png "what error is on this screen?"`}</pre>
 				))}
 			</dl>
 
-			<h2>One profiles.yaml, reusable as subagent skills</h2>
+
+			<h2>Choose the model or provider</h2>
 			<p>
-				Profiles live in <code>~/.config/askx/profiles.yaml</code> (mode <code>0600</code>). API keys
-				are referenced by environment variable name, never stored raw. Annotate any profile with
-				<code>category</code>, <code>description</code>, and <code>when_to_use</code>, then run
-				<code>askx install --subagents</code> so your main coding agent knows when to delegate to it.
+				A profile is an HTTP API, native Devin, an ACP agent or an agent CLI. <code>askx profile sync</code>
+				adds profiles for agent CLIs installed later. A <code>fallback</code> list moves to the next
+				profile on connection, timeout, 429/5xx or credit errors, never on a policy denial.
 			</p>
-			<pre class="block">{`default_profile: ollama
-profiles:
-  log-triage:
-    endpoint: http://127.0.0.1:11434/v1
-    style: openai
-    model: qwen3.5:4b
-    category: ops
-    description: Triage build and test logs into root cause and fix
-    when_to_use: When a CI or test log exceeds 200 lines
-    tags: [logs, ci, cheap]
-    fallback: [claude-cli]
+			<pre class="block">{`askx profile create local --style openai --base-url http://127.0.0.1:11434/v1 --model qwen3:4b
+askx profile create claude-api --style anthropic --base-url https://api.anthropic.com --model claude-haiku-5-5 --key-env ANTHROPIC_API_KEY
+askx profile sync                         # pick up newly installed agent CLIs
+askx models devin-cli-grpc                # list model ids a profile can use`}</pre>
+			<p><a href={`${base}/profiles/`}>Models and profiles →</a></p>
 
-  claude-cli:
-    style: cli
-    preset: claude
-    model: haiku
-    mcp_config: ~/mcp.json`}</pre>
+			<h2>Harness modes</h2>
+			<p>
+				<code>--coretools MODE</code> picks the harness per call (or <code>coretools:</code> per profile).
+				The three tool harnesses come from ToolNexus Go v0.32.0 and work with every backend style,
+				because askx runs the tools; askx policy, budgets and audit apply to them.
+			</p>
+			<div class="table-wrap">
+				<table class="grid">
+					<thead><tr><th>mode</th><th>what the model gets</th><th>choose it when</th></tr></thead>
+					<tbody>
+						{modes.map((m) => (
+							<tr><th scope="row"><code>{m.mode}</code></th><td>{m.gets}</td><td>{m.when}</td></tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+			<pre class="block">{`askx -p claude-cli --coretools freehand "count the files in this directory"
+askx -p claude-cli --coretools codemode --with-mcp mcp.json "call every tool and summarize"`}</pre>
+			<p><a href={`${base}/harness/`}>Harness modes →</a></p>
 
-			<h2>Honest limits</h2>
+			<h2>Sessions that move between agents</h2>
+			<p>
+				A session ID is not tied to a profile: askx stores the transcript and replays it to whichever
+				backend answers next. Edits preview first and write a backup before they apply. Rewinding
+				changes the conversation only, not files or commands already run.
+			</p>
+			<pre class="block">{`askx -p claude-cli --session demo "Remember the codeword pelican. Reply with ok."
+askx -p codex-cli  --session demo "What codeword did I give you? One word."
+# pelican
+askx session show demo
+askx session rewind demo --turn 1          # preview; add --yes to apply
+askx session branch demo demo-alt --to 1`}</pre>
+			<p><a href={`${base}/sessions/`}>Sessions →</a></p>
+
+			<h2>Attachments</h2>
+			<p>
+				<code>--attach</code> takes an image or PDF from a path, an https URL, a data URI, stdin
+				(<code>-</code>) or a base64 file (<code>b64:FILE</code>). Content is checked against the file
+				type, URL fetches are bounded and refuse private addresses by default, and a backend that
+				cannot take images fails with an explicit error instead of dropping the file.
+			</p>
+			<pre class="block">{`askx -p codex-cli --attach shot.png "Describe this image in at most six words."
+cat shot.png | askx -p codex-cli --attach - "What is on this screen?"`}</pre>
+			<p><a href={`${base}/attachments/`}>Attachments and backend support →</a></p>
+
+			<h2>Go library</h2>
+			<pre class="block">{`go get github.com/muthuishere/askx@${version}
+
+res, err := askx.Ask(ctx, askx.Request{
+    Profile:   "codex-cli",
+    Prompt:    "Summarize README.md",
+    Files:     []string{"README.md"},
+    CoreTools: "freehand",
+    Session:   "docs-review",
+    Schema:    \`{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}\`,
+})`}</pre>
+			<p><a href={`${base}/library/`}>Go library →</a></p>
+
+			<h2>JevX judgements</h2>
+			<p>
+				<code>askx jev</code> asks a Jev decision endpoint for yes/no, pick-one, rank and filter
+				answers. A profile with <code>type: jev</code> holds the endpoint; the standalone
+				<code>jevx</code> binary ships too.
+			</p>
+			<pre class="block">{`askx jev is -p judge "is this migration reversible?" -f migration.sql`}</pre>
+			<p><a href={`${base}/jevx/`}>JevX →</a></p>
+
+			<h2>Token usage, cost and budgets</h2>
+			<p>
+				<code>--full</code> adds the profile, model, turns, token usage, cost and every tool call to the
+				JSON answer. API profiles report tokens; agent CLI and ACP profiles report <code>0</code>.
+				Set prices per profile to get <code>cost_usd</code>; set a budget to stop a run with exit 4.
+			</p>
+			<pre class="block">{`askx -p claude-api --full "How many files are in the current directory? Use a tool, then answer with just the number."
+{"status":"ok","answer":"80","profile":"claude-api","model":"claude-haiku-5-5","turns":2,
+ "usage":{"promptTokens":4741,"completionTokens":96,"totalTokens":4837},
+ "tool_calls":[{"name":"bash","ok":true,"decision":"allow","command":"find . -maxdepth 1 -type f | wc -l"}], ...}
+
+askx -p openrouter --full --max-tokens-budget 200 "List the files, read out.txt, then summarize."
+{"status":"error","error":"budget exceeded: 833 tokens > max_tokens_budget 200 (stopped after 1 turn(s))",
+ "reason":"budget_exceeded", ...}            # exit 4`}</pre>
+			<p><a href={`${base}/output/`}>Output, token usage and cost →</a></p>
+
+			<h2>Known limits</h2>
 			<ul class="plain">
+				<li>Headless only: no interactive chat or TUI.</li>
 				<li>
-					<code>askx</code> is a scripted, headless harness — not an interactive terminal chat TUI.
-					If you want an interactive chat browser, use <code>claude</code> or <code>aichat</code>.
+					No image input on native Devin or <code>claude-cli</code>; <code>opencode-acp</code> rejects
+					image blocks (reported upstream). OpenAI/Anthropic image parts are unit-tested only.
 				</li>
-				<li>
-					Multimodal <code>-f</code> attachments depend on the target model supporting vision or PDF
-					inputs; text-only Ollama models will reject image bytes.
-				</li>
-				<li>
-					A policy denial (exit <code>6</code>) always hard-stops the run and never triggers a
-					fallback profile, by design.
-				</li>
+				<li>Windows binaries are built but untested by the author. CodeMode needs node 18+ or bun.</li>
+				<li>Token counts are reported by API profiles only; agent CLI, ACP and native Devin profiles report 0.</li>
+				<li>In <code>native</code> mode the external CLI runs its own tools; askx policy and audit do not see them.</li>
+				<li>No npm package yet: install with <code>install.sh</code>, a release binary or <code>go install</code>.</li>
 			</ul>
 
 			<h2>Documentation</h2>
 			<div class="doc-links">
 				<a href={`${base}/quickstart/`}>Quick start →</a>
-				<a href={`${base}/profiles/`}>profiles.yaml →</a>
-				<a href={`${base}/subagents/`}>Subagent skills →</a>
+				<a href={`${base}/profiles/`}>Models and profiles →</a>
+				<a href={`${base}/harness/`}>Harness modes →</a>
+				<a href={`${base}/sessions/`}>Sessions →</a>
+				<a href={`${base}/attachments/`}>Attachments →</a>
+				<a href={`${base}/output/`}>Tokens &amp; output →</a>
+				<a href={`${base}/tools/`}>Tools, MCP &amp; policy →</a>
 				<a href={`${base}/library/`}>Go library →</a>
+				<a href={`${base}/jevx/`}>JevX →</a>
+				<a href={`${base}/subagents/`}>Subagent skills →</a>
 				<a href={`${base}/reference/`}>CLI &amp; exit codes →</a>
-				<a href={`${base}/compare/`}>Comparison →</a>
+				<a href={`${base}/limitations/`}>Limitations →</a>
 				<a href={`${base}/llms.txt`}>llms.txt →</a>
 			</div>
 
 			<footer>
-				<span>askx · built on <a href="https://github.com/muthuishere/toolnexus">ToolNexus</a></span>
+				<span>askx by Muthuishere · MIT · built on <a href="https://github.com/muthuishere/toolnexus">ToolNexus</a></span>
 				<span>
 					<a href={repo}>GitHub</a> ·
-					<a href={`${repo}/releases/tag/v0.1.0`}>v0.1.0</a> ·
-					<a href="https://pkg.go.dev/github.com/muthuishere/askx@v0.1.0">pkg.go.dev</a>
+					<a href={`${repo}/releases/tag/${version}`}>{version}</a> ·
+					<a href={`https://pkg.go.dev/github.com/muthuishere/askx@${version}`}>pkg.go.dev</a>
 				</span>
 			</footer>
 		</main>

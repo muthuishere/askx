@@ -6,9 +6,9 @@
 
 AskX by Muthuishere is open source (MIT).
 
-**One completion CLI and Go library across OpenAI, Anthropic, Ollama, ACP agents (`devin`, `opencode`), and custom CLI adapters (`claude`, `devin`, `opencode`, `copilot`, `gemini`)** — with host-owned tools, MCP servers, skills, validated JSON Schema output, fallback chains, streaming, multimodal attachments, warm sessions, permission guardrails, and JSONL audit logs.
+**A headless coding-agent CLI and Go library where you choose the model and the harness.** One `profiles.yaml` points AskX at OpenAI-compatible or Anthropic APIs, native Devin, ACP agents (Devin, OpenCode, FreeHand, Grok) or agent CLIs you already have (Codex via `codex exec`, Claude, Gemini, Copilot, OpenCode). Per call, `--coretools` picks the tool harness: standard ToolNexus tools, Freehand or CodeMode. Sessions move between profiles; tools, MCP servers and skills run on the host under AskX policy, with JSON Schema output, fallbacks, budgets and a JSONL audit log.
 
-Built on [ToolNexus](https://github.com/muthuishere/toolnexus). Single static `CGO_ENABLED=0` binary for **macOS, Linux, and Windows**.
+Built on [ToolNexus](https://github.com/muthuishere/toolnexus) v0.32.0. Single static `CGO_ENABLED=0` binary for macOS and Linux (Windows binaries are built but untested).
 
 Docs site: **https://muthuishere.github.io/askx/**
 
@@ -26,32 +26,67 @@ curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | 
 curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd && install.cmd
 ```
 
-**npm (macOS, Linux, Windows):**
-```sh
-npm install -g @muthuishere/askx
-```
-
 **Go:**
 ```sh
 go install github.com/muthuishere/askx/cmd/askx@v0.3.0
 ```
+(A `go install` build reports a development string in `askx version`; release binaries report `0.3.0`.)
+
+There is no npm package yet.
 
 Then run:
 ```sh
 askx init && askx doctor    # auto-discovers Ollama, installed CLIs & API keys
 ```
 
-Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`), and Windows (`amd64`) are on the [Releases page](https://github.com/muthuishere/askx/releases/latest).
+Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`), and Windows (`amd64`, untested) with `checksums.txt` are on the [Releases page](https://github.com/muthuishere/askx/releases/latest).
+
+## Why AskX
+
+- **Model choice:** any profile per call (`-p NAME`): HTTP APIs, local servers, native Devin, ACP agents, agent CLIs. `askx profile sync` adds CLIs installed later.
+- **Harness choice:** `--coretools toolnexus|freehand|codemode|raw|native` per call or per profile (see below).
+- **Portable sessions:** one `--session ID` continues on any profile, with show/rewind/drop/branch/backups/restore.
+- **Host-owned tools and policy:** workdir confinement, destructive-command deny list (exit 6), budgets (exit 4), JSONL audit, whichever backend answers (except `native`).
+- **Scriptable:** plain text, `--json`, `--full`, `--stream-json`, `--schema` with repair, exit codes 0–6, and a Go library.
+
+AskX is headless: one task per call, no interactive TUI. It can use installed agent CLIs such as `claude`, `codex exec` and `opencode` as backends.
+
+## Token usage, cost and budgets
+
+`--full` adds profile, model, turns, token usage, cost and tool calls to the JSON answer. API profiles (`openai`, `anthropic` styles) report tokens; agent CLI, ACP and native Devin profiles report `0`. Real run (v0.3.0, 2026-12-10):
+
+```sh
+askx profile create claude-api --style anthropic --base-url https://api.anthropic.com \
+  --model claude-haiku-5-5 --key-env ANTHROPIC_API_KEY
+askx -p claude-api --full --no-tools "Reply with exactly the word: ok"
+# {"status":"ok","answer":"ok","profile":"claude-api","model":"claude-haiku-5-5","turns":1,"duration_ms":917,"usage":{"promptTokens":93,"completionTokens":4,"totalTokens":97}}
+```
+
+Set `--cost-per-1m-in` / `--cost-per-1m-out` on a profile to get `cost_usd`; `--max-tokens-budget` / `--max-cost` stop a run with exit 4. Every request is also in the JSONL audit log (`askx audit list`). Details: https://muthuishere.github.io/askx/output/
 
 ## Quickstart
+
+Checked 2026-12-10 with the v0.3.0 release binary; profile names come from `askx profile list` on your machine.
+
+```sh
+askx init && askx doctor && askx profile list
+askx -p claude-cli "Reply with exactly the word: ok"
+askx -p codex-cli --attach shot.png "Describe this image in at most six words."
+askx -p claude-cli --session demo "Remember the codeword pelican. Reply with ok."
+askx -p codex-cli  --session demo "What codeword did I give you? One word."   # pelican
+askx -p claude-cli --coretools freehand "count the files in this directory"
+askx profile create local --style openai --base-url http://127.0.0.1:11434/v1 --model qwen3:4b
+```
+
+More:
 
 ```sh
 askx "summarize in 3 bullets" -f notes.md                    # plain text answer
 askx --json "summarize in 3 bullets" -f notes.md             # {"status":"ok","answer":"..."}
 askx --full "rename Foo to Bar in src/foo.go"                # JSON with tool calls, usage, timing
 askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check"
-askx --stream-json -p ollama "explain this diff"             # clean NDJSON events for CI
-askx -p ollama -f screenshot.png "what is on this screen?"   # multimodal image & PDF attachments
+askx --stream-json -p local "explain this diff"             # clean NDJSON events for CI
+askx -p codex-cli -f screenshot.png "what is on this screen?" # image & PDF attachments
 askx --style devin "rename Foo to Bar in src/foo.go"         # native Devin backend, tools included
 askx -t pr-review -f diff.patch                              # named prompt templates
 askx warm start --ttl 10m                                    # keep ACP/CLI sessions warm
@@ -75,7 +110,7 @@ askx "write a README for this package" -f main.go -o README.md
   `--attach SRC` takes a path, https URL, data URI, `-` (stdin) or `b64:FILE`; library vs CLI: `docs/LIBRARY.md`.
 - **Named templates (`-t NAME`)**: reusable `~/.config/askx/templates/*.md` files with optional YAML frontmatter (`profile`, `schema`, `tools`, `system`, `max_turns`).
 - **Cross-platform warm daemon (`askx warm`)**: keeps local ACP/CLI sessions warm across separate CLI calls over `0600` IPC (Unix socket on macOS/Linux, authenticated loopback TCP on Windows).
-- **Reusable subagent catalog & agent skill export**: annotate profiles/templates with `category`, `description`, `when_to_use`, and `tags`; inspect with `askx catalog [--category CAT]`, render with `askx skill --profile NAME`, and export every annotated profile as a standard `askx-<name>/SKILL.md` via `askx install --subagents` so Claude Code, Devin, Codex, OpenCode, and Antigravity auto-route to your specialist subagents.
+- **Reusable subagent catalog & agent skill export**: annotate profiles/templates with `category`, `description`, `when_to_use`, and `tags`; inspect with `askx catalog [--category CAT]`, render with `askx skill --profile NAME`, and export every annotated profile as a standard `askx-<name>/SKILL.md` via `askx install --subagents` so Claude Code, Devin, Codex, OpenCode and Antigravity can delegate to your specialist subagents.
 - **Guardrails, budgets & audit**: workdir symlink/hardlink confinement, destructive-command deny-list (hard stop exit 6), `--max-tokens-budget` / `--max-cost` (exit 4), and JSONL audit logs with partial usage preserved on aborts.
 
 
@@ -135,10 +170,27 @@ See [examples/library/main.go](examples/library/main.go).
 - Local release build: `task release:snapshot`.
 
 ## Limitations
-- Image input is not supported on native Devin, `claude-cli` or other text-only CLI adapters (explicit error); `opencode-acp` rejects image blocks upstream (toolnexus#285). OpenAI/Anthropic image parts are unit-tested only.
+- Image input is not supported on native Devin, `claude-cli` or other text-only CLI adapters (explicit error); `opencode-acp` rejects image blocks upstream (toolnexus#285). OpenAI-compatible and Anthropic image input was checked live on 2026-12-10 (OpenRouter `openai/gpt-4o-mini`, Anthropic API).
 - Windows binaries are built but untested by the author. CodeMode needs node 18+ or bun.
+- Token counts are not available from native Devin.
+- In `native` mode the external CLI runs its own tools; AskX policy and audit do not see them.
 - No performance, benchmark or uniqueness claims are made. `bench/` is an internal engineering script, not a published result.
 - Docs: `docs/PROFILES.md`, `docs/SESSIONS.md`, `docs/IMAGES.md`, `docs/LIBRARY.md`. License: MIT.
+
+## Documentation
+
+https://muthuishere.github.io/askx/ :
+[Quick start](https://muthuishere.github.io/askx/quickstart/) ·
+[Models and profiles](https://muthuishere.github.io/askx/profiles/) ·
+[Harness modes](https://muthuishere.github.io/askx/harness/) ·
+[Sessions](https://muthuishere.github.io/askx/sessions/) ·
+[Attachments](https://muthuishere.github.io/askx/attachments/) ·
+[Output, tokens and cost](https://muthuishere.github.io/askx/output/) ·
+[Tools, MCP and policy](https://muthuishere.github.io/askx/tools/) ·
+[Go library](https://muthuishere.github.io/askx/library/) ·
+[JevX](https://muthuishere.github.io/askx/jevx/) ·
+[CLI and exit codes](https://muthuishere.github.io/askx/reference/) ·
+[Limitations](https://muthuishere.github.io/askx/limitations/)
 
 ## JevX inside AskX
 The JevX judgement CLI (yes/no, pick, rank, filter) now lives here: `askx jev is|pick|rank|filter|ask ...` (and the `jevx` binary). A profile with `type: jev` points at a Jev endpoint; its `style` is the Jev format (`typesafe` or `cloudflare`). See `docs/JEVX-CONSOLIDATION.md` and `docs/jevx/`.

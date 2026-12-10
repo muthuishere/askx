@@ -15,7 +15,7 @@ export default defineConfig({
 		starlight({
 			title: 'askx',
 			description:
-				'One CLI and Go library for OpenAI, Anthropic, Ollama, ACP agents (Devin, OpenCode), and coding CLIs (Claude, Copilot, Gemini).',
+				'Headless coding-agent CLI and Go library: choose the model or agent per call (OpenAI-compatible and Anthropic APIs, Devin, ACP agents, Codex, Claude, OpenCode and other CLIs) and the tool harness (standard, Freehand, CodeMode).',
 			head: [
 				{
 					tag: 'script',
@@ -30,7 +30,7 @@ export default defineConfig({
 				starlightLlmsTxt({
 					projectName: 'askx',
 					description:
-						'One static Go binary and importable Go library across HTTP LLM APIs, ACP agents, and local coding CLIs — keeping tools, MCP servers, skills, JSON Schema validation, fallback chains, budgets, and policy guardrails on the host.',
+						'AskX (MIT): a headless coding-agent CLI and Go library on ToolNexus. One profiles.yaml for OpenAI-compatible and Anthropic APIs, native Devin, ACP agents and agent CLIs; per-call harness modes (toolnexus, freehand, codemode, raw, native); portable sessions; image/PDF attachments; JSON Schema output; fallbacks, budgets, policy and audit. Token usage and cost in --full output for API profiles.',
 				}),
 			],
 			customCss: [
@@ -50,21 +50,27 @@ export default defineConfig({
 					label: 'Start',
 					items: [
 						{ label: 'Quick start', slug: 'quickstart' },
-						{ label: 'profiles.yaml', slug: 'profiles' },
+						{ label: 'Models and profiles', slug: 'profiles' },
 					],
 				},
 				{
 					label: 'Core',
 					items: [
-						{ label: 'Reusable subagent skills', slug: 'subagents' },
+						{ label: 'Harness modes', slug: 'harness' },
+						{ label: 'Sessions', slug: 'sessions' },
+						{ label: 'Attachments', slug: 'attachments' },
+						{ label: 'Output, tokens and cost', slug: 'output' },
+						{ label: 'Tools, MCP and policy', slug: 'tools' },
 						{ label: 'Go library', slug: 'library' },
+						{ label: 'JevX judgements', slug: 'jevx' },
+						{ label: 'Reusable subagent skills', slug: 'subagents' },
 					],
 				},
 				{
 					label: 'Reference',
 					items: [
 						{ label: 'CLI & exit codes', slug: 'reference' },
-						{ label: 'Compare', slug: 'compare' },
+						{ label: 'Limitations', slug: 'limitations' },
 					],
 				},
 			],
