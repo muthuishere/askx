@@ -137,7 +137,7 @@ See [examples/library/main.go](examples/library/main.go).
 ## Limitations
 - Image input is not supported on native Devin, `claude-cli` or other text-only CLI adapters (explicit error); `opencode-acp` rejects image blocks upstream (toolnexus#285). OpenAI/Anthropic image parts are unit-tested only.
 - Windows binaries are built but untested by the author. CodeMode needs node 18+ or bun.
-- No performance or uniqueness claims; `bench/README.md` documents one small run.
+- No performance, benchmark or uniqueness claims are made. `bench/` is an internal engineering script, not a published result.
 - Docs: `docs/PROFILES.md`, `docs/SESSIONS.md`, `docs/IMAGES.md`, `docs/LIBRARY.md`. License: MIT.
 
 ## JevX inside AskX
