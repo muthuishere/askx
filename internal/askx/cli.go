@@ -175,7 +175,7 @@ type askFlags struct {
 	files, skills, disable                                                              multi
 	attach                                                                              multi
 	noTools, withTools, verbose, noBash, jsonOut, full, text                            bool
-	newSession, noSession, quiet bool
+	newSession, noSession, quiet                                                        bool
 	stream, streamJSON                                                                  bool
 	workdir                                                                             string
 	coretools                                                                           string
