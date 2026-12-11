@@ -37,7 +37,9 @@ type freehandService struct{}
 func (freehandService) Name() string { return CoreFreehand }
 
 func (freehandService) Harness(p Profile, dir string, _ *tn.Hooks) (tn.Harness, error) {
-	o := freehand.Options{Dir: dir, AcknowledgeTrusted: true, Meter: &freehand.MeterOptions{}}
+	// Freehand is bash + history only: hide the other ToolNexus builtins (read, edit, grep, ...).
+	// MCP tools and skills stay, since they are not builtins.
+	o := freehand.Options{Dir: dir, AcknowledgeTrusted: true, HideOtherBuiltins: true, Meter: &freehand.MeterOptions{}}
 	if p.CostPer1MIn > 0 || p.CostPer1MOut > 0 {
 		in, out := p.CostPer1MIn, p.CostPer1MOut
 		o.Meter.Cost = func(u freehand.MeterUsage) (float64, bool) {
