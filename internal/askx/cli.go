@@ -479,6 +479,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 	}
 
 	rid := newID()
+	var cliCacheRead, cliCacheWrite int // prompt-cache counts an agent CLI reports itself
 	ep := hostOnly(p.BaseURL)
 	if isAdapterStyle(p.Style) {
 		ep = adapterEndpointLabel(p)
@@ -621,7 +622,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 				}
 			}
 			if code == ExitOK {
-				r.Tokens = tokensOf(rec.Usage)
+				r.Tokens = tokensFor(rec.Usage, p.Style, cliCacheRead, cliCacheWrite)
 			}
 			emit(o.Stdout, r)
 			return code, p.Model, r.Error
@@ -632,7 +633,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 				fmt.Fprintln(o.Stdout, *r.Answer)
 			}
 			if !f.quiet {
-				fmt.Fprintln(o.Stderr, "askx: "+tokensOf(rec.Usage).line(r.Session, rec.CostUSD))
+				fmt.Fprintln(o.Stderr, "askx: "+tokensFor(rec.Usage, p.Style, cliCacheRead, cliCacheWrite).line(r.Session, rec.CostUSD))
 			}
 			return code, p.Model, ""
 		}
@@ -890,6 +891,9 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 			gen, modelLabel = wg, ml
 		} else {
 			ca, ml, err := buildCLIAdapter(p, cwd)
+			if ca != nil {
+				ca.onCache = func(r, w int) { cliCacheRead += r; cliCacheWrite += w }
+			}
 			if err != nil {
 				return finish(ExitConfig, response{Status: "error", Error: err.Error()})
 			}
@@ -917,6 +921,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 	default:
 		co := tn.ClientOptions{BaseURL: p.BaseURL, Style: tn.ClientStyle(p.Style), Model: p.Model, APIKeyEnv: p.KeyEnv,
 			SystemPrompt: sys, MaxTurns: p.MaxTurns, TimeoutMs: p.TimeoutMs, Hooks: hooks, StopRecovery: true, Store: store,
+			PromptCache: promptCache(f.session),
 			OnMetric: func(ev tn.MetricEvent) {
 				metrics.onMetric(ev)
 				budget.onMetric(ev)

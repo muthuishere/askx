@@ -39,6 +39,21 @@ func tokensOf(u any) *Tokens {
 	return t
 }
 
+// tokensFor normalises usage so input always counts every prompt token: Anthropic reports
+// input_tokens without the cached and cache-written part, so those are added back. cached
+// is the part of input served from the provider cache. extraRead/extraWrite carry the
+// cache counts an agent CLI reported itself (its input already includes them).
+func tokensFor(u any, style string, extraRead, extraWrite int) *Tokens {
+	t := tokensOf(u)
+	if style == "anthropic" {
+		t.Input += t.Cached + t.CacheWrite
+	}
+	t.Cached += extraRead
+	t.CacheWrite += extraWrite
+	t.Total = t.Input + t.Output
+	return t
+}
+
 // line is the one-line stderr summary of text mode.
 func (t *Tokens) line(session string, cost float64) string {
 	var b strings.Builder

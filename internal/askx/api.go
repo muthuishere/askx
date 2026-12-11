@@ -940,6 +940,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		client = tn.CreateInProcessClient(ioOpts)
 	default:
 		co := tn.ClientOptions{
+			PromptCache:  promptCache(req.Session),
 			BaseURL:      p.BaseURL,
 			Style:        tn.ClientStyle(p.Style),
 			Model:        p.Model,

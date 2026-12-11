@@ -11,9 +11,9 @@ import (
 // "result" and usage is the CLI's own count. Input counts every prompt token the CLI
 // sent (input + cache write + cache read), which includes Claude Code's own system prompt.
 // Anything that is not that JSON is returned unchanged.
-func unwrapClaudeJSON(out string) (string, *tn.InProcessUsage) {
+func unwrapClaudeJSON(out string) (string, *tn.InProcessUsage, int, int) {
 	var v struct {
-		Type   string `json:"type"`
+		Type   string  `json:"type"`
 		Result *string `json:"result"`
 		Usage  struct {
 			Input      int `json:"input_tokens"`
@@ -23,10 +23,10 @@ func unwrapClaudeJSON(out string) (string, *tn.InProcessUsage) {
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &v); err != nil || v.Result == nil {
-		return out, nil
+		return out, nil, 0, 0
 	}
 	in := v.Usage.Input + v.Usage.CacheWrite + v.Usage.CacheRead
-	return *v.Result, &tn.InProcessUsage{PromptTokens: in, CompletionTokens: v.Usage.Output, TotalTokens: in + v.Usage.Output}
+	return *v.Result, &tn.InProcessUsage{PromptTokens: in, CompletionTokens: v.Usage.Output, TotalTokens: in + v.Usage.Output}, v.Usage.CacheRead, v.Usage.CacheWrite
 }
 
 func addInProcUsage(a, b *tn.InProcessUsage) *tn.InProcessUsage {

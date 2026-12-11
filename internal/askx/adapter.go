@@ -303,6 +303,8 @@ type cliAdapter struct {
 	images  bool // the CLI takes image files via -i (codex exec)
 	// claudeJSON: the claude preset runs with --output-format json, so the reply carries usage.
 	claudeJSON bool
+	// onCache receives the CLI's own prompt-cache read/write counts per call.
+	onCache func(read, write int)
 }
 
 var claudePresetArgs = []string{
@@ -456,7 +458,11 @@ func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 		}
 		if a.claudeJSON {
 			var u *tn.InProcessUsage
-			reply, u = unwrapClaudeJSON(reply)
+			var cr, cw int
+			reply, u, cr, cw = unwrapClaudeJSON(reply)
+			if a.onCache != nil {
+				a.onCache(cr, cw)
+			}
 			usage = addInProcUsage(usage, u)
 		}
 		parsed, parseErr := parseCLIReply(reply)

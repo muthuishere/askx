@@ -200,6 +200,8 @@ Harness (`--coretools`, per call or per profile):
 
 Sessions: one conversation per folder. A question within 5 minutes of the last one in the same folder continues it; `askx clear` or `--new` starts fresh; `--no-session` for a stateless call; `--session ID` by hand.
 
+Prompt caching is always on: API profiles mark the tools, system prompt and latest message for the provider cache (5-minute cache, the same window as the folder session); claude-cli caches through Claude Code and askx reports it. `input` counts every prompt token; `cached` is the part read from cache.
+
 Tokens: every answer reports them. `--json` adds `"tokens":{"input","output","cached","cache_write","total"}` and `"session"`; text mode prints `askx: session=... in=... out=... cached=...` on stderr (`-q` hides it). claude-cli input includes Claude Code's own system prompt (about 3.7k tokens per call). Budgets: `--max-tokens-budget N`, `--max-cost USD` (exit 4).
 
 Image generation: askx does NOT generate images; it only reads them (`-f`, `--attach`). To generate one, give the run an image-generation tool through MCP (`--with-mcp mcp.json`) or a skill that calls an image API; the model calls that tool and askx returns the files it wrote.
