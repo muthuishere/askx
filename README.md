@@ -51,6 +51,12 @@ Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`), and Wind
 
 AskX is headless: one task per call, no interactive TUI. It can use installed agent CLIs such as `claude`, `codex exec` and `opencode` as backends.
 
+## One conversation per folder
+
+Ask again in the same folder within 5 minutes and AskX continues the same conversation. Over 5 minutes, or after `askx clear` (or `--new`), it starts a fresh one. `--session ID` picks one by hand; `--no-session` (or `ASKX_NO_AUTO_SESSION=1`) keeps a call stateless.
+
+Every answer reports its tokens: `--json` adds `"session"` and `"tokens": {"input","output","cached","cache_write","total"}`; text mode prints the answer on stdout and one line on stderr (`askx: session=... in=... out=... cached=...`; `-q` hides it). Agent-CLI backends (`style: cli`) report 0 tokens for now.
+
 ## Token usage, cost and budgets
 
 `--full` adds profile, model, turns, wall time, token usage (prompt, completion, total, cached) and tool calls to the JSON answer. API and local-server profiles (`openai`, `anthropic` styles) report tokens; agent CLI, ACP and native Devin profiles report `0` (not available); reasoning tokens are not broken out. Real run (v0.3.0, free local Qwen3.6-35B-A3B on llama.cpp, 2026-12-10):
