@@ -142,8 +142,12 @@ func TestPlainAnswerToolsOnByDefault(t *testing.T) {
 	if code != 0 || m["status"] != "ok" || m["answer"] != "Paris." {
 		t.Fatalf("got %v code %d", m, code)
 	}
-	if len(m) != 2 {
-		t.Fatalf("response must be just {status, answer}: %v", m)
+	// {status, answer} plus the folder session and the token counts.
+	if len(m) != 4 || m["session"] == nil || m["tokens"] == nil {
+		t.Fatalf("response must be {status, answer, session, tokens}: %v", m)
+	}
+	if tk := m["tokens"].(map[string]any); tk["input"] != 10.0 || tk["output"] != 5.0 {
+		t.Fatalf("tokens: %v", tk)
 	}
 	tools, _ := e.llm.reqs[0]["tools"].([]any)
 	names := map[string]bool{}
@@ -382,7 +386,7 @@ func TestSessionCLI(t *testing.T) {
 	e := newEnv(t, text("first"), text("second"), text("third"))
 	e.run("", "--session", "s1", "one")
 	e.run("", "--session", "s2", "two")
-	e.run("", "three") // no session
+	e.run("", "--no-session", "three") // stateless
 	m, _ := e.run("", "session", "list")
 	list := m["sessions"].([]any)
 	if len(list) != 2 {
@@ -464,11 +468,12 @@ func TestTextDefaultAndJSON(t *testing.T) {
 	var so, se bytes.Buffer
 	code := Main([]string{"hi"}, IO{Stdin: strings.NewReader(""), Stdout: &so, Stderr: &se,
 		Env: func(k string) string { return e.vars[k] }})
-	if code != 0 || so.String() != "Paris.\n" || se.String() != "" {
+	if code != 0 || so.String() != "Paris.\n" || !strings.HasPrefix(se.String(), "askx: session=auto-") || !strings.Contains(se.String(), "in=10 out=5 cached=0") {
 		t.Fatalf("text default: code=%d stdout=%q stderr=%q", code, so.String(), se.String())
 	}
 	// --json: the old contract, one JSON line
 	so.Reset()
+	se.Reset()
 	code = Main([]string{"--json", "hi"}, IO{Stdin: strings.NewReader(""), Stdout: &so, Stderr: &se,
 		Env: func(k string) string { return e.vars[k] }})
 	if code != 0 || !strings.Contains(so.String(), `"answer":"Paris."`) {

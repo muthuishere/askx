@@ -57,6 +57,8 @@ type response struct {
 	Denied []denial `json:"denied,omitempty"`
 	// Session is echoed only when the caller passed --session.
 	Session string `json:"session,omitempty"`
+	// Tokens is always set on success: input, output, cached (read), cache_write, total.
+	Tokens *Tokens `json:"tokens,omitempty"`
 	// --full adds these.
 	Profile          string            `json:"profile,omitempty"`
 	Model            string            `json:"model,omitempty"`
@@ -98,6 +100,8 @@ func Main(args []string, o IO) int {
 			return modelsCmd(args[1:], o)
 		case "audit":
 			return auditCmd(args[1:], o)
+		case "clear", "new":
+			return clearCmd(args[1:], o)
 		case "session":
 			return sessionCmd(args[1:], o)
 		case "template", "templates":
@@ -171,6 +175,7 @@ type askFlags struct {
 	files, skills, disable                                                              multi
 	attach                                                                              multi
 	noTools, withTools, verbose, noBash, jsonOut, full, text                            bool
+	newSession, noSession, quiet bool
 	stream, streamJSON                                                                  bool
 	workdir                                                                             string
 	coretools                                                                           string
@@ -206,6 +211,9 @@ func ask(args []string, o IO) int {
 	fs.BoolVar(&f.noBash, "no-bash", false, "drop the bash tool for this call")
 	fs.StringVar(&f.workdir, "workdir", "", "run in this directory; write/edit stay inside it")
 	fs.BoolVar(&f.withTools, "with-tools", false, "accepted for compatibility; tools are on by default")
+	fs.BoolVar(&f.newSession, "new", false, "start a fresh conversation in this folder (same as askx clear, then ask)")
+	fs.BoolVar(&f.noSession, "no-session", false, "stateless: do not continue or record this folder's conversation")
+	fs.BoolVar(&f.quiet, "q", false, "text mode: no session/token line on stderr")
 	fs.BoolVar(&f.verbose, "v", false, "diagnostics (tool trace, usage) on stderr")
 	fs.BoolVar(&f.jsonOut, "json", false, "one JSON line on stdout (scripts); the default is plain text")
 	fs.BoolVar(&f.full, "full", false, "JSON with everything: tool calls, usage, timing, files (implies --json)")
@@ -270,6 +278,14 @@ func ask(args []string, o IO) int {
 	}
 	lookup := envLookup(o.Env, loadEnvFiles(o.Env))
 	expandVal(&f.workdir, lookup)
+	// One conversation per folder: a question within AutoSessionWindow of the previous one in
+	// the same folder continues it. --session picks one by hand; --new or askx clear restarts.
+	if f.session == "" && !f.noSession && o.Env("ASKX_NO_AUTO_SESSION") == "" {
+		if f.newSession {
+			_, _ = clearFolderSession(h, f.workdir)
+		}
+		f.session = autoSession(h, f.workdir, time.Now())
+	}
 	expandVal(&f.out, lookup)
 	expandVal(&f.mcp, lookup)
 	schemaSpec := f.schema
@@ -598,8 +614,14 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 				dms := rec.DurationMs
 				r.Profile, r.Model, r.Turns, r.DurationMs, r.Usage, r.CostUSD, r.Reason, r.ToolCalls, r.FallbackAttempts =
 					name, p.Model, rec.Turns, &dms, rec.Usage, rec.CostUSD, rec.Reason, rec.ToolCalls, rec.FallbackAttempts
-			} else if len(rec.FallbackAttempts) > 0 && code != ExitOK {
-				r.FallbackAttempts = rec.FallbackAttempts
+			} else {
+				r.CostUSD = rec.CostUSD
+				if len(rec.FallbackAttempts) > 0 && code != ExitOK {
+					r.FallbackAttempts = rec.FallbackAttempts
+				}
+			}
+			if code == ExitOK {
+				r.Tokens = tokensOf(rec.Usage)
 			}
 			emit(o.Stdout, r)
 			return code, p.Model, r.Error
@@ -608,6 +630,9 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		if code == ExitOK {
 			if r.Answer != nil {
 				fmt.Fprintln(o.Stdout, *r.Answer)
+			}
+			if !f.quiet {
+				fmt.Fprintln(o.Stderr, "askx: "+tokensOf(rec.Usage).line(r.Session, rec.CostUSD))
 			}
 			return code, p.Model, ""
 		}
