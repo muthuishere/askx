@@ -301,6 +301,8 @@ type cliAdapter struct {
 	timeout time.Duration
 	repairs int
 	images  bool // the CLI takes image files via -i (codex exec)
+	// claudeJSON: the claude preset runs with --output-format json, so the reply carries usage.
+	claudeJSON bool
 }
 
 var claudePresetArgs = []string{
@@ -322,7 +324,7 @@ func buildCLIAdapter(p Profile, cwd string) (*cliAdapter, string, error) {
 	switch preset {
 	case "claude":
 		bin = "claude"
-		args = append([]string{}, claudePresetArgs...)
+		args = append(append([]string{}, claudePresetArgs...), "--output-format", "json")
 		if p.Model != "" {
 			args = append(args, "--model", p.Model)
 		}
@@ -405,14 +407,15 @@ func buildCLIAdapter(p Profile, cwd string) (*cliAdapter, string, error) {
 	}
 	modelLabel := firstNonEmpty(p.Model, preset, filepath.Base(bin))
 	return &cliAdapter{
-		bin:     bin,
-		args:    args,
-		env:     envMapToSlice(p.Env),
-		cwd:     cwd,
-		stdin:   stdin,
-		timeout: timeout,
-		repairs: repairs,
-		images:  preset == "codex" && p.Command == "",
+		bin:        bin,
+		args:       args,
+		env:        envMapToSlice(p.Env),
+		cwd:        cwd,
+		stdin:      stdin,
+		timeout:    timeout,
+		repairs:    repairs,
+		images:     preset == "codex" && p.Command == "",
+		claudeJSON: preset == "claude" && p.Command == "",
 	}, modelLabel, nil
 }
 
@@ -444,14 +447,21 @@ func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 
 	var lastBad string
 	var lastCause error
+	var usage *tn.InProcessUsage
 	for attempt := 0; attempt <= a.repairs; attempt++ {
 		prompt := buildCLIAdapterPrompt(body, lastBad, lastCause)
 		reply, err := a.execOnce(ctx, prompt)
 		if err != nil {
 			return tn.InProcessResponse{}, err
 		}
+		if a.claudeJSON {
+			var u *tn.InProcessUsage
+			reply, u = unwrapClaudeJSON(reply)
+			usage = addInProcUsage(usage, u)
+		}
 		parsed, parseErr := parseCLIReply(reply)
 		if parseErr == nil {
+			parsed.Usage = usage
 			return parsed, nil
 		}
 		lastBad, lastCause = reply, parseErr

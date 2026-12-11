@@ -174,3 +174,32 @@ askx help [output|tools|permissions|profiles|templates|import|audit|warm|exit]
 - askx --attach SRC (repeatable): image/PDF from a path, http(s) URL, data: URI, - (stdin) or b64:FILE; -f still works. See docs/IMAGES.md, docs/LIBRARY.md (library vs CLI).
 
 - askx jev <verb>: JevX judgements (is, pick, rank, filter, ask). Profile type: jev (style typesafe|cloudflare). docs/JEVX-CONSOLIDATION.md
+
+## What to use for what
+
+Run API profiles under sec so the key never shows: `sec run ANTHROPIC_API_KEY -- askx ...`.
+
+| need | command |
+|---|---|
+| agent work in this folder (default) | `askx "fix the failing test"` (profile claude-api: Sonnet, freehand) |
+| cheap quick edits, lookups, triage | `askx -p claude-haiku "..."` |
+| hard multi-step work | `askx -p claude-opus "..."` |
+| plain question, writing, no files | `askx -p claude-chat "..."` |
+| read an image or PDF | `askx -p claude-vision -f shot.png "what does this error say?"` |
+| JSON out | `askx -p claude-extract --schema schema.json -f invoice.txt "extract the fields"` |
+| yes/no, pick, rank judgements | `askx jev is "..."` (profile type: jev) |
+| use a CLI you already pay for | `askx -p claude-cli "..."` (or codex-cli, copilot-cli) |
+| local model, free | `askx -p default "..."` (needs the local server on :8080) |
+
+Harness (`--coretools`, per call or per profile):
+- `freehand` (default on our profiles): bash + history only, the smallest prompt (about 1.6k input tokens per simple task on Sonnet); MCP and skills kept.
+- `toolnexus`: the 10 standard tools (read, edit, grep, ...); about 3x the input tokens of freehand. Use it when the model should not run a shell.
+- `codemode`: the model writes JavaScript that calls tools; needs node or bun.
+- `raw`: no tools; cheapest; the model cannot see files.
+- `native`: the CLI's own agent (cli styles only).
+
+Sessions: one conversation per folder. A question within 5 minutes of the last one in the same folder continues it; `askx clear` or `--new` starts fresh; `--no-session` for a stateless call; `--session ID` by hand.
+
+Tokens: every answer reports them. `--json` adds `"tokens":{"input","output","cached","cache_write","total"}` and `"session"`; text mode prints `askx: session=... in=... out=... cached=...` on stderr (`-q` hides it). claude-cli input includes Claude Code's own system prompt (about 3.7k tokens per call). Budgets: `--max-tokens-budget N`, `--max-cost USD` (exit 4).
+
+Image generation: askx does NOT generate images; it only reads them (`-f`, `--attach`). To generate one, give the run an image-generation tool through MCP (`--with-mcp mcp.json`) or a skill that calls an image API; the model calls that tool and askx returns the files it wrote.
