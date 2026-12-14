@@ -134,8 +134,8 @@ func newWarmToken() string {
 // stream-json warm subprocess (currently the claude preset or any CLI profile
 // whose args include stream-json).
 func isWarmCLIProfile(p Profile) bool {
-	if !strings.EqualFold(strings.TrimSpace(p.Style), "cli") {
-		return false
+	if !strings.EqualFold(strings.TrimSpace(p.Style), "cli") || normCore(p) == CoreNative {
+		return false // native runs the CLI's own agent; the warm session speaks the tool contract
 	}
 	if strings.EqualFold(strings.TrimSpace(p.Preset), "claude") {
 		return true

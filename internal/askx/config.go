@@ -41,6 +41,7 @@ type Profile struct {
 	Soul            string            `json:"soul,omitempty" yaml:"soul,omitempty"`                           // path to a markdown system prompt (relative to askx home)
 	CoreTools       string            `json:"coretools,omitempty" yaml:"coretools,omitempty"`                 // toolnexus (default) | freehand | codemode | raw | native
 	Tools           *bool             `json:"tools,omitempty" yaml:"tools,omitempty"`                         // nil = on
+	Commands        []ToolCommand     `json:"commands,omitempty" yaml:"commands,omitempty"`                   // tools askx serves to a native muse agent
 	DisableTools    []string          `json:"disable_tools,omitempty" yaml:"disable_tools,omitempty"`         // final tool names to drop
 	AllowOutside    bool              `json:"allow_outside_cwd,omitempty" yaml:"allow_outside_cwd,omitempty"` // write/edit outside cwd
 	McpConfig       string            `json:"mcp_config,omitempty" yaml:"mcp_config,omitempty"`               // path to a ToolNexus/agent mcp.json

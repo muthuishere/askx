@@ -148,7 +148,7 @@ askx help [output|tools|permissions|profiles|templates|import|audit|warm|exit]
 
 ## Profiles: style, soul, coretools
 
-- style: devin-grpc|devin-acp|devin-cli|claude-acp|claude-cli|copilot-cli|codex-cli|gemini-cli|openai|anthropic (old spellings still work), or a user file in ~/.config/askx/styles/NAME.yaml
+- style: devin-grpc|devin-acp|devin-cli|claude-acp|claude-cli|copilot-cli|codex-cli|gemini-cli|muse-cli|openai|anthropic (old spellings still work), or a user file in ~/.config/askx/styles/NAME.yaml
 - soul: path to a markdown system prompt (relative to the askx home); not with system_prompt
 - coretools: toolnexus (default) | freehand | codemode (not shipped upstream yet) | raw | native (cli only)
 - see docs/PROFILES.md
@@ -188,7 +188,9 @@ Run API profiles under sec so the key never shows: `sec run ANTHROPIC_API_KEY --
 | read an image or PDF | `askx -p claude-vision -f shot.png "what does this error say?"` |
 | JSON out | `askx -p claude-extract --schema schema.json -f invoice.txt "extract the fields"` |
 | yes/no, pick, rank judgements | `askx jev is "..."` (profile type: jev) |
-| use a CLI you already pay for | `askx -p claude-cli "..."` (or codex-cli, copilot-cli) |
+| use a CLI you already pay for | `askx -p claude-cli "..."` (or codex-cli, copilot-cli, muse-cli) |
+| use a profile by name | `askx NAME "..."` is `askx -p NAME "..."`; built-in commands win |
+| find recent public Threads / Instagram / Facebook posts | `askx muse-search "any calls for speakers?"` (needs the profile from `examples/muse-search`) |
 | local model, free | `askx -p default "..."` (needs the local server on :8080) |
 
 Harness (`--coretools`, per call or per profile):

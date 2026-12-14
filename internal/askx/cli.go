@@ -131,11 +131,28 @@ func Main(args []string, o IO) int {
 		case "version", "--version":
 			fmt.Fprintln(o.Stdout, "askx "+Version)
 			return ExitOK
+		case "tool-server":
+			return toolServerCmd(args[1:], o)
 		case "ask":
 			args = args[1:]
+		default:
+			args = profileCommand(args, o)
 		}
 	}
 	return ask(args, o)
+}
+
+// profileCommand lets a profile name work as a command: askx NAME "..." is askx -p NAME "...".
+// Built-in commands win. "default" stays a plain word, so an unquoted prompt may start with it.
+func profileCommand(args []string, o IO) []string {
+	if args[0] == "default" || !styleNameRe.MatchString(args[0]) {
+		return args
+	}
+	cfg, err := loadConfig(home(o.Env))
+	if err != nil || cfg.Profiles[args[0]] == nil {
+		return args
+	}
+	return append([]string{"-p"}, args...)
 }
 
 type denial struct {

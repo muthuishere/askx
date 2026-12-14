@@ -12,7 +12,7 @@ souls/*.md      system prompts shared by profiles
 ## style
 
 Built-in names: `devin-grpc`, `devin-acp`, `devin-cli`, `claude-acp`, `claude-cli`, `copilot-acp`, `copilot-cli`,
-`opencode-acp`, `freehand-acp`, `codex-cli`, `gemini-cli`, `openai`, `anthropic`. The old spellings
+`opencode-acp`, `freehand-acp`, `codex-cli`, `gemini-cli`, `muse-cli`, `openai`, `anthropic`. The old spellings
 (`devin`, `acp` + `preset`, `cli` + `preset`) stay as aliases; an explicit `preset` wins over the alias.
 
 ### User style files
@@ -52,7 +52,7 @@ The seam to ToolNexus is the `CoreToolsService` interface in `internal/askx/core
 
 ## Discovery and sync
 
-- askx init and askx profile sync add a profile for each installed agent CLI (devin, freehand, opencode, claude, copilot, gemini, codex, grok). New profiles carry managed: auto.
+- askx init and askx profile sync add a profile for each installed agent CLI (devin, freehand, opencode, claude, copilot, gemini, codex, muse, grok). New profiles carry managed: auto.
 - askx profile sync --prune removes only managed: auto profiles whose binary is gone; profiles you wrote are never touched.
 - Codex uses the cli preset codex (codex exec, read-only sandbox, prompt on stdin), because codex-acp is broken upstream.
 - Annotate a profile (--description, --category, --when-to-use) and askx install --subagents exports it as a subagent for other agents.
@@ -76,4 +76,46 @@ askx -p devin-cli-grpc --coretools freehand "find the largest file under src and
 askx -p devin-cli-grpc --coretools codemode --with-mcp mcp.json "call every tool and summarize"
 askx profile create reviewer --style codex-cli --coretools freehand --soul souls/reviewer.md
 askx profile sync            # add profiles for installed agent CLIs
+```
+
+## A profile name is a command
+
+`askx NAME "..."` is `askx -p NAME "..."`. Built-in commands (`profile`, `models`, ...) win over a profile of the same
+name, and `default` is left alone so an unquoted prompt can start with that word.
+
+## muse-cli: Meta's Muse Code
+
+`muse-cli` runs `muse exec` with your installed Muse skills turned off for that run, which saves about 14k input tokens a
+call. Tokens in the answer are Muse's own count. Without `coretools: native`, Muse's shell, write and web tools are off and
+askx runs the tools, as with the other CLIs.
+
+With `coretools: native` any cli style gets your soul and prompt as plain text and its answer is returned as is.
+
+### commands: one narrow tool instead of a shell
+
+A native `muse-cli` profile can list `commands`. Muse sees each one as a tool with a single `query`:
+
+```yaml
+commands:
+  - name: facebook_search
+    description: Search Facebook posts. Give 2 to 4 plain words.
+    run:                                   # in order, no shell; the last output goes back to the model
+      - [chrome-agent, goto, 'https://www.facebook.com/search/posts?q={{query_url}}']
+      - [chrome-agent, recipe, 'generic:page-text', '{}', csp]
+    env: {CHROME_AGENT_ID: askx}           # names and ids, not secrets
+    timeout_ms: 120000
+```
+
+`{{query}}` is the text as one argument and `{{query_url}}` is the same text URL-encoded. The program name is fixed. These
+commands run outside askx policy and audit, so list only read-only ones. Muse loads such tools only in a trusted folder, so
+askx runs it in an empty temporary folder; a profile with `commands` cannot see the files where you are.
+
+### Example: muse-search
+
+`examples/muse-search/` has a profile and a soul that search public Threads and Instagram posts, and Facebook through the
+chrome-agent browser only when it is needed:
+
+```sh
+askx muse-search "any calls for speakers somewhere?"
+askx muse-search "conference calls for speakers on facebook"
 ```

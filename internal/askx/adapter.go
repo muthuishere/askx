@@ -54,10 +54,10 @@ func validateAdapterProfile(name string, p Profile) error {
 			return fmt.Errorf("profile %q (style cli) needs --preset claude|devin|opencode|copilot|gemini|freehand or --command CMD", name)
 		}
 		switch preset {
-		case "", "claude", "devin", "opencode", "copilot", "gemini", "codex", "freehand":
+		case "", "claude", "devin", "opencode", "copilot", "gemini", "codex", "freehand", "muse":
 			return nil
 		default:
-			return fmt.Errorf("profile %q: unknown cli preset %q (use claude, devin, opencode, copilot, gemini, codex, freehand, or --command)", name, p.Preset)
+			return fmt.Errorf("profile %q: unknown cli preset %q (use claude, devin, opencode, copilot, gemini, codex, freehand, muse, or --command)", name, p.Preset)
 		}
 	case "devin":
 		// Native backend: credentials come from Devin's own store, so no
@@ -303,6 +303,12 @@ type cliAdapter struct {
 	images  bool // the CLI takes image files via -i (codex exec)
 	// claudeJSON: the claude preset runs with --output-format json, so the reply carries usage.
 	claudeJSON bool
+	// museJSON: the muse preset runs with --json, so the reply is an event stream with usage.
+	museJSON bool
+	// native: the CLI runs its own agent; send plain text and take plain text back.
+	native bool
+	// commands are served to the CLI as MCP tools for the run (muse only).
+	commands []ToolCommand
 	// onCache receives the CLI's own prompt-cache read/write counts per call.
 	onCache func(read, write int)
 }
@@ -379,6 +385,16 @@ func buildCLIAdapter(p Profile, cwd string) (*cliAdapter, string, error) {
 			args = append(args, "-m", p.Model)
 		}
 		args = append(args, p.Args...)
+	case "muse":
+		bin = "muse"
+		args = museArgs(normCore(p) == CoreNative)
+		if p.Model != "" {
+			args = append(args, "--model", p.Model)
+		}
+		if off := museSkillsOff(firstNonEmpty(p.Command, bin)); off != "" {
+			args = append(args, "-c", off)
+		}
+		args = append(args, p.Args...)
 	default:
 		bin = p.Command
 		args = append([]string{}, p.Args...)
@@ -418,6 +434,9 @@ func buildCLIAdapter(p Profile, cwd string) (*cliAdapter, string, error) {
 		repairs:    repairs,
 		images:     preset == "codex" && p.Command == "",
 		claudeJSON: preset == "claude" && p.Command == "",
+		museJSON:   preset == "muse",
+		native:     normCore(p) == CoreNative,
+		commands:   p.Commands,
 	}, modelLabel, nil
 }
 
@@ -446,25 +465,31 @@ func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
 	defer cancel()
+	if a.native {
+		prompt, err := nativePrompt(sanitized)
+		if err != nil {
+			return tn.InProcessResponse{}, err
+		}
+		reply, usage, err := a.ask(ctx, prompt)
+		if err != nil {
+			return tn.InProcessResponse{}, err
+		}
+		if strings.TrimSpace(reply) == "" {
+			return tn.InProcessResponse{}, fmt.Errorf("cli adapter (%s): empty answer", a.bin)
+		}
+		return tn.InProcessResponse{Content: strings.TrimSpace(reply), Usage: usage}, nil
+	}
 
 	var lastBad string
 	var lastCause error
 	var usage *tn.InProcessUsage
 	for attempt := 0; attempt <= a.repairs; attempt++ {
 		prompt := buildCLIAdapterPrompt(body, lastBad, lastCause)
-		reply, err := a.execOnce(ctx, prompt)
+		reply, u, err := a.ask(ctx, prompt)
 		if err != nil {
 			return tn.InProcessResponse{}, err
 		}
-		if a.claudeJSON {
-			var u *tn.InProcessUsage
-			var cr, cw int
-			reply, u, cr, cw = unwrapClaudeJSON(reply)
-			if a.onCache != nil {
-				a.onCache(cr, cw)
-			}
-			usage = addInProcUsage(usage, u)
-		}
+		usage = addInProcUsage(usage, u)
 		parsed, parseErr := parseCLIReply(reply)
 		if parseErr == nil {
 			parsed.Usage = usage
@@ -473,6 +498,62 @@ func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 		lastBad, lastCause = reply, parseErr
 	}
 	return tn.InProcessResponse{}, fmt.Errorf("cli adapter: reply failed validation after %d repair(s): %w", a.repairs, lastCause)
+}
+
+// ask runs the CLI once and unwraps presets whose output carries usage.
+func (a *cliAdapter) ask(ctx context.Context, prompt string) (string, *tn.InProcessUsage, error) {
+	reply, err := a.execOnce(ctx, prompt)
+	var u *tn.InProcessUsage
+	var cr, cw int
+	switch {
+	case a.museJSON:
+		if err != nil && strings.TrimSpace(reply) == "" {
+			return "", nil, err // muse stopped before its first event
+		}
+		if reply, u, cr, err = unwrapMuseJSON(reply); err != nil {
+			return "", nil, err
+		}
+	case err != nil:
+		return "", nil, err
+	case a.claudeJSON:
+		reply, u, cr, cw = unwrapClaudeJSON(reply)
+	default:
+		return reply, nil, nil
+	}
+	if a.onCache != nil {
+		a.onCache(cr, cw)
+	}
+	return reply, u, nil
+}
+
+// serveCommands gives one muse run the profile's commands as MCP tools. Muse loads MCP
+// servers only in a trusted workspace, so it runs in an empty temporary folder that is
+// trusted for this run alone; the caller's folder is never trusted or read.
+func (a *cliAdapter) serveCommands() (args []string, dir string, cleanup func(), err error) {
+	exe, err := askxBinary()
+	if err != nil {
+		return nil, "", nil, err
+	}
+	tmp, err := os.MkdirTemp("", "askx-tools-*")
+	if err != nil {
+		return nil, "", nil, err
+	}
+	cleanup = func() { os.RemoveAll(tmp) }
+	spec := filepath.Join(tmp, "tools.json")
+	dir = filepath.Join(tmp, "work")
+	b, err := json.Marshal(a.commands)
+	if err == nil {
+		err = os.WriteFile(spec, b, 0o600)
+	}
+	if err == nil {
+		err = os.Mkdir(dir, 0o700)
+	}
+	if err != nil {
+		cleanup()
+		return nil, "", nil, err
+	}
+	server, _ := json.Marshal(map[string]any{"command": exe, "args": []string{"tool-server", spec}})
+	return []string{"--trust-workspace", "-c", "mcpServers.askx=" + string(server)}, dir, cleanup, nil
 }
 
 func (a *cliAdapter) execOnce(ctx context.Context, prompt string) (string, error) {
@@ -507,8 +588,17 @@ func (a *cliAdapter) execOnce(ctx context.Context, prompt string) (string, error
 		argv[i] = s
 	}
 
+	dir := a.cwd
+	if len(a.commands) > 0 {
+		extra, work, cleanup, err := a.serveCommands()
+		if err != nil {
+			return "", fmt.Errorf("cli adapter: %w", err)
+		}
+		defer cleanup()
+		argv, dir = append(argv, extra...), work
+	}
 	cmd := exec.CommandContext(ctx, a.bin, argv...)
-	cmd.Dir = a.cwd
+	cmd.Dir = dir
 	if len(a.env) > 0 {
 		cmd.Env = append(os.Environ(), a.env...)
 	}
@@ -524,9 +614,14 @@ func (a *cliAdapter) execOnce(ctx context.Context, prompt string) (string, error
 			msg = strings.TrimSpace(stdout.String())
 		}
 		if msg != "" {
-			return "", fmt.Errorf("cli adapter (%s): %v: %s", a.bin, err, firstLine(msg, 300))
+			err = fmt.Errorf("cli adapter (%s): %v: %s", a.bin, err, firstLine(msg, 300))
+		} else {
+			err = fmt.Errorf("cli adapter (%s): %w", a.bin, err)
 		}
-		return "", fmt.Errorf("cli adapter (%s): %w", a.bin, err)
+		if a.museJSON {
+			return stdout.String(), err // the event stream says why it failed
+		}
+		return "", err
 	}
 	return stdout.String(), nil
 }

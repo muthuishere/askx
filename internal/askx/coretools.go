@@ -117,7 +117,7 @@ var styleAliases = map[string][2]string{
 	"claude-acp": {"acp", "claude"}, "copilot-acp": {"acp", "copilot"}, "opencode-acp": {"acp", "opencode"},
 	"freehand-acp": {"acp", "freehand"}, "claude-cli": {"cli", "claude"}, "copilot-cli": {"cli", "copilot"},
 	"codex-cli": {"cli", "codex"}, "gemini-cli": {"cli", "gemini"}, "opencode-cli": {"cli", "opencode"},
-	"freehand-cli": {"cli", "freehand"},
+	"freehand-cli": {"cli", "freehand"}, "muse-cli": {"cli", "muse"},
 }
 
 // normalizeStyle rewrites a new-style name (devin-acp, claude-cli, ...) to the internal

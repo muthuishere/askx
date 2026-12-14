@@ -23,6 +23,7 @@ func defaultCLIProbes() []cliProbe {
 		{"copilot", "copilot-cli", &Profile{Style: "cli", Preset: "copilot", Note: "auto-discovered Copilot CLI"}},
 		{"gemini", "gemini-cli", &Profile{Style: "cli", Preset: "gemini", Note: "auto-discovered Gemini CLI"}},
 		{"codex", "codex-cli", &Profile{Style: "cli", Preset: "codex", Note: "auto-discovered Codex CLI (codex exec, read-only sandbox)"}},
+		{"muse", "muse-cli", &Profile{Style: "cli", Preset: "muse", Note: "auto-discovered Muse Code CLI (Meta), run without its skills"}},
 		{"grok", "grok-acp", &Profile{Style: "acp", Command: "grok", Args: []string{"agent", "stdio"}, Note: "auto-discovered Grok ACP"}},
 	}
 	for _, pr := range probes {

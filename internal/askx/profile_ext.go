@@ -24,6 +24,9 @@ func resolveProfileExt(homeDir, name string, p *Profile) error {
 	if err := validateCoreTools(name, *p); err != nil {
 		return err
 	}
+	if err := validateCommands(name, *p); err != nil {
+		return fmt.Errorf("%w: %v", ErrConfig, err)
+	}
 	return nil
 }
 

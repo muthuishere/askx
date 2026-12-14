@@ -1,0 +1,22 @@
+# Paste under profiles: in ~/.config/askx/profiles.yaml, and copy soul.md to ~/.config/askx/souls/muse-search.md
+    muse-search:
+        style: muse-cli
+        model: muse-spark-1.3
+        coretools: native
+        soul: souls/muse-search.md
+        args: [--reasoning-effort, low, --parallel-tool-calls, --disable-shell, --disable-write, --disable-reminders, --disable-request-user-input]
+        timeout_ms: 300000
+        description: searches public Threads, Instagram and Facebook posts with Meta's Muse
+        when_to_use: 'find recent social posts: askx muse-search "any calls for speakers"'
+        category: search
+        commands:
+            - name: facebook_search
+              description: Search Facebook posts. Give 2 to 4 plain words. Slow (about 30 seconds); returns posts as JSON.
+              env:
+                  CHROME_AGENT_ID: askx-muse-search
+                  CHROME_AGENT_SENDER: askx-muse-search
+              run:
+                  - [chrome-agent, goto, 'https://www.facebook.com/search/posts?q={{query_url}}']
+                  - - chrome-agent
+                    - evalwithcsp
+                    - 'const c=s=>s.replace(/(\S\u034f\s*)+/g,'' '').replace(/\u034f/g,'''').replace(/\s+/g,'' '').trim();const it=[...document.querySelectorAll(''[role=feed] > div, div[aria-posinset]'')];const posts=it.map(e=>{const l=[...e.querySelectorAll(''a[href]'')].map(a=>a.href.split(/[?&]__cft__/)[0]).filter(h=>/facebook\.com\//.test(h)&&!/\/search\/|\/hashtag\//.test(h));return{text:c(e.innerText||'''').slice(0,700),link:l.find(h=>/\/(posts|permalink|reel|videos|events)\/|story_fbid/.test(h))||l[0]||''''}}).filter(p=>p.text.length>60).slice(0,12);return JSON.stringify(document.querySelector(''input[name=pass]'')?{error:''Facebook is signed out in the chrome-agent browser''}:{posts})'
