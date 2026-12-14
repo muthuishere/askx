@@ -52,7 +52,7 @@ The seam to ToolNexus is the `CoreToolsService` interface in `internal/askx/core
 
 ## Discovery and sync
 
-- askx init and askx profile sync add a profile for each installed agent CLI (devin, freehand, opencode, claude, copilot, gemini, codex, muse, grok), and claude-haiku, claude-sonnet and claude-opus when Claude Code is there. New profiles carry managed: auto.
+- askx init and askx profile sync add a profile for each installed agent CLI (devin, freehand, opencode, claude, copilot, gemini, codex, muse, grok), and claude-cli-haiku, claude-cli-sonnet and claude-cli-opus when Claude Code is there. New profiles carry managed: auto.
 - askx profile sync --prune removes only managed: auto profiles whose binary is gone; profiles you wrote are never touched.
 - Codex uses the cli preset codex (codex exec, read-only sandbox, prompt on stdin), because codex-acp is broken upstream.
 - Annotate a profile (--description, --category, --when-to-use) and askx install --subagents exports it as a subagent for other agents.

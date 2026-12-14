@@ -334,7 +334,7 @@ func ask(args []string, o IO) int {
 	}
 	chosen := firstNonEmpty(f.profile, roleProfile(role), tplProfile, o.Env("ASKX_PROFILE"))
 	if chosen == "" && f.pickedConnection(o.Env) == "" && !hasConfig(h) {
-		if cfg, err = firstRun(h, lookup, o, f.quiet); err != nil {
+		if cfg, err = firstRun(h, lookup, o); err != nil {
 			return bad(ExitConfig, "%v", err)
 		}
 	}

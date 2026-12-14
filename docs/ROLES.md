@@ -68,12 +68,18 @@ A profile for every AI it finds, so there is something to choose from at once. I
 
 | Found | Profiles |
 |---|---|
-| Claude Code | `claude-cli` (its own default model), `claude-haiku` (fast, cheap), `claude-sonnet` (everyday), `claude-opus` (hard problems), all on your Claude login |
+| Claude Code | `claude-cli` (its own default model), `claude-cli-haiku` (fast, cheap), `claude-cli-sonnet` (everyday), `claude-cli-opus` (hard problems), all on your Claude login |
 | Codex, Devin, OpenCode, Copilot, Gemini, Muse, Grok, Freehand | one each; Devin gets three (`devin-cli`, `devin-cli-acp`, `devin-cli-grpc`) |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | `anthropic`, `openai` (the key's name is stored, never its value) |
 | Ollama, a server on port 8080 | `ollama`, `local` |
 
 The four ready-made roles are part of askx itself and need no setup. `askx profile sync` adds profiles for tools you install later.
+
+## Known limits
+
+- A conversation in which a tool ran cannot continue on an `anthropic` style profile (the API answers 400). Use `--new` there.
+- First run cannot tell whether Devin and the other CLIs in step 4 are signed in, so it can choose one that then fails.
+- First run is for the command line. The Go library does not set anything up.
 
 ## Acceptance
 

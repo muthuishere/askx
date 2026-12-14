@@ -104,7 +104,7 @@ func (f askFlags) pickedConnection(env func(string) string) string {
 
 // firstRun writes the first config from what is on this machine, so plain askx "..." works
 // without any setup. It writes nothing when it finds no AI to use.
-func firstRun(h string, lookup func(string) string, o IO, quiet bool) (*Config, error) {
+func firstRun(h string, lookup func(string) string, o IO) (*Config, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	deps := firstRunDeps()
@@ -124,9 +124,8 @@ func firstRun(h string, lookup func(string) string, o IO, quiet bool) (*Config, 
 	if err := saveConfig(h, cfg); err != nil {
 		return nil, err
 	}
-	if !quiet {
-		fmt.Fprintf(o.Stderr, "askx: first run: using %s (%s). Change it: askx profile list, askx profile use NAME\n", name, why)
-	}
+	// Printed even with -q: askx chose an AI and wrote a config, so the caller must hear about it.
+	fmt.Fprintf(o.Stderr, "askx: first run: using %s (%s). Change it: askx profile list, askx profile use NAME\n", name, why)
 	return cfg, nil
 }
 

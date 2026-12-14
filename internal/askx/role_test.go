@@ -3,7 +3,10 @@ package askx
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -247,7 +250,7 @@ func TestFirstRun(t *testing.T) {
 		}
 		return d
 	}
-	_, errOut, _ := e.raw("--no-session", "hi") // the fake server does not answer; only the setup matters
+	_, errOut, _ := e.raw("--no-session", "-q", "hi") // the fake server does not answer; only the setup matters
 	cfg, err := loadConfig(home)
 	if err != nil || cfg.DefaultProfile != "local" || cfg.Profiles["local"].Model != "chat" || !strings.Contains(errOut, "first run: using local") {
 		t.Fatalf("setup: %+v %v %q", cfg, err, errOut)
@@ -280,7 +283,7 @@ func TestPickDefault(t *testing.T) {
 		{in("claude-cli", "openai"), map[string]bool{"claude-cli": false}, "openai"},
 		{in("devin-cli", "devin-cli-grpc", "claude-cli"), map[string]bool{"claude-cli": false}, "devin-cli-grpc"},
 		{in("claude-cli", "grok-acp"), map[string]bool{"claude-cli": false}, "grok-acp"},
-		{in("claude-cli", "claude-haiku", "claude-opus"), map[string]bool{"claude-cli": false}, ""},
+		{in("claude-cli", "claude-cli-haiku", "claude-cli-opus"), map[string]bool{"claude-cli": false}, ""},
 		{nil, nil, ""},
 	} {
 		if got, _ := pickDefault(ctx, c.found, fakeMachine(nil, c.signedIn)); got != c.want {
@@ -371,12 +374,68 @@ func TestInitShipsProfilesAndRoles(t *testing.T) {
 		t.Fatal(so.String(), se.String())
 	}
 	cfg, _ := loadConfig(h)
-	for name, model := range map[string]string{"claude-cli": "", "claude-haiku": "haiku", "claude-sonnet": "sonnet", "claude-opus": "opus", "codex-cli": ""} {
+	for name, model := range map[string]string{"claude-cli": "", "claude-cli-haiku": "haiku", "claude-cli-sonnet": "sonnet", "claude-cli-opus": "opus", "codex-cli": ""} {
 		if p := cfg.Profiles[name]; p == nil || p.Model != model {
 			t.Errorf("%s: %+v", name, p)
 		}
 	}
 	if cfg.DefaultProfile != "claude-cli" || !strings.Contains(so.String(), `"roles":["dev","reviewer","tester","writer"]`) {
 		t.Errorf("default %q, output %s", cfg.DefaultProfile, so.String())
+	}
+}
+
+// The library path has its own copy of the session code.
+func TestLibraryRolesShareAConversation(t *testing.T) {
+	e := newEnv(t, text("ok"))
+	get := func(k string) string { return e.vars[k] }
+	for _, r := range []string{"tester", "dev"} {
+		if _, err := Execute(context.Background(), Request{Prompt: "as " + r, Role: r, Session: "lib", Home: e.home, Env: get}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	system, user := e.sent()
+	if strings.Contains(system, "You are a tester") || !strings.Contains(system, "You are a careful developer") {
+		t.Errorf("second role must replace the first: %q", system)
+	}
+	if !strings.Contains(user, "as tester") || !strings.Contains(user, "as dev") {
+		t.Errorf("conversation lost: %q", user)
+	}
+}
+
+// On the Anthropic style the prompt travels outside the messages, and history may hold a
+// system message another style stored.
+func TestRolesShareAConversationAnthropic(t *testing.T) {
+	e := newEnv(t, text("ok"))
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body = nil
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+	}))
+	t.Cleanup(srv.Close)
+	if _, code := e.run("", "profile", "create", "ant", "--style", "anthropic", "--base-url", srv.URL, "--model", "m"); code != ExitOK {
+		t.Fatal("create")
+	}
+	if _, errOut, code := e.raw("tester", "one", "--session", "a", "--no-tools"); code != ExitOK { // OpenAI style first
+		t.Fatal(errOut)
+	}
+	for _, c := range []struct{ args, has, not string }{
+		{"dev two", "careful developer", "You are a tester"},
+		{"ask three", "Answer briefly", "Your role for this request"},
+		{"reviewer four", "fair reviewer", "careful developer"},
+	} {
+		if _, errOut, code := e.raw(append(strings.Fields(c.args), "-p", "ant", "--session", "a", "--no-tools")...); code != ExitOK {
+			t.Fatal(errOut)
+		}
+		b, _ := json.Marshal(body)
+		if s := string(b); !strings.Contains(s, c.has) || strings.Contains(s, c.not) || !strings.Contains(s, "one") {
+			t.Errorf("%s: want %q and the history, not %q: %s", c.args, c.has, c.not, s)
+		}
+	}
+	if _, errOut, code := e.raw("writer", "five", "--session", "a", "--no-tools"); code != ExitOK { // and back
+		t.Fatal(errOut)
+	}
+	if system, user := e.sent(); !strings.Contains(system, "clear writer") || strings.Contains(system, "You are a tester") || !strings.Contains(user, "four") {
+		t.Errorf("back on the OpenAI style: %q / %q", system, user)
 	}
 }
