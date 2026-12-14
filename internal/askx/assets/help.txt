@@ -2,6 +2,7 @@ askx: one completion request in, one JSON line out. Built on ToolNexus.
 
 USAGE
   askx [ask] [PROMPT...] [flags]        run one request
+  askx ROLE [PROMPT...] [flags]         give it a job: dev, tester, reviewer, writer, or your own (askx role list)
   askx PROFILE [PROMPT...] [flags]      same as askx -p PROFILE (built-in commands win; not for "default")
   askx init [--force]                    auto-discover local servers, agent CLIs and API keys into profiles.yaml
   askx models [PROFILE]                  list model ids for a profile (Devin: devin models; OpenAI-style: /models); any id works with --model
@@ -9,6 +10,7 @@ USAGE
   askx profile list|show|create|edit|import|remove|use [NAME] [flags]
   askx audit list [-n N] | show ID | path
   askx session list [--long] | delete ID | path
+  askx role list | show NAME | path      ready-made roles and your own ($ASKX_HOME/roles/NAME.md)
   askx template list | show NAME | path
   askx catalog [--category CAT]          list reusable subagent profiles & templates by category
   askx warm start [--ttl 10m] | stop | status  local daemon holding warm ACP/CLI sessions
@@ -169,7 +171,15 @@ EXIT
   6 policy denied a tool call (run stopped)
 
 FILES
-  $ASKX_HOME (default ~/.config/askx): profiles.yaml, mcp/, sessions/, audit/, templates/
+  $ASKX_HOME (default ~/.config/askx): profiles.yaml, roles/, mcp/, sessions/, audit/, templates/
+
+## Roles: the job, on any AI
+
+- A profile is which AI; a role is which job. askx tester "..." = askx --role tester "..."; add -p NAME to use another AI.
+- Your own: a text file $ASKX_HOME/roles/NAME.md with the instructions. Optional top block: description, profile. Nothing else.
+- Profile order: -p, the role's profile, the template's, ASKX_PROFILE, the default. A prompt that starts with a role's name: quote it or use askx ask.
+- First run: with no config, the first question picks an AI found on this machine and says which. Switch: askx profile use NAME.
+- see docs/ROLES.md
 
 ## Profiles: style, soul, coretools
 

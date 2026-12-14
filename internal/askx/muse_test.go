@@ -120,7 +120,8 @@ func TestProfileCommandName(t *testing.T) {
 		t.Fatal(err)
 	}
 	for in, want := range map[string]string{"finder x": "-p finder x", "default x": "default x", "unknown x": "unknown x"} {
-		if got := strings.Join(profileCommand(strings.Fields(in), o), " "); got != want {
+		named, err := nameCommand(strings.Fields(in), o)
+		if got := strings.Join(named, " "); err != nil || got != want {
 			t.Errorf("%q -> %q, want %q", in, got, want)
 		}
 	}

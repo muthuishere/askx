@@ -34,10 +34,21 @@ go install github.com/muthuishere/askx/cmd/askx@v0.3.0
 
 There is no npm package yet.
 
-Then run:
+Then just ask. The first question picks an AI it finds on your machine (a local server, Claude Code or Codex if signed in, an API key, another agent CLI) and says which:
 ```sh
-askx init && askx doctor    # auto-discovers Ollama, installed CLIs & API keys
+askx "how are you doing"
 ```
+`askx init && askx doctor` does the same setup by hand and checks every profile.
+
+## Which AI, which job
+
+A **profile** is which AI. A **role** is which job. Any role runs on any profile:
+```sh
+askx tester "check the login flow"        # ready-made roles: dev, tester, reviewer, writer
+askx tester -p codex-cli "..."            # same job, another AI
+askx profile use claude-cli               # switch the default AI
+```
+Your own role is one text file, `~/.config/askx/roles/chef.md`; then `askx chef "dinner for 4"`. See [docs/ROLES.md](docs/ROLES.md).
 
 Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`), and Windows (`amd64`, untested) with `checksums.txt` are on the [Releases page](https://github.com/muthuishere/askx/releases/latest).
 

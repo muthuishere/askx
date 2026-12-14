@@ -82,6 +82,7 @@ type Record struct {
 	RequestID        string            `json:"request_id"`
 	SessionID        string            `json:"session_id,omitempty"`
 	Profile          string            `json:"profile"`
+	Role             string            `json:"role,omitempty"`
 	Model            string            `json:"model"`
 	Endpoint         string            `json:"endpoint"` // scheme://host only
 	Tools            bool              `json:"tools_enabled"`

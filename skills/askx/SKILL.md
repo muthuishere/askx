@@ -34,6 +34,8 @@ Do not use it for decisions that need your judgement, or for work that needs a s
     askx --no-bash "..."                                                # tools without the shell
     askx --max-tokens-budget 4000 --max-cost 0.05 "..."                 # hard-stop with exit 4 on budget overrun
     askx -p hosted "..."                                                # another profile
+    askx tester "check the login flow"                                  # a role: dev, tester, reviewer, writer or your own (askx role list)
+    askx tester -p codex-cli "..."                                      # the same role on another profile
     askx -t summarize -f notes.md                                       # run a named prompt template
     askx template list; askx template show summarize                    # inspect stored templates
     askx --session s1 "draft the intro"; askx --session s1 "shorter"    # resume a conversation
@@ -145,6 +147,11 @@ When the warm daemon is running, `askx -p <acp-or-claude-profile>` reuses a pers
 ## Help
 
 askx help [output|tools|permissions|profiles|templates|import|audit|warm|exit]
+
+## Roles
+
+- A profile is which AI, a role is which job. askx NAME "..." works for both; quote a prompt that starts with such a name, or use askx ask.
+- Your own role: a text file ~/.config/askx/roles/NAME.md (optional top block: description, profile). See docs/ROLES.md.
 
 ## Profiles: style, soul, coretools
 

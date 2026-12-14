@@ -21,12 +21,14 @@ import (
 type initDeps struct {
 	lookPath    func(string) (string, error)
 	probeModels func(ctx context.Context, baseURL string) ([]string, error)
+	signedIn    func(ctx context.Context, profile string) (ok, known bool)
 }
 
 func defaultInitDeps() initDeps {
 	return initDeps{
 		lookPath:    exec.LookPath,
 		probeModels: probeOpenAIModels,
+		signedIn:    cliSignedIn,
 	}
 }
 
@@ -71,8 +73,8 @@ func runInit(args []string, o IO, deps initDeps) int {
 	fs.SetOutput(o.Stderr)
 	force := fs.Bool("force", false, "overwrite existing discovered profile entries")
 	yes := fs.Bool("yes", false, "non-interactive (default; accepted for compatibility)")
-	ollamaURL := fs.String("ollama-url", "http://127.0.0.1:11434/v1", "Ollama OpenAI-compatible base URL to probe")
-	localURL := fs.String("local-url", "http://127.0.0.1:8080/v1", "local OpenAI-compatible server URL to probe")
+	ollamaURL := fs.String("ollama-url", defaultOllamaURL, "Ollama OpenAI-compatible base URL to probe")
+	localURL := fs.String("local-url", defaultLocalURL, "local OpenAI-compatible server URL to probe")
 	if err := fs.Parse(args); err != nil {
 		return fail(o, ExitUsage, "%v", err)
 	}
@@ -99,26 +101,62 @@ func runInit(args []string, o IO, deps initDeps) int {
 
 	lookup := envLookup(o.Env, loadEnvFiles(o.Env))
 
-	type candidate struct {
-		name    string
-		profile *Profile
+	found := discover(ctx, lookup, deps, *ollamaURL, *localURL)
+
+	added := []string{}
+	kept := []string{}
+	for _, c := range found {
+		if _, exists := cfg.Profiles[c.name]; exists && !*force {
+			kept = append(kept, c.name)
+			continue
+		}
+		cfg.Profiles[c.name] = c.profile
+		added = append(added, c.name)
 	}
+
+	if len(cfg.Profiles) == 0 {
+		// Nothing discovered on this machine — keep a clean default template.
+		cfg = seedConfig()
+	} else if cfg.DefaultProfile == "" || cfg.Profiles[cfg.DefaultProfile] == nil {
+		if name, _ := pickDefault(ctx, found, deps); name != "" {
+			cfg.DefaultProfile = name
+		} else {
+			cfg.DefaultProfile = cfg.names()[0]
+		}
+	}
+
+	if err := saveConfig(h, cfg); err != nil {
+		return fail(o, ExitIO, "%v", err)
+	}
+	return out(o, map[string]any{
+		"status":  "ok",
+		"config":  filepath.Join(h, "profiles.yaml"),
+		"default": cfg.DefaultProfile,
+		"added":   added,
+		"kept":    kept,
+		"total":   len(cfg.Profiles),
+		"roles":   roleNames(h),
+	})
+}
+
+// discover lists the AIs on this machine: local model servers, agent CLIs and API keys.
+func discover(ctx context.Context, lookup func(string) string, deps initDeps, ollamaURL, localURL string) []candidate {
 	var found []candidate
 
 	// 1. Local OpenAI-compatible servers (Ollama, llama.cpp/vLLM)
-	if models, err := deps.probeModels(ctx, *ollamaURL); err == nil && len(models) > 0 {
+	if models, err := deps.probeModels(ctx, ollamaURL); err == nil && firstChatModel(models) != "" {
 		found = append(found, candidate{"ollama", &Profile{
-			BaseURL: *ollamaURL,
+			BaseURL: ollamaURL,
 			Style:   "openai",
-			Model:   models[0],
+			Model:   firstChatModel(models),
 			Note:    "auto-discovered Ollama endpoint",
 		}})
 	}
-	if models, err := deps.probeModels(ctx, *localURL); err == nil && len(models) > 0 {
+	if models, err := deps.probeModels(ctx, localURL); err == nil && firstChatModel(models) != "" {
 		found = append(found, candidate{"local", &Profile{
-			BaseURL: *localURL,
+			BaseURL: localURL,
 			Style:   "openai",
-			Model:   models[0],
+			Model:   firstChatModel(models),
 			Note:    "auto-discovered local OpenAI-compatible endpoint",
 		}})
 	}
@@ -145,45 +183,12 @@ func runInit(args []string, o IO, deps initDeps) int {
 		found = append(found, candidate{"anthropic", &Profile{
 			BaseURL: "https://api.anthropic.com",
 			Style:   "anthropic",
-			Model:   "claude-haiku-4-5",
+			Model:   "claude-haiku-5-5",
 			KeyEnv:  "ANTHROPIC_API_KEY",
 			Note:    "auto-discovered from ANTHROPIC_API_KEY",
 		}})
 	}
-
-	added := []string{}
-	kept := []string{}
-	for _, c := range found {
-		if _, exists := cfg.Profiles[c.name]; exists && !*force {
-			kept = append(kept, c.name)
-			continue
-		}
-		cfg.Profiles[c.name] = c.profile
-		added = append(added, c.name)
-	}
-
-	if len(cfg.Profiles) == 0 {
-		// Nothing discovered on this machine — keep a clean default template.
-		cfg = seedConfig()
-	} else if cfg.DefaultProfile == "" || cfg.Profiles[cfg.DefaultProfile] == nil {
-		if len(found) > 0 {
-			cfg.DefaultProfile = found[0].name
-		} else {
-			cfg.DefaultProfile = cfg.names()[0]
-		}
-	}
-
-	if err := saveConfig(h, cfg); err != nil {
-		return fail(o, ExitIO, "%v", err)
-	}
-	return out(o, map[string]any{
-		"status":  "ok",
-		"config":  filepath.Join(h, "profiles.yaml"),
-		"default": cfg.DefaultProfile,
-		"added":   added,
-		"kept":    kept,
-		"total":   len(cfg.Profiles),
-	})
+	return found
 }
 
 type doctorCheck struct {

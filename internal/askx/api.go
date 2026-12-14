@@ -93,6 +93,7 @@ type Request struct {
 	// Media is in-memory image or PDF data (library only).
 	Media           []MemMedia
 	Profile         string
+	Role            string // a ready-made role or roles/NAME.md in the askx home (docs/ROLES.md)
 	Model           string
 	BaseURL         string
 	Style           string
@@ -351,7 +352,13 @@ func Execute(ctx context.Context, req Request) (*Result, error) {
 			tplProfile = tpl.Profile
 		}
 	}
-	startName := firstNonEmpty(req.Profile, tplProfile, envWithHome("ASKX_PROFILE"), cfg.DefaultProfile, "default")
+	var wants string
+	if req.Role != "" {
+		if r, rerr := loadRole(h, req.Role); rerr == nil {
+			wants = r.Profile
+		} // executeSingle reports a bad role
+	}
+	startName := firstNonEmpty(req.Profile, wants, tplProfile, envWithHome("ASKX_PROFILE"), cfg.DefaultProfile, "default")
 	chain, cerr := resolveFallbackChain(cfg, startName)
 	if cerr != nil {
 		var emitMu sync.Mutex
@@ -460,6 +467,13 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 			return &Result{ExitCode: ExitConfig}, fmt.Errorf("%w: %v", ErrConfig, terr)
 		}
 	}
+	var role *Role
+	if req.Role != "" {
+		var rerr error
+		if role, rerr = loadRole(h, req.Role); rerr != nil {
+			return failEarly(ExitConfig, fmt.Errorf("%w: %v", ErrConfig, rerr))
+		}
+	}
 	lookup := envLookup(envWithHome, loadEnvFiles(envWithHome))
 
 	workdir := req.Workdir
@@ -498,7 +512,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 	if tpl != nil {
 		tplProfile = tpl.Profile
 	}
-	name := firstNonEmpty(forcedProfile, req.Profile, tplProfile, envWithHome("ASKX_PROFILE"), cfg.DefaultProfile, "default")
+	name := firstNonEmpty(forcedProfile, req.Profile, roleProfile(role), tplProfile, envWithHome("ASKX_PROFILE"), cfg.DefaultProfile, "default")
 	pp, ok := cfg.Profiles[name]
 	if !ok {
 		return failEarly(ExitConfig, fmt.Errorf("%w: no profile %q", ErrConfig, name))
@@ -643,6 +657,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		RequestID: rid,
 		SessionID: req.Session,
 		Profile:   name,
+		Role:      roleName(role),
 		Model:     p.Model,
 		Endpoint:  ep,
 		Tools:     toolsOn,
@@ -841,7 +856,7 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		},
 	}
 
-	sys := firstNonEmpty(p.SystemPrompt, defaultSystem)
+	sys := withRole(firstNonEmpty(p.SystemPrompt, defaultSystem), role)
 	if outFile != "" {
 		sys += " Your reply is written verbatim to the file " + filepath.Base(outFile) + ": reply with only the file content, no commentary and no code fences."
 	}
@@ -857,12 +872,14 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 	}
 
 	var store tn.ConversationStore
+	var resume *promptStore
 	if req.Session != "" {
 		st, err := tn.NewFileConversationStore(sessionDir(h))
 		if err != nil {
 			return finish(ExitConfig, "", nil, nil, fmt.Errorf("%w: session store: %v", ErrConfig, err))
 		}
-		store = st
+		resume = &promptStore{ConversationStore: st, separate: p.Style == "anthropic"}
+		store = resume
 	}
 
 	var metrics runMetrics
@@ -966,6 +983,9 @@ func executeSingle(ctx context.Context, req Request, forcedProfile string, prior
 		client = tn.CreateClient(co)
 	}
 
+	if resume != nil {
+		resume.system = fullSystem(sys, hz, tk)
+	}
 	var res tn.RunResult
 	if req.OnEvent != nil {
 		res, err = runClientStream(ctx, client, inp.text, tk, req.Session, emitEv)

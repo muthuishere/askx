@@ -11,6 +11,7 @@ That duplication is existing debt, not changed here.
 | one request | `Ask(ctx, Request) (*Result, error)`, `AskStream` | `askx "..."`, `--stream-json` |
 | profile / model | `Request.Profile`, `Model`, `Style`, `BaseURL` | `-p`, `--model`, `--style` |
 | session | `Request.Session` | `--session` |
+| role | `Request.Role` (ready-made or roles/NAME.md in the askx home) | `--role`, or the name first |
 | harness | `Request.CoreTools` (toolnexus, freehand, codemode, raw, native) | `--coretools` |
 | attachments | `Request.Files`, `Request.Attachments` (path, https URL, data: URI, `b64:FILE`), `Request.Media` (`[]MemMedia`, raw bytes) | `-f`, `--attach` |
 | structured output | `Request.Schema` -> `Result.Data`, `Result.Answer` | `--schema`, `--json` |

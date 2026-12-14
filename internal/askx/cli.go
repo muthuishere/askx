@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -106,6 +107,8 @@ func Main(args []string, o IO) int {
 			return sessionCmd(args[1:], o)
 		case "template", "templates":
 			return templateCmd(args[1:], o)
+		case "role", "roles":
+			return roleCmd(args[1:], o)
 		case "catalog":
 			return catalogCmd(args[1:], o)
 		case "warm":
@@ -136,23 +139,18 @@ func Main(args []string, o IO) int {
 		case "ask":
 			args = args[1:]
 		default:
-			args = profileCommand(args, o)
+			named, err := nameCommand(args, o)
+			if err != nil {
+				if slices.Contains(args, "--json") || slices.Contains(args, "--full") {
+					return fail(o, ExitConfig, "%v", err)
+				}
+				fmt.Fprintln(o.Stderr, "askx:", err)
+				return ExitConfig
+			}
+			args = named
 		}
 	}
 	return ask(args, o)
-}
-
-// profileCommand lets a profile name work as a command: askx NAME "..." is askx -p NAME "...".
-// Built-in commands win. "default" stays a plain word, so an unquoted prompt may start with it.
-func profileCommand(args []string, o IO) []string {
-	if args[0] == "default" || !styleNameRe.MatchString(args[0]) {
-		return args
-	}
-	cfg, err := loadConfig(home(o.Env))
-	if err != nil || cfg.Profiles[args[0]] == nil {
-		return args
-	}
-	return append([]string{"-p"}, args...)
 }
 
 type denial struct {
@@ -195,7 +193,7 @@ type askFlags struct {
 	newSession, noSession, quiet                                                        bool
 	stream, streamJSON                                                                  bool
 	workdir                                                                             string
-	coretools                                                                           string
+	coretools, role                                                                     string
 	maxTurns, maxTokens, maxTokensBudget, timeoutMs                                     int
 	maxCost                                                                             float64
 }
@@ -206,6 +204,7 @@ func ask(args []string, o IO) int {
 	fs.SetOutput(o.Stderr)
 	fs.StringVar(&f.profile, "profile", "", "profile name (default: the configured default)")
 	fs.StringVar(&f.profile, "p", "", "short for --profile")
+	fs.StringVar(&f.role, "role", "", "the job: a ready-made role (dev, tester, reviewer, writer) or $ASKX_HOME/roles/NAME.md")
 	fs.StringVar(&f.model, "model", "", "override the profile's model")
 	fs.StringVar(&f.baseURL, "base-url", "", "override the profile's endpoint")
 	fs.StringVar(&f.coretools, "coretools", "", "who supplies the built-in tools: toolnexus (default) | freehand | codemode | raw | native")
@@ -293,6 +292,13 @@ func ask(args []string, o IO) int {
 			return bad(ExitConfig, "%v", terr)
 		}
 	}
+	var role *Role
+	if f.role != "" {
+		var rerr error
+		if role, rerr = loadRole(h, f.role); rerr != nil {
+			return bad(ExitConfig, "%v", rerr)
+		}
+	}
 	lookup := envLookup(o.Env, loadEnvFiles(o.Env))
 	expandVal(&f.workdir, lookup)
 	// One conversation per folder: a question within AutoSessionWindow of the previous one in
@@ -326,7 +332,13 @@ func ask(args []string, o IO) int {
 	if tpl != nil {
 		tplProfile = tpl.Profile
 	}
-	name := firstNonEmpty(f.profile, tplProfile, o.Env("ASKX_PROFILE"), cfg.DefaultProfile, "default")
+	chosen := firstNonEmpty(f.profile, roleProfile(role), tplProfile, o.Env("ASKX_PROFILE"))
+	if chosen == "" && f.pickedConnection(o.Env) == "" && !hasConfig(h) {
+		if cfg, err = firstRun(h, lookup, o, f.quiet); err != nil {
+			return bad(ExitConfig, "%v", err)
+		}
+	}
+	name := firstNonEmpty(chosen, cfg.DefaultProfile, "default")
 	chain, cerr := resolveFallbackChain(cfg, name)
 	if cerr != nil {
 		return bad(ExitConfig, "%v", cerr)
@@ -349,18 +361,18 @@ func ask(args []string, o IO) int {
 		var attempts []FallbackAttempt
 		for i, pn := range chain {
 			last := i == len(chain)-1
-			code, triedModel, errMsg := askOneProfile(args, f, pos, o, h, cfg, tpl, lookup, sc, pn, i == 0, attempts, !last)
+			code, triedModel, errMsg := askOneProfile(args, f, pos, o, h, cfg, tpl, role, lookup, sc, pn, i == 0, attempts, !last)
 			if code != ExitError || last {
 				return code
 			}
 			attempts = append(attempts, FallbackAttempt{Profile: pn, Model: triedModel, Error: errMsg})
 		}
 	}
-	code, _, _ := askOneProfile(args, f, pos, o, h, cfg, tpl, lookup, sc, name, true, nil, false)
+	code, _, _ := askOneProfile(args, f, pos, o, h, cfg, tpl, role, lookup, sc, name, true, nil, false)
 	return code
 }
 
-func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg *Config, tpl *Template, lookup func(string) string, sc *loadedSchema, name string, isPrimary bool, priorAttempts []FallbackAttempt, suppressOnError bool) (int, string, string) {
+func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg *Config, tpl *Template, role *Role, lookup func(string) string, sc *loadedSchema, name string, isPrimary bool, priorAttempts []FallbackAttempt, suppressOnError bool) (int, string, string) {
 	var err error
 	jsonMode := f.jsonOut || f.full
 	streamMode := f.stream || f.streamJSON
@@ -469,7 +481,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 			return bad(ExitConfig, "profile %q needs base_url and model (askx profile edit %s --base-url URL --model M)", name, name)
 		}
 		if p.KeyEnv != "" && token == "" && o.Env(p.KeyEnv) == "" {
-			return bad(ExitConfig, "env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...", p.KeyEnv, name, p.KeyEnv)
+			return bad(ExitConfig, "env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...%s", p.KeyEnv, name, p.KeyEnv, readyHint(cfg, name))
 		}
 	}
 	toolsOn := p.toolsOn()
@@ -502,7 +514,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		ep = adapterEndpointLabel(p)
 	}
 	rec := Record{TS: time.Now().UTC().Format(time.RFC3339), RequestID: rid, SessionID: f.session,
-		Profile: name, Model: p.Model, Endpoint: ep, Tools: toolsOn}
+		Profile: name, Role: roleName(role), Model: p.Model, Endpoint: ep, Tools: toolsOn}
 	start := time.Now()
 	var (
 		streamWroteAny bool
@@ -795,7 +807,7 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		},
 	}
 
-	sys := firstNonEmpty(p.SystemPrompt, defaultSystem)
+	sys := withRole(firstNonEmpty(p.SystemPrompt, defaultSystem), role)
 	if f.out != "" {
 		sys += " Your reply is written verbatim to the file " + filepath.Base(f.out) + ": reply with only the file content, no commentary and no code fences."
 	}
@@ -810,12 +822,14 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		sys += "\n\n" + sc.systemInstruction()
 	}
 	var store tn.ConversationStore
+	var resume *promptStore
 	if f.session != "" {
 		st, err := tn.NewFileConversationStore(filepath.Join(h, "sessions"))
 		if err != nil {
 			return finish(ExitConfig, response{Status: "error", Error: "session store: " + err.Error()})
 		}
-		store = st
+		resume = &promptStore{ConversationStore: st, separate: p.Style == "anthropic"}
+		store = resume
 	}
 	var metrics runMetrics
 	hz, herr := harnessFor(p, hooks, toolsOn)
@@ -954,6 +968,9 @@ func askOneProfile(args []string, f askFlags, pos []string, o IO, h string, cfg 
 		}
 		co.Harness = hz
 		client = tn.CreateClient(co)
+	}
+	if resume != nil {
+		resume.system = fullSystem(sys, hz, tk)
 	}
 	var res tn.RunResult
 	if streamMode {
