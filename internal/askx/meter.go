@@ -344,9 +344,11 @@ func (m *meter) afterLLM(ev tn.AfterLLMEvent) error {
 		if estimated { // the run stops here, so no later turn shows this reply: count it now
 			m.pending = false
 			if n := ceilDiv(replyBytes(ev.Response), 4); n > 0 {
-				if _, err := m.spend(0, n, 0, true, 0); err != nil {
+				st2, err := m.spend(0, n, 0, true, 0)
+				if err != nil {
 					return m.fail(err)
 				}
+				why = m.over(st2, false) // the reason names what was really spent
 			}
 		}
 		m.stopped = why

@@ -3,6 +3,7 @@ package askx
 import (
 	"bytes"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -97,6 +98,9 @@ func TestS8_Estimate_AnUnmeteredReplyThatPassesTheLimitIsStillCounted(t *testing
 		}
 		if sum != r.Usage.Total {
 			t.Fatalf("the ledger holds it too: %d against %+v", sum, r.Usage)
+		}
+		if !strings.Contains(r.Error, strconv.FormatInt(r.Usage.Total, 10)+" tokens spent") {
+			t.Fatalf("the reason names what was spent: %q against %+v", r.Error, r.Usage)
 		}
 	})
 }
