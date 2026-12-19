@@ -108,6 +108,45 @@ func TestS16_13_Library_ASchemaFillsData(t *testing.T) {
 	}
 }
 
+func TestS16_13_Library_AgentCallsAnAgentByName(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, say(`{"ok":true}`))
+	c, home, work := newClient(t, llm)
+	agents := filepath.Join(home, "agents")
+	if err := os.MkdirAll(agents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := "---\ndoes: text\ndescription: Review a diff\ntools: none\nschema: { type: object, required: [ok] }\n---\nYou review diffs.\n"
+	if err := os.WriteFile(filepath.Join(agents, "reviewer.md"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// a project agent next to the workdir wins over the global one
+	proj := filepath.Join(work, ".askx", "agents")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "reviewer.md"), []byte(strings.Replace(text, "You review diffs.", "You review this project's diffs.", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := c.Ask(context.Background(), "check it", askx.Agent("reviewer"))
+	if err != nil || res.Agent != "reviewer" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if data, _ := res.Data.(map[string]any); data["ok"] != true {
+		t.Fatalf("an agent with a schema fills data: %+v", res)
+	}
+	if got := llm.Last().System(); !strings.HasPrefix(got, "You review this project's diffs.") || len(llm.Last().ToolNames()) != 0 {
+		t.Fatalf("system %q tools %v", got, llm.Last().ToolNames())
+	}
+
+	if res, err := c.Ask(context.Background(), "x", askx.Agent("nobody")); !errors.Is(err, askx.ErrConfig) || res.ExitCode != askx.ExitConfig {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if res, err := c.Ask(context.Background(), "x", askx.Agent("reviewer"), askx.System("other")); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
+		t.Fatalf("System with Agent is a usage error: %+v %v", res, err)
+	}
+}
+
 func TestS16_13_Library_AnInMemoryImageIsAttached(t *testing.T) {
 	llm := testkit.NewLLM(t, testkit.OpenAI, say("a pixel"))
 	c, _, _ := newClient(t, llm)

@@ -117,6 +117,18 @@ type compiledRule struct {
 	why string
 }
 
+// absWorkdir is the directory a call works in: empty means cwd, and a relative path is
+// relative to cwd.
+func absWorkdir(workdir, cwd string) string {
+	if workdir == "" {
+		return cwd
+	}
+	if !filepath.IsAbs(workdir) {
+		workdir = filepath.Join(cwd, workdir)
+	}
+	return filepath.Clean(workdir)
+}
+
 type policy struct {
 	workdir    string
 	rules      []compiledRule
@@ -128,14 +140,7 @@ type policy struct {
 // on (spec section 9); outside lets file tools write beyond the workdir. workdir may be
 // relative to cwd; empty means cwd.
 func buildPolicy(denyList bool, workdir, cwd string, outside bool) *policy {
-	pol := &policy{workdir: cwd, outside: outside}
-	if workdir != "" {
-		w := workdir
-		if !filepath.IsAbs(w) {
-			w = filepath.Join(cwd, w)
-		}
-		pol.workdir = filepath.Clean(w)
-	}
+	pol := &policy{workdir: absWorkdir(workdir, cwd), outside: outside}
 	if denyList {
 		pol.structural = true
 		for _, d := range defaultDeny {

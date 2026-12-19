@@ -1,16 +1,17 @@
 askx: sh -c for models. One call in, one result out. Built on ToolNexus.
 
 USAGE
-  askx [flags] PROMPT...                 one call
+  askx [flags] [@AGENT] PROMPT...        one call; @AGENT runs an agent
   askx init                              find local servers, agent CLIs and key variables; write askx.yaml
   askx doctor                            check every profile without calling a provider
   askx config [get KEY | set KEY VALUE]  show or change askx.yaml
   askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME
+  askx agent list | add NAME | show NAME | remove NAME | export [--dir D]
   askx session list | show ID | rewind | drop | branch | backups | restore | delete ID
   askx audit [list | show RUN_ID]
-  askx install | uninstall               the skill into every detected agent host
+  askx install | uninstall               the skill and exported agents into every detected host
   askx help [TOPIC] | version
-  topics: output tools permissions profiles config audit exit
+  topics: output tools permissions profiles agents config audit exit
 
 FLAGS
   -p NAME            profile
@@ -49,7 +50,7 @@ TOOLS
   --tools standard (default) gives the ToolNexus builtins (read, write, edit, bash, grep, glob,
   and more) plus the profile's MCP servers and skills; the model calls one only when the task
   needs it. none is a plain completion. freehand and code swap in that harness.
-  Precedence: flag, then profile, then askx.yaml.
+  Precedence: flag, then agent, then profile, then askx.yaml.
 
 PERMISSIONS
   approve: deny (default) ends the run with exit 6 when a tool call needs a secure operation:
@@ -83,6 +84,34 @@ PROFILES
   --tools --budget --price --cost --fallback --timeout --command --arg --env --description.
   askx profile test NAME checks the profile and makes one small live call (text).
 
+AGENTS
+  An agent is one markdown file: frontmatter, then the instructions, which become the system
+  prompt. It is called by name: askx @reviewer "check this diff"   askx @reviewer -f a.patch --json
+  Files: $ASKX_HOME/agents/NAME.md (global) and .askx/agents/NAME.md in a project, found by
+  walking up from the workdir to the repository root (or the home directory). A project agent
+  wins over a global one of the same name. A name is lower case letters, digits, - and _.
+    ---
+    does: text                  required: text | image | video | decision
+    description: Review a diff for bugs     required, one line
+    profile: claude             optional; else defaults.<does>
+    model: MODEL_ID             optional override of the profile's model
+    tools: none                 optional, text only: standard | none | freehand | code
+    schema: {type: object, required: [ok], properties: {ok: {type: boolean}}}   inline or a path
+    budget: {tokens: 50k}       may lower the run's budget, never raise it
+    ---
+    You review diffs. Report only real defects.
+  Any other key is an error (exit 3), and so is a profile that is not in askx.yaml, so a
+  repository cannot define a provider, key, hook or policy. An agent with a schema is a typed
+  function: the same shape in data every time. Precedence: flag, then agent, then profile, then
+  askx.yaml. --system cannot be combined with @AGENT (exit 2). A file that does not parse stops
+  the call (exit 3); a broken project agent never falls back to the global one of that name.
+  askx agent list shows every file found and which one wins. agent add NAME takes --does
+  --description --profile --model --tools --schema (file or JSON) --budget (repeatable) --body
+  (- reads stdin) and writes a global agent. Remove a project agent by deleting its file.
+  agent export [--dir D] and install write askx-NAME definitions for Claude Code, Codex and
+  OpenCode that run askx @NAME. Without --dir they go to each installed host and cover the
+  global agents; with --dir they cover the agents visible from here, and the path picks the format.
+
 CONFIG
   $ASKX_HOME/askx.yaml (default ~/.config/askx, mode 0600). askx config shows every setting with
   its default; config set KEY VALUE changes one (dotted keys: budget.tokens, defaults.text).
@@ -104,4 +133,4 @@ EXIT
   7 needs approval   8 decide: no   9 decide: unsure
 
 FILES
-  $ASKX_HOME: askx.yaml, sessions/, audit/
+  $ASKX_HOME: askx.yaml, agents/, sessions/, audit/        project: .askx/agents/

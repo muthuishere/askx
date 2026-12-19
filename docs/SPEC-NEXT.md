@@ -574,6 +574,11 @@ Decisions taken while building, each the safer reading of the text above:
 | `askx config set` of a value that breaks the config | Exit 3 and no write; an unknown key is exit 2. |
 | An ACP agent's permission mode | askx starts it in `bypass` so it never waits on a prompt nobody can answer; askx's own policy still applies to the tools it hosts. |
 | A profile that fails its checks (a `cli`, `acp` or `claude-acp` with no `command`) | `profile add` and every command that loads the config refuse it with exit 3, naming the key. |
+| How far up the walk for project agents goes | To the first directory with a `.git`, or the home directory (16.1). Less reach than "to the root". |
+| Which agents `agent export` and `install` write into the person's own host directories | The global ones. A project agent is exported only with `--dir`, into the directory named (16.0). |
+| `agent add` and `agent remove` on project agents | Not built: they write only global agents. A command that a model can run does not plant files in a repository. |
+| A word starting with `@` that is not an agent name | Exit 2 (16.0), not a prompt. |
+| An agent whose `does` is not `text`, before the milestone that builds that type | Exit 2 "cannot run yet". Replaced when decision (M6) and image and video (M7) are built. |
 
 ## 15. What ToolNexus already provides (read 2026-12-19, v0.32.0; each claim has a Layer 1 test)
 
@@ -723,6 +728,32 @@ Details the table does not show:
   `askx doctor` checks every profile without calling a provider; `profile test NAME` checks one
   and makes one live call.
 - `askx audit list` shows the last 20 records.
+- `@AGENT` is the first word of the prompt when it starts with `@`. A word that starts with
+  `@` and is not a valid agent name is exit 2, not a prompt: a typo must not spend a call on
+  the default profile. An `@` anywhere else is prompt text.
+- `askx agent list` prints one row per agent file found: `name`, `does`, `description`,
+  `profile` (the one the agent will use: the one it names, else the default for its type),
+  `source` (`project` or `global`), `path`, `active` (false for a file that a project agent
+  overrides) and, for a file that is not valid, `error`. It exits 3 when any file is not valid,
+  after printing every row. `agent show NAME` prints the agent that wins, with the same fields
+  plus `model`, `tools`, `schema`, `budget`, `body` and `shadows` (the paths it overrides).
+- `askx agent add NAME` takes `--does`, `--description`, `--profile`, `--model`, `--tools`,
+  `--schema` (JSON or a file; the agent keeps its own copy), `--budget` (repeatable, as for
+  `profile add`) and `--body TEXT` (`-` reads the text from stdin). It writes
+  `$ASKX_HOME/agents/NAME.md`, checks the agent as a load would before writing, and refuses a
+  name that exists (exit 3). `agent remove NAME` deletes a global agent. A project agent is a
+  file in the repository, so no command writes or deletes it.
+- `askx agent export` writes one definition per agent, named `askx-NAME` (`_` becomes `-`),
+  that runs `askx @NAME`: `~/.claude/agents/*.md` (Claude Code), `~/.codex/agents/*.toml`
+  (Codex) and `~/.config/opencode/agent/*.md` (OpenCode), for each host whose directory
+  exists, covering the global agents (a project agent is not copied into the person's own
+  host directories). `--dir D` writes into `D` instead, covering every agent visible from the
+  working directory, in the format the path names (`codex` in it: TOML; `opencode`: OpenCode;
+  otherwise Claude Code). An export also deletes the `askx-*` files an earlier export left
+  for agents that are gone; a file with that prefix that does not contain the call it makes
+  was not written by askx and stays. Two agents whose host names would be equal (`a_b` and
+  `a-b`) are refused before anything is written. `install` is the skill plus this export;
+  `uninstall` removes both.
 
 ### 16.1 Files
 
@@ -737,6 +768,11 @@ $ASKX_HOME/                      default ~/.config/askx (or $XDG_CONFIG_HOME/ask
   cache/prices.json              price hook cache
 <project>/.askx/agents/NAME.md   project agents, found by walking up from the workdir
 ```
+
+The walk up from the workdir (`--workdir`, else the current directory) reads each
+`.askx/agents` it meets and stops after the first directory that holds a `.git`, or after the
+home directory, whichever comes first, so a directory above a repository cannot add agents to
+it. The nearest directory wins for a name; any project agent wins over a global one.
 
 `profiles.yaml`, `config.json`, `styles/`, `souls/` and `templates/` are no longer read.
 If `askx.yaml` is missing and `profiles.yaml` exists, fail with exit 3 and one line telling
@@ -816,6 +852,23 @@ Markdown with YAML frontmatter. The name is the file name (`[a-z0-9][a-z0-9_-]*`
 Any other key is an error. A project agent that sets a key outside this table, or names a
 profile that does not exist in `askx.yaml`, fails with exit 3. The body is the system prompt.
 A project agent overrides a global agent of the same name; `agent list` shows which won.
+
+Rules the table does not show:
+
+- A file that does not parse, or breaks a rule above, fails every call that names it, with exit
+  3, and never falls back to a global agent of the same name. The message names the file and
+  the key, and never repeats the file's text.
+- `profile` must exist in `askx.yaml` and do the same thing as the agent (a text agent cannot
+  name an image profile). `tools` is text only; `schema` is text and decision only.
+- A `schema` path is relative to the agent file's directory. A project agent's path must stay
+  below that directory (no absolute path, no `..`), so a cloned repository cannot point an
+  agent at a file elsewhere; a global agent may use any path.
+- Frontmatter then body: the file starts with a `---` line, the frontmatter ends at the next
+  `---` line, and everything after is the body. An agent with no body uses the default system
+  prompt. `--system` and `@AGENT` together are exit 2.
+- The agent's `model` replaces the profile's model only while the agent runs on its own
+  profile. With `-p` naming a different profile, the agent's `model` is dropped, because it
+  belongs to the provider the agent chose.
 
 ### 16.5 Environment contract
 

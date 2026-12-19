@@ -37,7 +37,8 @@ func skillTargets(userHome string) []string {
 	}
 }
 
-// installCmd is askx install | uninstall: the askx skill into every detected agent host.
+// installCmd is askx install | uninstall: the askx skill and the exported agents, into every
+// host found on this machine.
 func installCmd(args []string, o IO, remove bool) int {
 	if len(args) > 0 {
 		verb := "install"
@@ -46,28 +47,43 @@ func installCmd(args []string, o IO, remove bool) int {
 		}
 		return fail(o, ExitUsage, "askx %s takes no arguments", verb)
 	}
-	uh := o.Env("HOME")
-	if uh == "" {
-		uh, _ = os.UserHomeDir()
-	}
+	uh := userHome(o.Env)
 	var roots []string
 	for _, r := range skillTargets(uh) {
 		if st, err := os.Stat(filepath.Dir(r)); err == nil && st.IsDir() { // the agent is installed
 			roots = append(roots, r)
 		}
 	}
-	done := []string{}
-	for _, r := range roots {
-		d := filepath.Join(r, "askx")
-		if remove {
+	hosts := detectedHostTargets(uh)
+
+	done, gone := []string{}, []string{}
+	if remove {
+		for _, r := range roots {
+			d := filepath.Join(r, "askx")
 			if _, err := os.Stat(d); err == nil {
 				if err := os.RemoveAll(d); err != nil {
 					return fail(o, ExitIO, "%v", err)
 				}
 				done = append(done, d)
 			}
-			continue
 		}
+		for _, t := range hosts {
+			rm, err := removeExported(t)
+			done = append(done, rm...)
+			if err != nil {
+				return fail(o, ExitIO, "%v", err)
+			}
+		}
+		return out(o, map[string]any{"status": "ok", "removed": done})
+	}
+
+	// the agents are checked before anything is written
+	agents, err := exportable(home(o.Env), "", o.Env, true)
+	if err != nil {
+		return fail(o, ExitConfig, "%v", err)
+	}
+	for _, r := range roots {
+		d := filepath.Join(r, "askx")
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return fail(o, ExitIO, "%v", err)
 		}
@@ -76,9 +92,16 @@ func installCmd(args []string, o IO, remove bool) int {
 		}
 		done = append(done, filepath.Join(d, "SKILL.md"))
 	}
-	key := "installed"
-	if remove {
-		key = "removed"
+	for _, t := range hosts {
+		w, rm, err := exportTo(t, agents)
+		done, gone = append(done, w...), append(gone, rm...)
+		if err != nil {
+			return fail(o, exportExit(err), "%v", err)
+		}
 	}
-	return out(o, map[string]any{"status": "ok", key: done})
+	res := map[string]any{"status": "ok", "installed": done}
+	if len(gone) > 0 {
+		res["removed"] = gone
+	}
+	return out(o, res)
 }

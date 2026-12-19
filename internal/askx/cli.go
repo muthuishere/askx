@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strings"
 )
 
 // Version is set at build time.
@@ -65,7 +66,9 @@ func Main(args []string, o IO) int {
 			return auditCmd(args[1:], o)
 		case "session":
 			return sessionCmd(args[1:], o)
-		case "agent", "decide", "serve":
+		case "agent":
+			return agentCmd(args[1:], o)
+		case "decide", "serve":
 			return fail(o, ExitUsage, "askx %s is not built yet", args[0])
 		case "help", "-h", "--help":
 			t := ""
@@ -139,12 +142,6 @@ func askCmd(args []string, o IO) int {
 		system: f.system, files: append([]string(nil), f.files...), media: o.media,
 		stdin: o.Stdin, stdinPiped: o.StdinPiped, stderr: o.Stderr,
 	}
-	if len(pos) > 0 {
-		if m := agentRef.FindStringSubmatch(pos[0]); m != nil {
-			co.agent, pos = m[1], pos[1:]
-		}
-	}
-	co.prompt = promptWords(pos)
 	if f.stream {
 		co.onEvent = func(ev StreamEvent) { emitStreamEvent(o.Stdout, ev) }
 	}
@@ -162,6 +159,16 @@ func askCmd(args []string, o IO) int {
 		return render(o, res, f.json)
 	}
 
+	// the first word names an agent when it starts with @; a word that is not a name is an
+	// error, not a prompt, so a typo does not spend a call on the default model
+	if len(pos) > 0 && len(pos[0]) > 1 && pos[0][0] == '@' && !strings.ContainsAny(pos[0], " \t\r\n") {
+		m := agentRef.FindStringSubmatch(pos[0])
+		if m == nil {
+			return early(ExitUsage, "%q is not an agent name: use lower case letters, digits, - and _", pos[0])
+		}
+		co.agent, pos = m[1], pos[1:]
+	}
+	co.prompt = promptWords(pos)
 	if f.system != "" && co.agent != "" {
 		return early(ExitUsage, "--system replaces the system prompt; an agent has its own, so the two cannot be combined")
 	}

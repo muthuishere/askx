@@ -28,6 +28,7 @@ type run struct {
 	meter  *meter
 
 	// what the call resolved to, shared by every attempt of a fallback chain
+	agent    *Agent // the agent called with @name, nil without one
 	input    promptInput
 	schema   *loadedSchema
 	outPath  string // absolute -o path, empty without -o
@@ -152,11 +153,28 @@ func (r *run) exec(ctx context.Context) {
 	r.approve = firstNonEmpty(o.approve, cfg.approveMode())
 	r.tools = firstNonEmpty(o.tools, cfg.toolsMode())
 
+	cwd, _ := os.Getwd()
 	if o.agent != "" {
-		r.fail(ExitConfig, "no agent %q", o.agent)
-		return
+		if o.system != "" {
+			r.fail(ExitUsage, "--system replaces the system prompt; an agent has its own, so the two cannot be combined")
+			return
+		}
+		e, err := findAgent(o.home, absWorkdir(r.expand(o.workdir), cwd), o.agent, o.env)
+		if err == nil {
+			err = checkAgent(cfg, e.Agent)
+		}
+		if err != nil {
+			r.fail(ExitConfig, "%v", err)
+			return
+		}
+		r.agent = e.Agent
+		res.Agent = e.Name
+		if r.agent.Does != DoesText {
+			r.fail(ExitUsage, "agent %q does %s, which this build cannot run yet", e.Name, r.agent.Does)
+			return
+		}
 	}
-	name := firstNonEmpty(o.profile, cfg.Defaults.Text)
+	name := firstNonEmpty(o.profile, r.agentProfile(), cfg.Defaults.Text)
 	if name == "" {
 		r.fail(ExitConfig, "no profile to use: pass -p NAME, or set a default with: askx config set defaults.text NAME (askx init finds one)")
 		return
@@ -174,16 +192,18 @@ func (r *run) exec(ctx context.Context) {
 	}
 	primary := cfg.Profiles[chain[0]]
 	r.provider = primary.Provider
-	if o.tools == "" && primary.Tools != "" {
-		r.tools = primary.Tools
-	}
+	r.tools = r.toolsFor(primary)
 
-	// the budget of the whole call: the config, lowered by the profile, or set by the caller
+	// the budget of the whole call: the config, lowered by the profile and the agent, or set
+	// by the caller
 	tok := cfg.tokenBudget()
 	usd := cfg.usdBudget()
-	if primary.Budget != nil {
-		t, _ := parseTokenLimit(primary.Budget.Tokens)
-		u, _ := parseUSDLimit(primary.Budget.USD)
+	for _, b := range []*BudgetLimits{primary.Budget, r.agentBudget()} {
+		if b == nil {
+			continue
+		}
+		t, _ := parseTokenLimit(b.Tokens)
+		u, _ := parseUSDLimit(b.USD)
 		tok, usd = minLimit(tok, t), minLimit(usd, u)
 	}
 	if o.budgetTokens.set {
@@ -201,15 +221,17 @@ func (r *run) exec(ctx context.Context) {
 	}
 	r.meter = newMeter("", r.tokens)
 
-	// paths and the schema
-	cwd, _ := os.Getwd()
+	// paths and the schema: the flag, else the agent's
 	r.outPath = r.expand(o.out)
 	if r.outPath != "" && !filepath.IsAbs(r.outPath) {
 		r.outPath = filepath.Join(cwd, r.outPath)
 	}
 	schemaSpec := o.schema
-	if !strings.HasPrefix(strings.TrimSpace(schemaSpec), "{") {
+	if schemaSpec != "" && !strings.HasPrefix(strings.TrimSpace(schemaSpec), "{") {
 		schemaSpec = r.expand(schemaSpec)
+	}
+	if schemaSpec == "" && r.agent != nil {
+		schemaSpec = r.agent.Schema
 	}
 	sc, scErr := loadSchema(schemaSpec)
 	if scErr != nil {
@@ -276,14 +298,14 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	res.Profile = name
 	r.provider = p.Provider
 	b := backendOf(&p, r.lookup)
-	if primary && o.model != "" {
-		b.Model = r.expand(o.model)
+	if m := r.modelFor(name, primary); m != "" {
+		b.Model = r.expand(m)
 	}
 	model = b.Model
 	res.Model = b.Model
 	r.meter.setWire(b.Style)
 
-	tools := firstNonEmpty(o.tools, p.Tools, cfg.toolsMode())
+	tools := r.toolsFor(&p)
 	r.tools = tools
 
 	token := ""
@@ -392,6 +414,9 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	}
 
 	sys := firstNonEmpty(o.system, defaultSystem)
+	if r.agent != nil && strings.TrimSpace(r.agent.Body) != "" {
+		sys = r.agent.Body
+	}
 	if r.outPath != "" {
 		sys += " Your reply is written verbatim to the file " + filepath.Base(r.outPath) + ": reply with only the file content, no commentary and no code fences."
 	}
