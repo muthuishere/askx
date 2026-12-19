@@ -1,0 +1,313 @@
+# askx next: design spec
+
+Status: **design only, nothing here is implemented yet.** Agreed in discussion on 2026-12-19.
+It replaces the current surface; there is no backward compatibility, because nobody depends on
+the old one.
+
+## 1. The idea
+
+askx is `sh -c` for models: one call in, one result out, always inside a budget, a policy and
+an audit trail. Direct calls come first; agents are a thin layer on top. The same call works
+from a terminal, cron, CI, another agent's shell, a server and the Go library.
+
+Three nouns:
+
+- **profile**: where a call goes (provider, key, model, MCP and skills).
+- **agent**: what does the work (one markdown file).
+- **budget**: how much a run may spend.
+
+## 2. Command surface
+
+```sh
+askx "summarize this" -f notes.md        # direct, default text profile
+askx "draw the auth flow" -o flow.png    # output type picks the capability
+askx -p local "..."                      # pick a profile
+askx @reviewer "check this diff"         # agent
+askx decide "does this log show a failure?" -f ci.log
+```
+
+Flags: `-f` `-o` `-p` `--tools` `--budget` `--approve` `--session` `--schema` `--json` `--stream`
+
+Nouns: `init` `doctor` `config` `profile` `agent` `session` `audit` `serve` `decide`
+
+`@name` calls an agent. It cannot collide with a subcommand and reads the same in the CLI, in
+docs and in a prompt.
+
+### Removed
+
+| Gone | Replaced by |
+|---|---|
+| 13 style names, `preset`, `type` | `provider:` on the profile |
+| soul, template, catalog fields | an agent file |
+| `--coretools`, `--no-tools`, `--with-tools`, `--no-bash` | `--tools` |
+| `--max-cost`, `--max-tokens-budget`, cost flags | `--budget` |
+| `--json`, `--full`, `--stream-json` | `--json` (always full) and `--stream` |
+| the flat `Request` struct | `askx.Ask(ctx, prompt, opts...)` |
+| `askx jev ...`, `type: jev` | `askx decide`, `does: decision` |
+| `askx warm` | `askx serve` |
+
+## 3. Types
+
+| Type | Direct call | Returns |
+|---|---|---|
+| `text` | `askx "..."` | text, or `data` when a schema is set |
+| `image` | `askx "..." -o x.png` | a file |
+| `video` | `askx "..." -o x.mp4` | a file |
+| `decision` | `askx decide "..."` | yes or no, a pick, a ranking, a filtered list |
+
+`does:` may accept speech, music and transcription later; ToolNexus already has those verbs.
+
+### Decide
+
+```sh
+askx decide "does this log show a failure?" -f ci.log     # yes or no; exit 0 or 1
+askx decide "which fix is safest?" --pick a.patch,b.patch
+askx decide "order by urgency" --rank bug1,bug2,bug3
+cat items.txt | askx decide "is this about billing?" --filter
+```
+
+Uses `defaults.decision`: a Jev endpoint, or any text profile (askx then enforces the answer
+shape with a schema), so it works with no extra setup.
+
+### Media
+
+Image and video go through ToolNexus media (v0.32.0, already the pinned version): API clients
+for OpenAI, OpenRouter, fal, ElevenLabs and A2E, CLI clients for Grok, Codex and Google's CLI,
+a JSON style for any HTTP provider, and custom clients. askx adds no provider code; it maps a
+profile to a ToolNexus media client, writes the file to `-o`, and charges the budget.
+
+ToolNexus offers media as typed calls (used for direct calls) and as model tools
+(`generate_image`, `generate_video`), which a text agent gets when an image or video default
+is configured.
+
+## 4. Global config
+
+```yaml
+# ~/.config/askx/askx.yaml   (mode 0600)
+budget: { tokens: 1m, usd: none }   # per run, shared by the whole agent tree
+approve: deny                       # deny | ask | bypass
+tools: standard                     # standard | none | freehand | code
+depth: 3                            # how deep agents may call agents
+audit: { content: false, keep_days: 30 }
+
+defaults:
+  text: claude
+  image: fal
+  video: fal-video
+  decision: jev
+
+profiles:
+  claude: { does: text, provider: anthropic, model: MODEL_ID, key_env: ANTHROPIC_API_KEY,
+            mcp: ~/mcp.json, skills: [~/skills] }
+  local:  { does: text, provider: openai, url: http://127.0.0.1:11434/v1, model: qwen3:4b }
+  codex:  { does: text, provider: codex-cli }
+  fal:    { does: image, provider: fal, model: MODEL_ID, key_env: FAL_API_KEY, cost: 5k }
+  jev:    { does: decision, provider: jev, url: https://..., key_env: JEV_KEY }
+```
+
+- One profile is one provider, one key, one model and one type.
+- A profile keeps its MCP and skills config.
+- Keys are env var names only.
+- Precedence, everywhere: **flag, then agent, then profile, then global.**
+
+### Config verbs
+
+```sh
+askx config                          # show everything
+askx config get budget.tokens
+askx config set budget.tokens 2m
+askx config set defaults.image fal
+
+askx profile list | add | show | remove | test
+askx profile add fal --does image --provider fal --key-env FAL_API_KEY --model MODEL_ID
+
+askx agent list | add | show | remove
+```
+
+`askx init` writes the first config by detecting installed CLIs, local servers and key env vars.
+
+## 5. Agents
+
+One markdown file. It replaces soul, template and the catalog fields.
+
+```
+~/.config/askx/agents/*.md    # global
+.askx/agents/*.md             # project, committed with the repo; wins over global
+```
+
+```markdown
+---
+does: text
+description: Review a diff for bugs
+tools: none
+schema: { type: object, required: [ok],
+          properties: { ok: { type: boolean }, issues: { type: array, items: { type: string } } } }
+---
+You review diffs. Report only real defects.
+```
+
+Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `schema`,
+`budget`. The body is the instructions.
+
+- `does:` alone uses the default profile for that type; `profile:` or `model:` overrides it.
+- An agent with a schema is a typed function: the same shape in `data` every time.
+- A project agent may name a profile but never define a provider, key, hook or policy, so
+  cloning a repo cannot redirect keys or loosen rules.
+
+## 6. Tools (harness)
+
+| `tools` | The model gets |
+|---|---|
+| `standard` (default) | bash, read, write, edit, grep, glob, plus MCP and skills |
+| `none` | nothing; the bare model |
+| `freehand` | standard plus the history tool to prune its own context |
+| `code` | writes JavaScript that calls the tools |
+
+Image, video and decision calls ignore `tools`. Whether a `native` mode (an external CLI
+running its own agent, outside askx policy) survives is open; see section 12.
+
+## 7. Composition
+
+Every run gets the **askx skill**. It costs one line of context until needed; then the model
+reads it and runs `askx @agent "..."` through the shell. Composition is the CLI calling
+itself, so it is the same mechanism inside askx, inside Claude Code or Codex, in `code` mode
+and in CI. `--tools none` has no shell and cannot compose.
+
+A child askx process inherits through the environment:
+
+- the run ID, and with it the **budget ledger** for the whole tree,
+- the **policy**, which a child may tighten but never loosen,
+- the **depth**, refused past the limit.
+
+`askx serve` also exposes every agent as an MCP tool for hosts that prefer that.
+
+## 8. Budget
+
+**Tokens are the recommended budget.** Prices change often and differ by provider; a token
+count does not. USD is optional and off by default.
+
+```sh
+askx --budget 200k "..."
+askx --budget '$0.50' "..."
+askx config set budget.usd 10
+```
+
+- Default: 1,000,000 tokens per run, covering every nested call.
+- Metered backends use reported counts. Unmetered backends (agent CLIs, ACP, native Devin)
+  are estimated from the text sent and received and marked `estimated`.
+- Media profiles charge `cost` tokens per image or per second when the provider reports none.
+- Reaching either limit stops the run with exit 4, keeping partial usage in the audit record.
+- A limit is unlimited only when set to `none` explicitly.
+
+Known gap: when an external CLI runs its own tool turns, askx sees only the prompt and the
+final answer, so the estimate can undercount heavily.
+
+### USD and the price hook
+
+USD is resolved per call, first match wins:
+
+1. the cost the provider reported,
+2. the **price hook**,
+3. the profile's `price`,
+4. the global `default_price`.
+
+Nothing is counted as free, so an unpriced profile cannot slip under a USD limit.
+
+```yaml
+price_hook: ~/.config/askx/price.sh        # global config only
+default_price: { in: 0, out: 0 }           # USD per 1M tokens; set real numbers yourself
+profiles:
+  claude: { ..., price: { in: 0, out: 0 } }
+  fal:    { ..., price: { unit: 0 } }       # per image or per second
+```
+
+The hook is any executable. askx writes one JSON object to its stdin and reads one from its
+stdout:
+
+```json
+{"profile":"claude","provider":"anthropic","model":"MODEL_ID","does":"text",
+ "usage":{"in":3465,"out":33,"cached":1738,"units":0},"estimated":false}
+```
+
+```json
+{"usd":0.0112}
+```
+
+- It lets prices come from wherever they are current: a file you update, a billing API, a
+  provider's price list.
+- It has a short timeout. On error, timeout or bad output askx falls through to step 3 and
+  records the failure in the audit log.
+- It can only be set in the global config, never by an agent or a project file.
+- The library takes the same thing as a function: `askx.Price(func(Call) (usd float64, ok bool))`.
+
+askx ships no price table.
+
+## 9. Policy and approval
+
+Global, in one place.
+
+- `deny` (default): a secure operation ends the run with exit 6. Safe for scripts.
+- `ask`: pause and ask first.
+- `bypass`: allow without asking; still audited.
+
+Rules:
+
+- Agents and child runs can tighten but never loosen.
+- The destructive-command deny list is separate: `bypass` skips the question, but `sudo`,
+  `mkfs` and the rest stay refused unless that list is turned off on its own.
+- Secure operations: destructive shell commands, writes outside the workdir, and paid
+  generation.
+
+How `ask` reaches a person, falling back to deny when no channel exists:
+
+1. a terminal prompt,
+2. an `OnApproval` callback in the library and an `approval_request` event in `--stream`,
+3. stop and resume: exit with a "needs approval" code and an ID, then rerun with
+   `--approve ID` on the same session.
+
+askx is an accident guard, not a sandbox. Isolation is the container's job.
+
+## 10. Audit
+
+Always on. An agent cannot disable it.
+
+```sh
+askx audit                # the last run as a tree: who called whom, what each spent
+askx audit list
+askx audit show RUN_ID --json
+```
+
+Each record: run and parent IDs, agent, profile, type, tokens and USD with the `estimated`
+flag, how the USD was priced (reported, hook, profile, default), every tool call with its
+allow, deny or ask decision, approvals, files produced, exit code. Keys and base64 payloads
+are never written. `audit.content` controls whether prompts and answers are logged.
+
+## 11. Server and library
+
+```sh
+askx serve        # foreground; loopback and token auth by default
+```
+
+- HTTP: the same Ask call as the CLI.
+- MCP: every agent as a tool.
+- Keeps ACP and CLI sessions warm.
+- A request may lower the server's budget and policy, never raise them.
+
+```go
+c := askx.New(askx.Budget(200_000))
+res, _ := c.Ask(ctx, "summarize this", askx.File("notes.md"))
+img, _ := c.Ask(ctx, "draw the auth flow", askx.Agent("diagram"))
+ok,  _ := c.Decide(ctx, "does this log show a failure?", askx.File("ci.log"))
+```
+
+One client holds config, budget, policy and the price function, so nested calls share them.
+
+## 12. Open
+
+- **Daemon:** whether `askx serve` gets a background mode, or that stays with systemd,
+  launchd or a container.
+- **Native mode:** keep an external CLI's own agent as a fifth `tools` value, or drop it.
+- **Sessions:** whether a follow-up continues the last session by default or only with
+  `--session`.
+- **Exit codes:** the code for "needs approval", and the full table.
+- **ToolNexus asks and classifier:** not yet read; the approval design should build on them.
