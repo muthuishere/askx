@@ -113,7 +113,7 @@ run 729e29db0ef50edd  1 call  0 tokens  usd -
 
 ## A model asks for one
 
-A text call with tools is given the tools `generate_image` and `generate_video` for the profiles of `defaults.image` and `defaults.video` that can be used: the key is set, the client can be built and, with a USD limit in force, a price resolves. A profile that cannot be used is not offered, and the audit record says why, so a model is not given a tool that could only fail:
+A text call with `--tools standard` or `code` is given the tools `generate_image` and `generate_video` (a `freehand` call is not) for the profiles of `defaults.image` and `defaults.video` that can be used: the key is set, the client can be built and, with a USD limit in force, a price resolves. A profile that cannot be used is not offered, and the audit record says why, so a model is not given a tool that could only fail:
 
 ```text
    warning generate_image is not offered: env var OPENAI_API_KEY (profile "fox" key_env) is not set; run under: sec run OPENAI_API_KEY -- askx ...

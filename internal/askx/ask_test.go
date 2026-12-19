@@ -211,12 +211,12 @@ func TestS6_Tools_NoneSendsNoTools(t *testing.T) {
 }
 
 func TestS6_Tools_EachModeGivesTheModelItsToolList(t *testing.T) {
-	// the askx skill is on every run that has tools (spec section 7)
+	// the askx skill tool is on every standard run (spec section 7); freehand has one line instead
 	standard := []string{"apply_patch", "bash", "edit", "glob", "grep", "question", "read", "skill", "todowrite", "webfetch", "write"}
 	want := map[string][]string{
 		ToolsStandard: standard,
 		ToolsNone:     {},
-		ToolsFreehand: append(append([]string{}, standard...), "history"),
+		ToolsFreehand: {"bash", "history"}, // FreeHand as designed: one shell tool and history
 		ToolsCode:     {"Poll", "REPL"},
 	}
 	for mode, names := range want {

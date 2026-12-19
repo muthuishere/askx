@@ -6,7 +6,7 @@ places, and they differ in who runs the tools.
 
 | | What it is | Who runs the tools |
 |---|---|---|
-| `--tools freehand` | the Freehand harness of ToolNexus, over any text profile | askx: policy, approval, budget and audit apply to every call |
+| `--tools freehand` | the Freehand harness of ToolNexus, over any text profile: `bash` and `history` only | askx: policy, approval, budget and audit apply to every call |
 | `provider: freehand-acp`, `freehand-cli` | the `freehand` program as the backend | the program |
 
 ## The harness: `--tools freehand`
@@ -15,15 +15,26 @@ places, and they differ in who runs the tools.
 askx --tools freehand "find the largest file under src and tell me its size"
 ```
 
-The model gets a `bash` tool with a timeout it sets itself, and a `history` tool that replaces
-old tool results with stubs when it no longer needs them. The other builtins, the profile's MCP
-servers and skills stay. The mode can be set for one call (`--tools`), for an agent or a profile
+This is FreeHand as it was designed. The model gets two tools and FreeHand's own prompt ("You
+have one tool, bash"):
+
+- `bash`, with a timeout the model sets itself, for running commands, writing scripts and
+  reading files;
+- `history`, which replaces old tool results with stubs when the model no longer needs them.
+
+Nothing else: no other builtin (`read`, `write`, `edit`, `grep`, ...), no MCP tools, no skill
+tool and no `generate_image` or `generate_video`. A profile's `mcp` and `skills` are not loaded
+under freehand. The askx skill is one line in the system prompt that tells the model to run
+`askx help composition` and `askx agent list` with `bash`, so it can still call other agents.
+The mode can be set for one call (`--tools`), for an agent or a profile
 (`tools: freehand`) or for everything (`tools: freehand` in `askx.yaml`); the flag wins, then the
 agent, then the profile, then the file.
 
-`bash` is an ordinary tool of the run, so the deny list, the workdir rules, the approval mode,
-the budget and the audit record cover it the way they cover the standard tools
-(`askx help permissions`).
+`bash` is an ordinary tool of the run, so the deny list, the approval mode, the budget and the
+audit record cover it the way they cover the standard tools (`askx help permissions`). Its
+working directory is the workdir. There are no file tools, so their check of writes outside the
+workdir does not come into play: a write made through `bash` is held only by the deny list. A
+freehand run never stops for approval.
 
 ## The program as a backend: `freehand-acp`, `freehand-cli`
 

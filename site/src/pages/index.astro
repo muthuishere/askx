@@ -23,7 +23,7 @@ const types = [
 const capabilities = [
 	{ label: 'Structured output', href: 'structured-output', body: '--schema FILE|JSON validates the final answer against a JSON Schema, with repair retries, and puts the parsed value in data. An agent with a schema is a typed function.' },
 	{ label: 'Attachments', href: 'attachments', body: '-f PATH attaches a text file, an image or a PDF; repeat it, or use - for stdin. Images and PDFs go as multimodal parts, other files as text. Audit logs never record attachment bytes.' },
-	{ label: 'Images and video', href: 'media', body: '-o x.png or -o x.mp4 writes the generated file, whole or not at all. A call with tools can also give the model generate_image and generate_video, which are paid operations held to the approval mode.' },
+	{ label: 'Images and video', href: 'media', body: '-o x.png or -o x.mp4 writes the generated file, whole or not at all. A standard or code call can also give the model generate_image and generate_video, which are paid operations held to the approval mode.' },
 	{ label: 'Sessions', href: 'sessions', body: '--session ID continues or starts a stored conversation. askx session lists, shows, rewinds, drops, branches, restores and deletes them.' },
 	{ label: 'Tools and MCP', href: 'tools', body: '--tools standard | none | freehand | code. A profile can name an MCP config (mcp) and skill paths (skills). The tool calls askx runs are decided by the policy and recorded in the audit log.' },
 	{ label: 'Output and streaming', href: 'output', body: 'Plain text is the answer and nothing else. --json prints one object with every field; --stream prints NDJSON events and ends with done or error.' },

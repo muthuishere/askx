@@ -98,7 +98,7 @@ Each process applies its own `depth`; the limit is not handed down. `depth: 0` r
 
 ## The skill
 
-Every run with tools is given the `askx` skill: one line in the system prompt, and when the model needs it the text of how to call an agent, what the exit codes mean and the rules for a call made inside a run. What it loads ends with the agents visible from the workdir, one line each from the agent's `description`, at most 30, and then it says to run `askx agent list`. A project agent's description reaches the model, as any file of the repository it can read does. `--tools none` has no shell and no skill, so it cannot compose. See [Tools and MCP](/askx/tools/).
+Every run with tools is given the `askx` skill (under `freehand`, as a line that says to run `askx help composition` and `askx agent list`): one line in the system prompt, and when the model needs it the text of how to call an agent, what the exit codes mean and the rules for a call made inside a run. What it loads ends with the agents visible from the workdir, one line each from the agent's `description`, at most 30, and then it says to run `askx agent list`. A project agent's description reaches the model, as any file of the repository it can read does. `--tools none` has no shell and no skill, so it cannot compose. See [Tools and MCP](/askx/tools/).
 
 `askx install` writes the same skill into Claude Code and Codex, and each global agent as an `askx-NAME` definition into Claude Code, Codex and OpenCode, wherever that host's directory exists; `askx uninstall` removes them. From a host that is not askx each `askx` call has no run to join: it is a call at the top, with the budget and mode of your config. `askx serve` also lists every agent as an MCP tool ([Serve](/askx/serve/)).
 

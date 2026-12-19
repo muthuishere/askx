@@ -251,11 +251,14 @@ Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `s
 |---|---|
 | `standard` (default) | bash, read, write, edit, grep, glob, webfetch, question, apply_patch, todowrite, plus MCP and skills (the ToolNexus toolkit, as today) |
 | `none` | nothing; the bare model |
-| `freehand` | standard plus the history tool to prune its own context |
+| `freehand` | FreeHand as designed: `bash` and `history` (to prune its own context) and nothing else, with FreeHand's own prompt; no other builtins, no MCP, no skill tool, no media tools |
 | `code` | writes JavaScript that calls the tools |
 
-Image, video and decision calls ignore `tools`; a text call with `standard`, `freehand` or `code`
-tools may also be given `generate_image` and `generate_video` (section 3). The old `native` mode (an external CLI
+Image, video and decision calls ignore `tools`; a text call with `standard` or `code` tools may
+also be given `generate_image` and `generate_video` (section 3). Under `freehand` a profile's
+`mcp` and `skills` and the media tools are not offered: the model reaches what it needs through
+`bash`, and the askx skill is one line in the system prompt that says to run
+`askx help composition` and `askx agent list`. The old `native` mode (an external CLI
 running its own agent, outside askx policy) is removed by default; see section 14.
 
 ## 7. Composition
@@ -815,6 +818,7 @@ Decisions taken while building, each the safer reading of the text above:
 | The Go name of the option that overrides the model | `ModelID`. 16.13 listed an option `Model` and a type `Model` (what `Price` is given), which cannot both be named `Model` in one Go package; the type keeps the name that sections 8 and 16.13 use for it, and the option takes the name of `--model ID`'s argument. `Attach` is the option for an image or a PDF named by a path, a URL, a data URI, `-` or `b64:FILE` (as `--attach` was), and `Media` the one for bytes in memory, because 16.13 refers to both. |
 | When a call that cannot use an attachment is refused | Before the profile and its key are looked at: a decision or an image or video call that has an `Attach` or a `Media` is exit 2 whatever the config holds, as `--session`, `--schema` and `--system` already were. A usage error is about the call, and fixing the config would not change it. |
 | `askx audit list` | The last 20 runs, not 20 records (16.0 first said records): a run is what a person asks about, and one run of many calls would fill the list. A run is shown with the agent, profile, type, status and exit of its top call, and with the tokens and USD of all its calls. |
+| What `freehand` offers | FreeHand as its authors designed it: one shell tool, `bash`, and `history`. Section 6 first said "standard plus history"; the owner asked on 2026-12-19 for only bash and history, so MCP, skills, the skill tool and the media tools are left out too, and a profile's `mcp` and `skills` are not loaded under it. |
 | What each call of the audit tree shows | What its own record says it spent, and the run's total is their sum, so nothing is counted twice: a call that ran another has the other's spend in the other's record, not in its own. A `~` marks a token count that is an estimate and `usd -` a call that nothing priced, so no call that was not priced is shown as free. |
 
 ## 15. What ToolNexus already provides (read 2026-12-19, v0.32.0; each claim has a Layer 1 test)

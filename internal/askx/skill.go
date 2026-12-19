@@ -83,3 +83,10 @@ func oneLine(s string, n int) string {
 	}
 	return s
 }
+
+// freehandSkillLine is the askx skill for a freehand run, which has no skill tool: one line that
+// names the skill and tells the model how to read the rest with bash.
+func freehandSkillLine() string {
+	return "- **askx**: " + embeddedSkill().Description +
+		" Run `askx help composition` for how, and `askx agent list` for the agents you can call."
+}

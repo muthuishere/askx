@@ -27,7 +27,7 @@ func harnessFor(mode, dir string, hooks *tn.Hooks, envPrefix []string) (tn.Harne
 		if len(envPrefix) > 0 {
 			shell = append(append([]string{}, envPrefix...), "bash", "-lc") // freehand's own default shell
 		}
-		h, err := harnessLookup("freehand", freehand.Options{Dir: dir, Shell: shell, AcknowledgeTrusted: true, Meter: &freehand.MeterOptions{}})
+		h, err := harnessLookup("freehand", freehand.Options{Dir: dir, Shell: shell, AcknowledgeTrusted: true, HideOtherBuiltins: true, Meter: &freehand.MeterOptions{}})
 		var sm *freehand.ShellMissingError
 		if errors.As(err, &sm) {
 			return nil, fmt.Errorf("%w: tools freehand: %v", ErrConfig, err)

@@ -18,14 +18,14 @@ askx --tools code "count the lines in every .go file"
 |---|---|
 | `standard` (default) | `bash`, `read`, `write`, `edit`, `grep`, `glob`, `webfetch`, `question`, `apply_patch`, `todowrite`, the `skill` tool, and the profile's MCP tools and skills |
 | `none` | nothing: a plain completion, with no tools and no skill |
-| `freehand` | the standard tools plus `history`, with which the model replaces the output of earlier tool calls by short stubs when it no longer needs them |
+| `freehand` | FreeHand as designed: two tools, `bash` and `history`, and FreeHand's prompt ("You have one tool, bash"). With `history` the model replaces the output of earlier tool calls by short stubs when it no longer needs them. No other builtin, no MCP tools, no skill tool and no media tools: the model does everything through `bash` |
 | `code` | two tools, `REPL` and `Poll`: the model writes JavaScript, and each tool is a function `ops.NAME(args)` inside it (`ops.bash`, `ops.read`, ...); `Poll` collects scripts started with `detach` |
 
 - The model calls a tool only when the task needs it.
 - `code` runs the script with `node` or `bun`. One of them has to be on `PATH`; without one the call is exit 3.
 - Relative paths, and the working directory of `bash`, are the workdir: where askx runs, or `--workdir DIR`.
 - An image, video or decision call has no tools. It accepts `--tools` and ignores it.
-- A text call with tools may also be offered `generate_image` and `generate_video`: see [Images and video](/askx/media/).
+- A `standard` or `code` call may also be offered `generate_image` and `generate_video`: see [Images and video](/askx/media/). A `freehand` call is not, and a profile's `mcp` and `skills` are not loaded under it.
 - `question` is offered, but askx answers only the approval requests it raises itself. A run in which the model calls `question` ends with exit 1 (`a tool asked for input (question)`).
 
 Every mode goes through the same policy. In `code` mode each `ops.NAME` call is checked as a call of its own, the deny list included. A call made inside a script cannot be paused, so under `--approve ask` it is denied rather than asked about ([Policy and approval](/askx/policy/)).
@@ -81,7 +81,7 @@ Both need tools: `--tools none` gives the model neither. They are for text profi
 
 ## The askx skill
 
-Every run that has tools is given one more skill, `askx`. It costs one line in the system prompt until the model needs it. When the model loads it, it reads how to call another model or an agent through the shell, `askx @reviewer "check this diff"`, what the exit codes mean, and the rules for a call made inside a run. What it loads ends with the agents visible from the workdir, one line each from the agent's `description`; past 30 agents it says to run `askx agent list`.
+Every run that has tools is given one more skill, `askx`. It costs one line in the system prompt until the model needs it. Under `freehand` there is no skill tool, so the line itself tells the model to run `askx help composition` and `askx agent list` with `bash`. When the model loads it, it reads how to call another model or an agent through the shell, `askx @reviewer "check this diff"`, what the exit codes mean, and the rules for a call made inside a run. What it loads ends with the agents visible from the workdir, one line each from the agent's `description`; past 30 agents it says to run `askx agent list`.
 
 `--tools none` has no shell and no skill, so it cannot call anything else. The same skill is what `askx install` writes into Claude Code and Codex. How a call from the shell joins the run it came from is on [Composition](/askx/composition/).
 

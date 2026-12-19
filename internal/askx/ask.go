@@ -703,20 +703,25 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		} else {
 			defer holdProcessEnv(vars)()
 		}
-		opts := tn.Options{Builtins: bc, Skills: r.skillDefs(dir)}
-		if media, names := r.mediaTools(ctx); media != nil { // a text call may generate an image or a video
-			opts.Media, r.paidTools = media, names
-		}
-		if mcp := r.expand(p.MCP); mcp != "" {
-			mc, err := loadMcpExpanded(mcp)
-			if err != nil {
-				return ExitConfig, model, err.Error()
+		opts := tn.Options{Builtins: bc}
+		// freehand is FreeHand as it was designed: bash and history and nothing else, so no skill
+		// tool, no MCP and no media tools; the model reaches all of that through bash
+		if tools != ToolsFreehand {
+			opts.Skills = r.skillDefs(dir)
+			if media, names := r.mediaTools(ctx); media != nil { // a text call may generate an image or a video
+				opts.Media, r.paidTools = media, names
 			}
-			withCallEnv(mc, vars)
-			opts.McpConfig = mc
-		}
-		for _, s := range p.Skills {
-			opts.SkillsDir = append(opts.SkillsDir, r.expand(s))
+			if mcp := r.expand(p.MCP); mcp != "" {
+				mc, err := loadMcpExpanded(mcp)
+				if err != nil {
+					return ExitConfig, model, err.Error()
+				}
+				withCallEnv(mc, vars)
+				opts.McpConfig = mc
+			}
+			for _, s := range p.Skills {
+				opts.SkillsDir = append(opts.SkillsDir, r.expand(s))
+			}
 		}
 		var err error
 		tk, err = tn.CreateToolkit(ctx, opts)
@@ -753,6 +758,9 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	}
 	if r.schema != nil {
 		sys += "\n\n" + r.schema.systemInstruction()
+	}
+	if tools == ToolsFreehand { // no skill tool: the askx skill is one line that bash can follow
+		sys += "\n\n" + freehandSkillLine()
 	}
 	rates, source := r.pricer.resolve(ctx, r.modelOf(name, primary), &p)
 	// what the wire carries as the system prompt: ToolNexus ends it with the list of skills

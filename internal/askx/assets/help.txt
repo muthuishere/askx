@@ -55,8 +55,10 @@ TOOLS
   --tools standard (default) gives the ToolNexus builtins (read, write, edit, bash, grep, glob,
   and more) plus the profile's MCP servers and skills and the askx skill (see COMPOSITION); the
   model calls one only when the task needs it. none is a plain completion with no tools and no
-  skill. freehand and code swap in that harness. A call with tools also gets generate_image and
-  generate_video when defaults.image or defaults.video name a profile it can use (see MEDIA).
+  skill. freehand is FreeHand as designed: bash and history only (no other builtins, MCP, skill
+  tool or media tools; the askx skill is one line in the prompt). code is the code harness.
+  standard and code also get generate_image and generate_video when defaults.image or
+  defaults.video name a profile it can use (see MEDIA).
   Precedence: flag, then agent, then profile, then askx.yaml.
 
 PERMISSIONS
@@ -138,7 +140,8 @@ AGENTS
 COMPOSITION
   A model calls another model or an agent through the shell: askx @reviewer "check this diff".
   Every run that has tools is given the askx skill: one line in the system prompt until the
-  model loads it, and what it loads lists the agents visible from the workdir. --tools none has
+  model loads it, and what it loads lists the agents visible from the workdir. Under freehand
+  there is no skill tool: the line says to run askx help composition and askx agent list. --tools none has
   no shell, so it cannot compose. A child askx is told which run it belongs to through the
   environment, which askx sets for every command and process it starts:
     ASKX_RUN_ID     the top run; the child appends to its ledger, so one budget holds the tree
@@ -203,7 +206,7 @@ MEDIA
   provider reported, else the profile's price unit times the images or seconds. The seconds of a video
   are the ones asked for, else the length in its MP4 or MOV header, else 1. One that ends over a limit
   is delivered and ends the run with exit 4; with no room left it is not made.
-  A model can generate too: a call with tools gets generate_image and generate_video for the
+  A model can generate too: a standard or code call gets generate_image and generate_video for the
   defaults.image and defaults.video profiles whose key is set (and which have a price, under a USD
   budget). That is a paid operation: approve deny (default) ends the run with exit 6, ask asks,
   bypass allows it. An askx image call that a model starts from its shell inside a run is held to the

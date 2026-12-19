@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1039,13 +1040,15 @@ func TestS7_Skill_EveryRunWithToolsIsGivenTheAskxSkillAsOneLine(t *testing.T) {
 				if strings.Contains(sys, "## When to use it") {
 					t.Fatalf("only the one line, not the whole skill, until the model asks for it: %q", sys)
 				}
-				if tools != ToolsCode {
-					found := false
-					for _, n := range llm.Last().ToolNames() {
-						found = found || n == "skill"
-					}
-					if !found {
+				hasSkillTool := slices.Contains(llm.Last().ToolNames(), "skill")
+				switch tools {
+				case ToolsStandard:
+					if !hasSkillTool {
 						t.Fatalf("the model has a tool to load it: %v", llm.Last().ToolNames())
+					}
+				case ToolsFreehand: // bash and history only: the line says how to read the rest with bash
+					if hasSkillTool || !strings.Contains(sys, "askx help composition") {
+						t.Fatalf("freehand has no skill tool and the line points at bash: %v %q", llm.Last().ToolNames(), sys)
 					}
 				}
 			})
