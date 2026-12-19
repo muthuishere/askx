@@ -3,6 +3,7 @@ package askx
 import (
 	"bytes"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -77,6 +78,33 @@ func TestS8_Budget_AStoppedRunKeepsItsPartialUsageInTheLedgerAndTheAuditRecord(t
 	})
 }
 
+// A one-shot CLI reports no usage, so its reply is counted after the run. When the budget stops the
+// run on that very turn, the reply was still paid for: it is counted before the run stops.
+func TestS8_Estimate_AnUnmeteredReplyThatPassesTheLimitIsStillCounted(t *testing.T) {
+	const answer = "a long reply the provider was paid to write, and which the budget then stopped"
+	forEachWire(t, []testkit.Turn{{Text: answer, NoUsage: true}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		r, o := e.ask("", "--tools", "none", "--budget", "5", "go")
+		if o.code != ExitIncomplete || !r.Usage.Estimated {
+			t.Fatalf("%+v %+v", r, o)
+		}
+		if want := estimateOf(len(answer)); r.Usage.Out != want || r.Usage.Total != r.Usage.In+want {
+			t.Fatalf("the stopped reply is counted: out %d, want %d (%+v)", r.Usage.Out, want, r.Usage)
+		}
+		var sum int64
+		for _, l := range e.ledgerLines(r.RunID)[1:] {
+			var en struct{ Tokens int64 }
+			_ = json.Unmarshal([]byte(l), &en)
+			sum += en.Tokens
+		}
+		if sum != r.Usage.Total {
+			t.Fatalf("the ledger holds it too: %d against %+v", sum, r.Usage)
+		}
+		if !strings.Contains(r.Error, strconv.FormatInt(r.Usage.Total, 10)+" tokens spent") {
+			t.Fatalf("the reason names what was spent: %q against %+v", r.Error, r.Usage)
+		}
+	})
+}
+
 // --- estimates --------------------------------------------------------------------------------
 
 func TestS8_Estimate_AnUnmeteredReplyIsEstimatedFromTheBytesSentAndReceivedAndMarkedSo(t *testing.T) {
@@ -145,6 +173,19 @@ func TestS8_Estimate_ATurnThatCallsAToolIsChargedForTheCallAndTheNextForItsText(
 		}
 		if len(per) != 4 || per[2] <= per[0] || per[1]+per[3] != r.Usage.Out || per[0]+per[2] != r.Usage.In {
 			t.Fatalf("lines %v against %+v", per, r.Usage)
+		}
+	})
+}
+
+func TestS8_Estimate_AStreamedUnmeteredReplyThatPassesTheLimitIsStillCounted(t *testing.T) {
+	const answer = "a long streamed reply the provider was paid to write, and which the budget stopped"
+	forEachWire(t, []testkit.Turn{{Text: answer, NoUsage: true}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		o := e.run("", "--stream", "--tools", "none", "--budget", "5", "go")
+		evs := events(t, o.stdout)
+		res, _ := evs[len(evs)-1]["result"].(map[string]any)
+		usage, _ := res["usage"].(map[string]any)
+		if o.code != ExitIncomplete || usage["estimated"] != true || usage["out"] != float64(estimateOf(len(answer))) {
+			t.Fatalf("the stopped streamed reply is counted: %+v %v", o, evs[len(evs)-1])
 		}
 	})
 }

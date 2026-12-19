@@ -61,6 +61,25 @@ func TestS16_3_ACP_AnAgentAnswersAndIsStartedInBypassMode(t *testing.T) {
 	}
 }
 
+func TestS16_3_ACP_AnAgentWithNoModesStillAnswers(t *testing.T) {
+	e := newEnv(t)
+	log := filepath.Join(t.TempDir(), "acp.log")
+	e.acpProfile("agent", testkit.ACPScript{Log: log, NoModes: true, Turns: []testkit.ACPReply{{Chunks: []string{reply("hello without modes")}}}})
+	r, o := e.ask("", "hi")
+	if o.code != 0 || r.Answer != "hello without modes" {
+		t.Fatalf("an agent that refuses session/set_mode must still answer: %+v %+v", r, o)
+	}
+	var asked bool
+	for _, l := range testkit.ReadLog(t, log) {
+		if l["type"] == "session/set_mode" {
+			asked = true
+		}
+	}
+	if !asked {
+		t.Fatalf("bypass is still asked for first: %v", testkit.ReadLog(t, log))
+	}
+}
+
 func TestS16_3_ACP_HostToolsAndSkillsReachTheAgent(t *testing.T) {
 	e := newEnv(t)
 	e.writeFile("hello.txt", "hello-from-file\n")

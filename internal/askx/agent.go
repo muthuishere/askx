@@ -232,7 +232,12 @@ func projectAgentDirs(workdir, home string) []string {
 	if err != nil {
 		return nil
 	}
-	home = filepath.Clean(home)
+	// Compare real paths: a home or workdir reached through a symlink (macOS /var is
+	// /private/var) must still stop the walk at the home directory.
+	d = realPath(d)
+	if home != "" {
+		home = realPath(filepath.Clean(home))
+	}
 	for {
 		if st, err := os.Stat(filepath.Join(d, ".askx", "agents")); err == nil && st.IsDir() {
 			dirs = append(dirs, filepath.Join(d, ".askx", "agents"))
