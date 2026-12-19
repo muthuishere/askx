@@ -259,3 +259,23 @@ func TestS8_Estimate_ASessionHistoryIsNotChargedAgainAsOutput(t *testing.T) {
 		}
 	})
 }
+
+// A run that has tools sends the list of skills with its system prompt. On the Anthropic wire
+// the system prompt is counted apart from the messages, so the count must hold the whole of it.
+func TestS8_Estimate_TheSkillListIsPartOfTheSystemPromptTheEstimateCounts(t *testing.T) {
+	e := newEnv(t)
+	llm := e.mock("m", testkit.Anthropic, testkit.Turn{Text: "ok", NoUsage: true})
+	r, o := e.ask("", "what is the capital of France?")
+	if o.code != 0 {
+		t.Fatalf("%+v %+v", r, o)
+	}
+	body := llm.Last().Body
+	system := body["system"].(string)
+	if !strings.Contains(system, "- **askx**: ") {
+		t.Fatalf("the run has tools, so the system prompt ends with the skill list: %q", system)
+	}
+	sent := jsonBytes(t, body["messages"]) + jsonBytes(t, body["tools"]) + int64(len(system))
+	if want := (sent + 3) / 4; r.Usage.In != want {
+		t.Fatalf("ceil(bytes/4) of messages, tools and the whole system prompt: got %d, want %d", r.Usage.In, want)
+	}
+}

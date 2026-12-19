@@ -54,6 +54,9 @@ type ACPScript struct {
 	// session/cancel and every session/set_mode, set_config_option and
 	// set_model with its params. Read it with ReadLog.
 	Log string `json:"log,omitempty"`
+	// Env names environment variables to record with every prompt, as {"env":{...}}, to
+	// prove what the agent process inherited (for example ASKX_RUN_ID).
+	Env []string `json:"env,omitempty"`
 }
 
 // Proc is the command line that starts this agent.
@@ -61,7 +64,7 @@ func (s ACPScript) Proc(t testing.TB) Proc { return self(t, "acp", s) }
 
 // Config turns the script into the engine's configuration.
 func (s ACPScript) Config() ACPConfig {
-	return ACPConfig{Log: s.Log, Reply: func(n int, _ string) ACPReply {
+	return ACPConfig{Log: s.Log, Env: s.Env, Reply: func(n int, _ string) ACPReply {
 		if len(s.Turns) == 0 {
 			return ACPReply{}
 		}
@@ -81,6 +84,8 @@ type ACPConfig struct {
 	Reply func(n int, prompt string) ACPReply
 	// Log is the NDJSON log path; empty logs nothing.
 	Log string
+	// Env names environment variables to record with every prompt.
+	Env []string
 }
 
 type rpcMsg struct {
@@ -151,7 +156,15 @@ func ServeACP(in io.Reader, out io.Writer, cfg ACPConfig) {
 			for _, b := range p.Prompt {
 				sb.WriteString(b.Text)
 			}
-			appendLine(cfg.Log, map[string]any{"type": "prompt", "n": prompts, "text": sb.String()})
+			line := map[string]any{"type": "prompt", "n": prompts, "text": sb.String()}
+			if len(cfg.Env) > 0 {
+				env := map[string]string{}
+				for _, k := range cfg.Env {
+					env[k] = os.Getenv(k)
+				}
+				line["env"] = env
+			}
+			appendLine(cfg.Log, line)
 			r := cfg.Reply(prompts, sb.String())
 			if r.Hang {
 				hung = msg.ID

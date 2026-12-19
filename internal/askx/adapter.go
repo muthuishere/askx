@@ -179,7 +179,7 @@ func (a *acpAdapter) GenerateStream(ctx context.Context, req tn.InProcessRequest
 // buildACPClient starts a warm ToolNexus ACP session from a profile.
 // Tools, MCP servers, and skills stay on the host ToolNexus Toolkit so askx's
 // permissions and audit hooks govern every tool call.
-func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer) (*acpAdapter, string, error) {
+func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer, vars []string) (*acpAdapter, string, error) {
 	preset := strings.ToLower(strings.TrimSpace(p.Preset))
 	var (
 		command  string
@@ -224,7 +224,7 @@ func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer
 	acp, err := tn.LoadACP(ctx, tn.ACPOptions{
 		Command:        command,
 		Args:           args,
-		Env:            envMapToSlice(p.Env),
+		Env:            withVars(envMapToSlice(p.Env), vars),
 		Cwd:            absCwd,
 		Mode:           mode,
 		Model:          acpModel,
@@ -267,7 +267,7 @@ var claudePresetArgs = []string{
 	"--no-session-persistence",
 }
 
-func buildCLIAdapter(p backend, cwd string) (*cliAdapter, string, error) {
+func buildCLIAdapter(p backend, cwd string, vars []string) (*cliAdapter, string, error) {
 	preset := strings.ToLower(strings.TrimSpace(p.Preset))
 	var (
 		bin   string
@@ -362,7 +362,7 @@ func buildCLIAdapter(p backend, cwd string) (*cliAdapter, string, error) {
 	return &cliAdapter{
 		bin:     bin,
 		args:    args,
-		env:     envMapToSlice(p.Env),
+		env:     withVars(envMapToSlice(p.Env), vars),
 		cwd:     cwd,
 		stdin:   stdin,
 		timeout: timeout,

@@ -337,6 +337,29 @@ func TestMockACP_ScriptLogAndCancel(t *testing.T) {
 	}
 }
 
+// The mock ACP agent records the environment variables a script names, with each prompt, to
+// prove what the agent process inherited.
+func TestMockACP_RecordsNamedEnvironmentVariables(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "acp.ndjson")
+	c := loadACP(t, testkit.ACPScript{
+		Turns: []testkit.ACPReply{{Chunks: []string{"ok"}}},
+		Log:   log,
+		Env:   []string{"ASKX_MOCK_SET", "ASKX_MOCK_UNSET"},
+	}, func(o *tn.ACPOptions) { o.Env = append(o.Env, "ASKX_MOCK_SET=yes") })
+	askACP(t, c, "hello")
+	for _, ev := range testkit.ReadLog(t, log) {
+		if ev["type"] != "prompt" {
+			continue
+		}
+		env, _ := ev["env"].(map[string]any)
+		if env["ASKX_MOCK_SET"] != "yes" || env["ASKX_MOCK_UNSET"] != "" || len(env) != 2 {
+			t.Fatalf("recorded env = %v", env)
+		}
+		return
+	}
+	t.Fatal("no prompt was logged")
+}
+
 // ---------------------------------------------------------------- mock CLI
 
 func runCLI(t *testing.T, p testkit.Proc, stdin string, args ...string) (stdout, stderr string, exit int) {

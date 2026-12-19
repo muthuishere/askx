@@ -730,7 +730,7 @@ func startWarmBackend(ctx context.Context, p backend, cwd string) (warmSessionBa
 	style := strings.ToLower(strings.TrimSpace(p.Style))
 	switch style {
 	case "acp":
-		acp, modelLabel, err := buildACPClient(ctx, p, cwd, io.Discard)
+		acp, modelLabel, err := buildACPClient(ctx, p, cwd, io.Discard, nil)
 		if err != nil {
 			return nil, "", err
 		}

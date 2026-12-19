@@ -20,13 +20,17 @@ var errLedger = errors.New("budget ledger unavailable")
 
 // meterConfig is what a meter is held to and where it writes.
 type meterConfig struct {
-	home     string // the askx home; the ledger is $ASKX_HOME/runs/RUN_ID.ledger
-	runID    string
-	call     string
-	parent   string
-	tokens   int64   // token limit of this call; 0 means none
-	usd      float64 // USD limit of this call; 0 means none
-	limits   ledgerLimits
+	home   string // the askx home; the ledger is $ASKX_HOME/runs/RUN_ID.ledger
+	runID  string
+	call   string
+	parent string
+	// tokens and usd are the limits of this call; 0 means none. For the top run they are the
+	// limits of the tree and are written to its ledger. For a call that joined a tree they are
+	// its own, lower, limits and count what the call and the calls it started spent.
+	tokens   int64
+	usd      float64
+	nested   bool         // the call joined a tree that has limits of its own
+	limits   ledgerLimits // written once, by the call that creates the ledger
 	keepDays int
 }
 
@@ -260,35 +264,39 @@ func (m *meter) priceOf(in, out, cached int64, reported float64) (float64, strin
 
 // over says why a ledger total stops the call, or "" when it does not. A turn about to start
 // needs room, so a total that has reached the limit is enough; a turn that has run is stopped
-// only when it passed the limit.
+// only when it passed the limit. The limits of the tree hold the total of every call in it. A
+// call that joined a tree may have limits of its own as well, and those hold what it and the
+// calls it started spent.
 func (m *meter) over(st ledgerState, before bool) string {
-	tok := lowestToken(m.cfg.tokens, st.Limits.Tokens)
-	if tok > 0 && (st.Tokens > tok || before && st.Tokens >= tok) {
-		own := m.in + m.out
+	hit := func(spent, limit float64) bool { return limit > 0 && (spent > limit || before && spent >= limit) }
+	var tok int64
+	var usd float64
+	if st.Limits.Tokens != nil {
+		tok = *st.Limits.Tokens
+	}
+	if st.Limits.USD != nil {
+		usd = *st.Limits.USD
+	}
+	own := m.in + m.out
+	if hit(float64(st.Tokens), float64(tok)) {
 		if own == st.Tokens {
 			return fmt.Sprintf("token budget %s used up: %d tokens spent over %d turn(s)", formatSize(tok), st.Tokens, m.turns)
 		}
 		return fmt.Sprintf("token budget %s used up: %d tokens spent in the run (%d by this call)", formatSize(tok), st.Tokens, own)
 	}
-	usd := lowestUSD(m.cfg.usd, st.Limits.USD)
-	if usd > 0 && (st.USD > usd || before && st.USD >= usd) {
+	if hit(st.USD, usd) {
 		return fmt.Sprintf("USD budget $%s used up: $%.4f spent", strconv.FormatFloat(usd, 'f', -1, 64), st.USD)
 	}
+	if m.cfg.nested {
+		subTok, subUSD := st.under(m.cfg.call)
+		if hit(float64(subTok), float64(m.cfg.tokens)) {
+			return fmt.Sprintf("token budget %s used up: %d tokens spent by this call and the calls it started", formatSize(m.cfg.tokens), subTok)
+		}
+		if hit(subUSD, m.cfg.usd) {
+			return fmt.Sprintf("USD budget $%s used up: $%.4f spent by this call and the calls it started", strconv.FormatFloat(m.cfg.usd, 'f', -1, 64), subUSD)
+		}
+	}
 	return ""
-}
-
-func lowestToken(own int64, tree *int64) int64 {
-	if tree != nil && *tree > 0 && (own == 0 || *tree < own) {
-		return *tree
-	}
-	return own
-}
-
-func lowestUSD(own float64, tree *float64) float64 {
-	if tree != nil && *tree > 0 && (own == 0 || *tree < own) {
-		return *tree
-	}
-	return own
 }
 
 func (m *meter) stoppedReason() string {

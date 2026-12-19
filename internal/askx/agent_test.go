@@ -82,7 +82,7 @@ func TestS5_Agent_AtNameRunsItWithTheBodyAsTheSystemPrompt(t *testing.T) {
 		if o.code != 0 || r.Answer != "two real defects" || r.Agent != "reviewer" {
 			t.Fatalf("%+v %+v", r, o)
 		}
-		if got := llm.Last().System(); got != reviewerBody {
+		if got := ownSystem(llm.Last().System()); got != reviewerBody {
 			t.Fatalf("the agent's body is the system prompt, got %q", got)
 		}
 		if got := llm.Last().LastUserText(); got != "check this diff" {
@@ -398,7 +398,7 @@ func TestS16_4_Agent_AProjectAgentOverridesAGlobalOneAndListShowsTheWinner(t *te
 	p := e.projectAgent("reviewer", agentFile("does: text\ndescription: project one", "PROJECT body"))
 	e.globalAgent("only-global", agentFile("does: text\ndescription: g", "x"))
 
-	if o := e.run("", "@reviewer", "hi"); o.code != 0 || llm.Last().System() != "PROJECT body" {
+	if o := e.run("", "@reviewer", "hi"); o.code != 0 || ownSystem(llm.Last().System()) != "PROJECT body" {
 		t.Fatalf("the project agent runs: %+v / %q", o, llm.Last().System())
 	}
 	m, _ := e.cmd("agent", "list")
@@ -436,7 +436,7 @@ func TestS16_1_Agent_ProjectAgentsAreFoundByWalkingUpFromTheWorkdir(t *testing.T
 	deep := filepath.Join(repo, "src", "pkg", "deep")
 	e.chdir(deep)
 
-	if o := e.run("", "@in-repo", "hi"); o.code != 0 || llm.Last().System() != "NEARER" {
+	if o := e.run("", "@in-repo", "hi"); o.code != 0 || ownSystem(llm.Last().System()) != "NEARER" {
 		t.Fatalf("the nearest .askx/agents wins: %+v / %q", o, llm.Last().System())
 	}
 	if o := e.run("", "@above-repo", "hi"); o.code != ExitConfig {
@@ -445,7 +445,7 @@ func TestS16_1_Agent_ProjectAgentsAreFoundByWalkingUpFromTheWorkdir(t *testing.T
 
 	// --workdir is where the search starts too
 	e.chdir(e.work)
-	if o := e.run("", "--workdir", filepath.Join(repo, "src", "pkg"), "@in-repo", "hi"); o.code != 0 || llm.Last().System() != "NEARER" {
+	if o := e.run("", "--workdir", filepath.Join(repo, "src", "pkg"), "@in-repo", "hi"); o.code != 0 || ownSystem(llm.Last().System()) != "NEARER" {
 		t.Fatalf("%+v / %q", o, llm.Last().System())
 	}
 	if o := e.run("", "@in-repo", "hi"); o.code != ExitConfig {

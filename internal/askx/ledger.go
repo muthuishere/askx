@@ -3,7 +3,9 @@ package askx
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,9 +37,66 @@ type ledgerEntry struct {
 
 // ledgerState is what the lines of a ledger add up to.
 type ledgerState struct {
-	Limits ledgerLimits
-	Tokens int64
-	USD    float64
+	Limits    ledgerLimits
+	HasLimits bool // the limits line has been written
+	Tokens    int64
+	USD       float64
+
+	calls map[string]*callSpend // by call, for what a call and the calls it started spent
+}
+
+// callSpend is what one call spent and which call started it.
+type callSpend struct {
+	parent string
+	tokens int64
+	usd    float64
+}
+
+// note adds one line to the per-call totals.
+func (s *ledgerState) note(call, parent string, tokens int64, usd float64) {
+	if s.calls == nil {
+		s.calls = map[string]*callSpend{}
+	}
+	c := s.calls[call]
+	if c == nil {
+		c = &callSpend{}
+		s.calls[call] = c
+	}
+	if c.parent == "" {
+		c.parent = parent
+	}
+	c.tokens += tokens
+	c.usd += usd
+}
+
+// under is what call spent together with every call it started, directly or not. A budget a
+// child is given counts this, so it holds the child and what it started and not what its
+// parent or its siblings spent.
+func (s ledgerState) under(call string) (int64, float64) {
+	var tokens int64
+	var usd float64
+	for id, c := range s.calls {
+		if s.startedBy(id, call) {
+			tokens += c.tokens
+			usd += c.usd
+		}
+	}
+	return tokens, usd
+}
+
+// startedBy says whether id is call or was started, through any chain of calls, by call.
+func (s ledgerState) startedBy(id, call string) bool {
+	for steps := 0; id != "" && steps <= len(s.calls); steps++ {
+		if id == call {
+			return true
+		}
+		c := s.calls[id]
+		if c == nil {
+			return false
+		}
+		id = c.parent
+	}
+	return false
 }
 
 func ledgerDir(h string) string { return filepath.Join(h, "runs") }
@@ -84,6 +143,8 @@ func parseLedger(b []byte) ledgerState {
 		}
 		var l struct {
 			Limits *ledgerLimits `json:"limits"`
+			Call   string        `json:"call"`
+			Parent string        `json:"parent"`
 			Tokens int64         `json:"tokens"`
 			USD    float64       `json:"usd"`
 		}
@@ -91,13 +152,14 @@ func parseLedger(b []byte) ledgerState {
 			continue
 		}
 		if l.Limits != nil {
-			if st.Limits == (ledgerLimits{}) {
-				st.Limits = *l.Limits
+			if !st.HasLimits { // the first limits line is the tree's; later ones change nothing
+				st.Limits, st.HasLimits = *l.Limits, true
 			}
 			continue
 		}
 		st.Tokens += l.Tokens
 		st.USD += l.USD
+		st.note(l.Call, l.Parent, l.Tokens, l.USD)
 	}
 	return st
 }
@@ -134,6 +196,7 @@ func (l *ledger) add(e ledgerEntry) (ledgerState, error) {
 		}
 		st.Tokens += e.Tokens
 		st.USD += e.USD
+		st.note(e.Call, e.Parent, e.Tokens, e.USD)
 		return nil
 	})
 	return st, err
@@ -148,6 +211,24 @@ func (l *ledger) state() (ledgerState, error) {
 		return err
 	})
 	return st, err
+}
+
+// peek reads the ledger if there is one, without creating it. A call that joins a run tree
+// reads the limits of the tree this way before it has spent anything.
+func (l *ledger) peek() (ledgerState, error) {
+	f, err := os.Open(l.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ledgerState{}, nil
+	}
+	if err != nil {
+		return ledgerState{}, err
+	}
+	defer f.Close()
+	if err := lockFile(f); err != nil {
+		return ledgerState{}, err
+	}
+	defer unlockFile(f)
+	return readState(f)
 }
 
 // pruneLedgers deletes ledgers that nothing has written to for more than days days.

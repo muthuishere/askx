@@ -14,7 +14,13 @@ import (
 )
 
 // TestMain lets the test binary play the mock CLI and the mock ACP agent of the kit.
-func TestMain(m *testing.M) { os.Exit(testkit.Main(m)) }
+func TestMain(m *testing.M) {
+	code := testkit.Main(m)
+	if builtAskx.dir != "" { // the real binary some composition tests start as a child
+		os.RemoveAll(builtAskx.dir)
+	}
+	os.Exit(code)
+}
 
 // env is one test's world: an askx home, a working directory the process sits in, an
 // environment of variables and an askx.yaml built up by the helpers below.
@@ -123,6 +129,16 @@ func (e *env) mockFunc(name string, wire testkit.Wire, reply func(testkit.Reques
 	llm := testkit.NewLLMFunc(e.t, wire, reply)
 	e.profile(name, fmt.Sprintf("{does: text, provider: %s, url: %s, model: mock-small}", wire, llm.URL()))
 	return llm
+}
+
+// ownSystem is the system prompt of a request as the call wrote it. A run that has tools is
+// given the askx skill, and ToolNexus ends its system prompt with the list of skills; this cuts
+// that list off.
+func ownSystem(s string) string {
+	if i := strings.Index(s, "\n\nSkills provide specialized instructions"); i >= 0 {
+		return s[:i]
+	}
+	return s
 }
 
 // say is a mock turn that answers with text.

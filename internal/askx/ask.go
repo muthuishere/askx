@@ -39,6 +39,11 @@ type run struct {
 	tools    string
 	approve  string
 
+	// the run tree the call belongs to (spec section 16.5)
+	inh   inherited
+	depth int           // how deep this call is: 0 at the top
+	tree  *ledgerLimits // the limits of the tree it joined, nil at the top
+
 	attempts []FallbackAttempt
 
 	evMu sync.Mutex // serialises OnEvent: tool hooks and the stream loop both emit
@@ -105,7 +110,7 @@ func (r *run) finish() *Result {
 
 	rec := Record{
 		TS: time.Now().UTC().Format(time.RFC3339), RunID: res.RunID, CallID: res.CallID,
-		Session: res.Session, Agent: res.Agent, Profile: res.Profile, Provider: r.provider, Model: res.Model,
+		ParentID: r.inh.parentID, Depth: r.depth, Session: res.Session, Agent: res.Agent, Profile: res.Profile, Provider: r.provider, Model: res.Model,
 		Type: res.Type, Tools: r.tools, Approve: r.approve, DurationMs: res.DurationMs, Status: res.Status,
 		Exit: res.ExitCode, Turns: res.Turns, Usage: res.Usage, USD: res.USD, USDSource: res.USDSource,
 		ToolCalls: res.ToolCalls, Files: res.Files, Error: res.Error, FallbackAttempts: attempts,
@@ -155,7 +160,28 @@ func (r *run) exec(ctx context.Context) {
 		r.fail(ExitUsage, "--approve takes %s, not %q", strings.Join(approveModes, ", "), o.approve)
 		return
 	}
+	inh, err := readInherited(o.env)
+	if err != nil {
+		r.fail(ExitConfig, "%v", err)
+		return
+	}
+	r.inh = inh
+	if inh.nested() {
+		res.RunID, r.depth = inh.runID, inh.depth
+		if r.depth >= cfg.maxDepth() {
+			r.fail(ExitIncomplete, "depth limit reached: this call is nested %d deep and the limit is %d (askx.yaml depth); do the work in the call above instead of starting another askx", r.depth, cfg.maxDepth())
+			return
+		}
+	}
 	r.approve = firstNonEmpty(o.approve, cfg.approveMode())
+	if inh.nested() && inh.approve != "" {
+		// the call that started this one set the policy: a child may tighten it, never loosen it
+		if o.approve != "" && looser(o.approve, inh.approve) {
+			r.fail(ExitConfig, "--approve %s would loosen the run this call belongs to, which runs with approve %s: a child may only tighten", o.approve, inh.approve)
+			return
+		}
+		r.approve = tighter(r.approve, inh.approve)
+	}
 	r.tools = firstNonEmpty(o.tools, cfg.toolsMode())
 
 	cwd, _ := os.Getwd()
@@ -199,10 +225,25 @@ func (r *run) exec(ctx context.Context) {
 	r.provider = primary.Provider
 	r.tools = r.toolsFor(primary)
 
-	// the budget of the whole call: the config, lowered by the profile and the agent, or set
-	// by the caller
+	// The budget of the call: the config, lowered by the profile and the agent, or set by the
+	// caller. A call that joins a run tree is held to the limits the top run wrote in the
+	// ledger. The config's budget is the budget of a run at the top, so a child does not apply
+	// it; what a child's profile, agent or flag give it counts what it and the calls it
+	// started spend, and the flag may only lower the tree's limits.
 	tok := cfg.tokenBudget()
 	usd := cfg.usdBudget()
+	if inh.nested() {
+		st, err := openLedger(o.home, inh.runID).peek()
+		if err != nil {
+			r.fail(ExitIO, "budget ledger: %v", err)
+			return
+		}
+		if st.HasLimits {
+			lim := st.Limits
+			r.tree = &lim
+			tok, usd = limit{}, limit{}
+		}
+	}
 	for _, b := range []*BudgetLimits{primary.Budget, r.agentBudget()} {
 		if b == nil {
 			continue
@@ -212,13 +253,21 @@ func (r *run) exec(ctx context.Context) {
 		tok, usd = minLimit(tok, t), minLimit(usd, u)
 	}
 	if o.budgetTokens.set {
+		if t := r.tree; t != nil && t.Tokens != nil && (o.budgetTokens.none || int64(o.budgetTokens.n) > *t.Tokens) {
+			r.fail(ExitConfig, "--budget %s would raise the budget of the run this call belongs to, which is %s tokens: a child may only lower it", o.budgetTokens.tokens(), formatSize(*t.Tokens))
+			return
+		}
 		tok = o.budgetTokens
 	}
 	if o.budgetUSD.set {
+		if t := r.tree; t != nil && t.USD != nil && (o.budgetUSD.none || o.budgetUSD.n > *t.USD) {
+			r.fail(ExitConfig, "--budget %s would raise the budget of the run this call belongs to, which is $%s: a child may only lower it", usdText(o.budgetUSD), strconv.FormatFloat(*t.USD, 'f', -1, 64))
+			return
+		}
 		usd = o.budgetUSD
 	}
 	lim := ledgerLimits{}
-	if !tok.none {
+	if tok.set && !tok.none {
 		r.tokens = int64(tok.n)
 		lim.Tokens = &r.tokens
 	}
@@ -228,8 +277,8 @@ func (r *run) exec(ctx context.Context) {
 	}
 	r.pricer = newPricer(o.home, cfg, o.env, o.price)
 	r.meter = newMeter(meterConfig{
-		home: o.home, runID: res.RunID, call: res.CallID, tokens: r.tokens, usd: r.usdLimit,
-		limits: lim, keepDays: cfg.auditKeepDays(),
+		home: o.home, runID: res.RunID, call: res.CallID, parent: inh.parentID,
+		tokens: r.tokens, usd: r.usdLimit, nested: r.tree != nil, limits: lim, keepDays: cfg.auditKeepDays(),
 	})
 
 	// paths and the schema: the flag, else the agent's
@@ -277,8 +326,9 @@ func (r *run) exec(ctx context.Context) {
 	}
 
 	// A USD limit can only hold a call that can be priced. Nothing is counted as free, so a
-	// profile with no price is refused before it spends anything.
-	if r.usdLimit > 0 {
+	// profile with no price is refused before it spends anything. That goes for the limit of the
+	// tree a call joined as much as for its own.
+	if r.usdLimit > 0 || r.tree != nil && r.tree.USD != nil && *r.tree.USD > 0 {
 		for i, pn := range chain {
 			if _, src := r.pricer.resolve(ctx, r.modelOf(pn, i == 0), cfg.Profiles[pn]); src == SourceNone {
 				r.fail(ExitConfig, "profile %q has no price, and a USD budget needs one: set profiles.%s.price, default_price or price_hook (or use a token budget)", pn, pn)
@@ -301,6 +351,14 @@ func (r *run) exec(ctx context.Context) {
 		r.attempts = append(r.attempts, FallbackAttempt{Profile: pn, Model: model, Error: msg})
 		r.resetAttempt()
 	}
+}
+
+// usdText is a USD limit as a caller writes it: $0.50, or none.
+func usdText(l limit) string {
+	if l.none {
+		return "none"
+	}
+	return "$" + l.String()
 }
 
 // modelOf names what a profile of the chain is about to call, for pricing it.
@@ -359,18 +417,31 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	}
 	workReal := realPath(dir)
 
+	// What every command and process of this call is given: the run it belongs to (callenv.go).
+	// Where the shell takes variables one command at a time they go there; where it cannot, the
+	// call holds them in the process until it ends.
+	vars := r.callVars()
+	prefix, perCommand := envPrefix(vars)
+
 	var tk *tn.Toolkit
 	if toolkitOn(tools) {
-		opts := tn.Options{
+		bc := tn.BuiltinsConfig{
 			// ToolNexus resolves every file builtin's paths (apply_patch text included) against
 			// the workdir and, confined, refuses canonical paths outside it, symlinks included.
-			Builtins: tn.BuiltinsConfig{BaseDir: dir, ConfineToBaseDir: !pol.outside},
+			BaseDir: dir, ConfineToBaseDir: !pol.outside,
 		}
+		if perCommand {
+			bc.Shell = append(append([]string{}, prefix...), posixShell(), "-c")
+		} else {
+			defer holdProcessEnv(vars)()
+		}
+		opts := tn.Options{Builtins: bc, Skills: r.skillDefs(dir)}
 		if mcp := r.expand(p.MCP); mcp != "" {
 			mc, err := loadMcpExpanded(mcp)
 			if err != nil {
 				return ExitConfig, model, err.Error()
 			}
+			withCallEnv(mc, vars)
 			opts.McpConfig = mc
 		}
 		for _, s := range p.Skills {
@@ -458,7 +529,14 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		sys += "\n\n" + r.schema.systemInstruction()
 	}
 	rates, source := r.pricer.resolve(ctx, r.modelOf(name, primary), &p)
-	r.meter.setAttempt(b.Style, sys, rates, source)
+	// what the wire carries as the system prompt: ToolNexus ends it with the list of skills
+	wireSystem := sys
+	if tk != nil {
+		if sp := tk.SkillsPrompt(); sp != "" {
+			wireSystem += "\n\n" + sp
+		}
+	}
+	r.meter.setAttempt(b.Style, wireSystem, rates, source)
 
 	var store tn.ConversationStore
 	if o.session != "" {
@@ -472,7 +550,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	var hz tn.Harness
 	if toolkitOn(tools) {
 		var herr error
-		hz, herr = harnessFor(tools, dir, hooks)
+		hz, herr = harnessFor(tools, dir, hooks, prefix)
 		if herr != nil {
 			c := ExitError
 			if errors.Is(herr, ErrConfig) {
@@ -510,19 +588,14 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
 		var genStream func(context.Context, tn.InProcessRequest, func(tn.StreamEvent)) (tn.InProcessResponse, error)
 		var label string
-		if !streaming {
-			if wg, ml, ok := tryWarmGenerate(ctx, o.home, warmName(o.home, name, o.session), b, dir); ok {
-				gen, label = wg, ml
-			}
+		// A warm session is a process started before this call, so it cannot be given the
+		// variables of this one: every ACP and CLI call starts its own (spec section 14).
+		ac, ml, err := buildACPClient(ctx, b, dir, o.stderr, vars)
+		if err != nil {
+			return ExitError, model, concise(err)
 		}
-		if gen == nil {
-			ac, ml, err := buildACPClient(ctx, b, dir, o.stderr)
-			if err != nil {
-				return ExitError, model, concise(err)
-			}
-			defer ac.Close()
-			gen, genStream, label = ac.Generate, ac.GenerateStream, ml
-		}
+		defer ac.Close()
+		gen, genStream, label = ac.Generate, ac.GenerateStream, ml
 		model, res.Model = label, label
 		client = tn.CreateInProcessClient(tn.InProcessOptions{
 			Model: label, Generate: gen, GenerateStream: genStream,
@@ -530,20 +603,13 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 			OnMetric: r.meter.onMetric,
 		})
 	case "cli":
-		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
-		var label string
-		if wg, ml, ok := tryWarmGenerate(ctx, o.home, warmName(o.home, name, o.session), b, dir); ok {
-			gen, label = wg, ml
-		} else {
-			ca, ml, err := buildCLIAdapter(b, dir)
-			if err != nil {
-				return ExitConfig, model, err.Error()
-			}
-			gen, label = ca.Generate, ml
+		ca, label, err := buildCLIAdapter(b, dir, vars)
+		if err != nil {
+			return ExitConfig, model, err.Error()
 		}
 		model, res.Model = label, label
 		client = tn.CreateInProcessClient(tn.InProcessOptions{
-			Model: label, Generate: gen,
+			Model: label, Generate: ca.Generate,
 			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz,
 			OnMetric: r.meter.onMetric,
 		})

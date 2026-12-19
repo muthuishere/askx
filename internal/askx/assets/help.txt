@@ -11,7 +11,7 @@ USAGE
   askx audit [list | show RUN_ID]
   askx install | uninstall               the skill and exported agents into every detected host
   askx help [TOPIC] | version
-  topics: output tools permissions profiles agents budget config audit exit
+  topics: output tools permissions profiles agents composition budget config audit exit
 
 FLAGS
   -p NAME            profile
@@ -48,8 +48,9 @@ OUTPUT
 
 TOOLS
   --tools standard (default) gives the ToolNexus builtins (read, write, edit, bash, grep, glob,
-  and more) plus the profile's MCP servers and skills; the model calls one only when the task
-  needs it. none is a plain completion. freehand and code swap in that harness.
+  and more) plus the profile's MCP servers and skills and the askx skill (see COMPOSITION); the
+  model calls one only when the task needs it. none is a plain completion with no tools and no
+  skill. freehand and code swap in that harness.
   Precedence: flag, then agent, then profile, then askx.yaml.
 
 PERMISSIONS
@@ -111,6 +112,24 @@ AGENTS
   agent export [--dir D] and install write askx-NAME definitions for Claude Code, Codex and
   OpenCode that run askx @NAME. Without --dir they go to each installed host and cover the
   global agents; with --dir they cover the agents visible from here, and the path picks the format.
+
+COMPOSITION
+  A model calls another model or an agent through the shell: askx @reviewer "check this diff".
+  Every run that has tools is given the askx skill: one line in the system prompt until the
+  model loads it, and what it loads lists the agents visible from the workdir. --tools none has
+  no shell, so it cannot compose. A child askx is told which run it belongs to through the
+  environment, which askx sets for every command and process it starts:
+    ASKX_RUN_ID     the top run; the child appends to its ledger, so one budget holds the tree
+    ASKX_PARENT_ID  the call that started it (parent_id in the audit record)
+    ASKX_DEPTH      how deep the child is; refused at the config's depth (default 3) or above, exit 4
+    ASKX_APPROVE    the mode the run is in; a child may only tighten it
+    ASKX_HOME       the askx home, passed through
+  Inside a run, --budget and --approve may only lower or tighten: asking for more is exit 3. A
+  child's own budget (--budget, an agent's budget) counts what it and the calls below it spend;
+  the limits of the run still hold the total. The config's budget is the budget of a run at the
+  top. A value in these variables that makes no sense is exit 3, never ignored. bash is not a
+  sandbox: a model can clear the variables in its own shell, so the contract covers calls made
+  as written.
 
 BUDGET
   Tokens are the recommended budget: askx --budget 200k "..."   USD is optional: --budget '$0.50'.

@@ -134,7 +134,7 @@ func TestS16_0_Ask_SystemFlagReplacesTheSystemPrompt(t *testing.T) {
 			t.Fatalf("default system prompt missing: %q", llm.Last().System())
 		}
 		e.run("", "--system", "You are a pirate.", "hi")
-		got := llm.Last().System()
+		got := ownSystem(llm.Last().System())
 		if got != "You are a pirate." {
 			t.Fatalf("system = %q", got)
 		}
@@ -211,7 +211,8 @@ func TestS6_Tools_NoneSendsNoTools(t *testing.T) {
 }
 
 func TestS6_Tools_EachModeGivesTheModelItsToolList(t *testing.T) {
-	standard := []string{"apply_patch", "bash", "edit", "glob", "grep", "question", "read", "todowrite", "webfetch", "write"}
+	// the askx skill is on every run that has tools (spec section 7)
+	standard := []string{"apply_patch", "bash", "edit", "glob", "grep", "question", "read", "skill", "todowrite", "webfetch", "write"}
 	want := map[string][]string{
 		ToolsStandard: standard,
 		ToolsNone:     {},

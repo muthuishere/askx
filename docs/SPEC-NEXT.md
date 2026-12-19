@@ -207,11 +207,17 @@ reads it and runs `askx @agent "..."` through the shell. Composition is the CLI 
 itself, so it is the same mechanism inside askx, inside Claude Code or Codex, in `code` mode
 and in CI. `--tools none` has no shell and cannot compose.
 
-A child askx process inherits through the environment:
+A child askx process inherits through the environment (16.5):
 
 - the run ID, and with it the **budget ledger** for the whole tree,
 - the **policy**, which a child may tighten but never loosen,
 - the **depth**, refused past the limit.
+
+The skill reaches the model as ToolNexus's `skill` tool, from the text of `SKILL.md` compiled
+into askx: the system prompt carries one line for it, and the model loads the rest when it
+needs it. What it loads ends with the agents visible from the workdir, one line each from their
+`description`, so it knows which `@name` it can call; past 30 the list says to run
+`askx agent list`. The same file is what `askx install` puts into the hosts.
 
 `askx serve` also exposes every agent as an MCP tool for hosts that prefer that.
 
@@ -226,7 +232,9 @@ askx --budget '$0.50' "..."
 askx config set budget.usd 10
 ```
 
-- Default: 1,000,000 tokens per run, covering every nested call.
+- Default: 1,000,000 tokens per run, covering every nested call. A child may be given a
+  smaller share (`--budget`, an agent's `budget`); a share counts what the child and the calls
+  it started spend, while the limits of the run still hold the total (16.6).
 - Metered backends use reported counts. Unmetered backends (agent CLIs, ACP, native Devin)
   are estimated from the text sent and received and marked `estimated`.
 - Media profiles charge `cost` tokens per image or per second when the provider reports none.
@@ -597,7 +605,16 @@ Decisions taken while building, each the safer reading of the text above:
 | `price_hook` as a bare name | Exit 3 when the config is read: an absolute path or `~/` only, so the hook is never looked up on `PATH` (16.11). |
 | What a failing hook costs a call | Up to the 5 s timeout on every call that has no fresh cached answer, because a failure is not cached. |
 | A call that mixes sources of price (some turns reported by the provider, some priced from rates) | `usd_source` is that of the last turn that was priced; `usd` is the sum. |
-| What an estimate counts | The JSON of the messages and tool definitions of each turn, plus the system prompt where the wire sends it separately, and what the model said (16.7). The framing an adapter wraps around the request is not counted, so the estimate is a floor. |
+| What an estimate counts | The JSON of the messages and tool definitions of each turn, plus the system prompt where the wire sends it separately (with the skill list ToolNexus ends it with), and what the model said (16.7). The framing an adapter wraps around the request, and the prompt a harness adds, are not counted, so the estimate is a floor. |
+| What `ASKX_DEPTH` holds | The depth of the process that reads it: nothing at the top, which is depth 0; a call sets its own depth plus one for what it starts; a child is refused at `depth` or above, so the default 3 allows a chain of three calls, one below another. Each process applies its own `depth`; the limit is not handed down. `depth: 0` refuses every child and still runs the top (16.5). |
+| What a child's `--budget`, agent `budget` and profile `budget` hold | A share: what the child and the calls below it spend, not the total of the run, because an agent with a budget of 50k must work when its parent has already spent 600k. The limits of the run still hold the total. The config's budget is the budget of a run at the top, so it is not applied again in a child. A flag above the limit of the run, or `none` where it has one, is exit 3 whatever room is left (16.5). |
+| A mode handed down that is looser than the file's, and a file looser than the mode handed down | The tighter wins. A flag looser than `ASKX_APPROVE` is exit 3; a config looser than it is tightened silently; `ASKX_APPROVE` unset means nothing is handed down. |
+| A run ID, call ID, depth or mode in the environment that makes no sense | Exit 3 naming the variable, never run as if at the top: a run ID names a file, and a call that cannot be placed in its run cannot be held to its budget. |
+| Warm ACP and CLI sessions | A warm process is started before a call and cannot be given that call's variables, so a `cli` or `acp` call starts its own process, and the warm daemon is not consulted until `askx serve` (M8) can carry the variables of each call. |
+| Windows | There is no `env` utility, so a call holds its variables in the process environment until it ends and the calls of one process that need that run one at a time. It builds for Windows; no Windows runner exists here to run it. |
+| A model that clears the variables | `env -i askx ...` or `unset ASKX_RUN_ID` in its own shell starts a run at the top with a budget of its own. `bash` is not a sandbox (section 9), the deny list does not try to catch this, and the keys the model would need are in its environment already. The contract holds for calls made as written; use `--tools none` or a container for work that must not be able to. |
+| What the skill's list of agents holds | The agents that win by name and have no problem, at most 30, one line each, the description cut at 200 characters with control characters removed. A project agent's description reaches the model, as any file of the repository the model reads does. |
+| A run with no `tools` | It gets no skill: there is no shell, so it cannot compose. A run that has tools sends the skill line after the system prompt, so the system prompt as a test sees it is the prompt, then ToolNexus's skill list. |
 
 ## 15. What ToolNexus already provides (read 2026-12-19, v0.32.0; each claim has a Layer 1 test)
 
@@ -918,8 +935,32 @@ Set by askx for every tool it runs and every child process, and read by a child 
 | `ASKX_APPROVE` | the parent's effective mode; a child may only tighten |
 | `ASKX_HOME` | passed through |
 
+Every variable is written for the process that reads it. A run at the top has none of them and
+is at depth 0. A call sets, for what it starts, `ASKX_RUN_ID` to the ID of its run,
+`ASKX_PARENT_ID` to its own call ID, `ASKX_DEPTH` to its own depth plus one, `ASKX_APPROVE` to
+the mode it runs in and `ASKX_HOME` to its home. A call that finds `ASKX_RUN_ID` set is a
+child: its `run_id` is that one, its `parent_id` and `depth` are what it reads, and it is
+refused with exit 4 when its depth is `depth` or more (the child's own config says how many;
+`depth: 0` refuses every child and still runs the top). It appends to the ledger of the run
+and reads the limits of the run from it.
+
 When `ASKX_RUN_ID` is set, `--budget` and `--approve` flags may lower or tighten only. An
-attempt to raise or loosen is exit 3, not silently ignored.
+attempt to raise or loosen is exit 3, not silently ignored: `--budget` is above, or is `none`
+where the run has a limit, or `--approve` is looser than `ASKX_APPROVE` (deny, ask, bypass,
+tightest first). A setting that comes from a file and is looser than the run's is not a request:
+the run's wins without a word. So the config's `approve` never loosens a child, and the
+config's `budget` is the budget of a run at the top, not of a child.
+
+A value that makes no sense (a run or call ID that is not letters, digits, `-` and `_` and at
+most 64 long, since a run ID names a file; a depth that is not a whole number of at least 0; a
+mode that is not one of the three) is exit 3 naming the variable. A call that names a run with
+no ledger starts one with its own limits.
+
+Delivery. On Unix the shell that runs a tool's commands is `env NAME=value ... sh -c`, so the
+variables belong to that call and to nothing else in the process. The adapters of `cli` and
+`acp` profiles and the stdio servers of an MCP config get them in the environment of the
+process askx starts. Where there is no `env` utility (Windows), the call holds them in the
+process environment until it ends, and calls of one process that need that run one at a time.
 
 ### 16.6 Ledger
 
@@ -933,7 +974,10 @@ finishes an LLM turn, a media generation or a decision:
 The total is the sum of all lines. Take an exclusive file lock (flock on Unix, LockFileEx on
 Windows) to append and to read the total. Check the total before each LLM turn and each
 generation; over either limit is exit 4. The limits are written once, in the first line of
-the ledger, by the top run: `{"limits":{"tokens":1000000,"usd":null}}`.
+the ledger, by the top run: `{"limits":{"tokens":1000000,"usd":null}}`. A call that joined the
+run checks those limits against the total of every line. A smaller share it was given counts
+the lines of the call and of every call below it (`parent` links them), so what its parent
+and its siblings spent does not use it up.
 
 `null` is no limit. The file is created, limits line first, when the first turn is about to
 start, so a call that never reaches a model leaves none. A call that cannot create, lock or
