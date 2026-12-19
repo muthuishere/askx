@@ -16,6 +16,11 @@ tasks:
     cmds:
       - go test -count=1 ./...
 
+  e2e:live:
+    desc: live end to end against the CLIs installed here (spends real tokens; ASKX_E2E_PROFILES / ASKX_E2E_SKIP / ASKX_E2E_PROFILE select)
+    cmds:
+      - ASKX_E2E_LIVE=1 go test -count=1 -timeout 20m -run TestS18_E2ELive -v ./internal/askx/
+
   skill:sync:
     desc: copy the embedded skill to skills/askx (the npx skills add path)
     cmds:
