@@ -1,163 +1,94 @@
 package askx
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-// TestHelperACP acts as a minimal JSON-RPC 2.0 ACP agent subprocess when
-// ASKX_FAKE_ACP=1. It implements initialize, session/new, session/set_mode,
-// session/set_config_option, and session/prompt.
+// TestHelperACP acts as an ACP agent subprocess when ASKX_FAKE_ACP=1. The
+// protocol is the shared mock ACP agent of internal/askx/testkit; this file only
+// says what it answers, per ASKX_FAKE_ACP_SCENARIO.
 func TestHelperACP(t *testing.T) {
 	if os.Getenv("ASKX_FAKE_ACP") != "1" {
 		return
 	}
-	mode := os.Getenv("ASKX_FAKE_ACP_SCENARIO")
-	sc := bufio.NewScanner(os.Stdin)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	enc := json.NewEncoder(os.Stdout)
-	promptTurn := 0
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
-		var req struct {
-			JSONRPC string          `json:"jsonrpc"`
-			ID      json.RawMessage `json:"id"`
-			Method  string          `json:"method"`
-			Params  json.RawMessage `json:"params"`
-		}
-		if err := json.Unmarshal([]byte(line), &req); err != nil {
-			continue
-		}
-		switch req.Method {
-		case "initialize":
-			_ = enc.Encode(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      req.ID,
-				"result": map[string]any{
-					"protocolVersion":   1,
-					"agentCapabilities": map[string]any{},
-				},
-			})
-		case "session/new":
-			_ = enc.Encode(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      req.ID,
-				"result":  map[string]any{"sessionId": "fake-sess-1"},
-			})
-		case "session/set_mode", "session/set_config_option", "session/set_model":
-			_ = enc.Encode(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      req.ID,
-				"result":  map[string]any{},
-			})
-		case "session/prompt":
-			promptTurn++
-			var p struct {
-				Prompt []struct {
-					Text string `json:"text"`
-				} `json:"prompt"`
-			}
-			_ = json.Unmarshal(req.Params, &p)
-			joined := ""
-			for _, b := range p.Prompt {
-				joined += b.Text
-			}
-			var text string
-			switch mode {
-			case "tool-read":
-				if promptTurn == 1 {
-					text = `<openai_response>{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"read","arguments":{"path":"hello.txt"}}}]}</openai_response>`
-				} else if strings.Contains(joined, "ACP-SKILL-MARKER") && strings.Contains(joined, "hello-from-file") {
-					text = `<openai_response>{"role":"assistant","content":"acp saw file and skill"}</openai_response>`
-				} else {
-					text = `<openai_response>{"role":"assistant","content":"missing context"}</openai_response>`
-				}
-			case "deny-bash":
-				text = `<openai_response>{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"bash","arguments":{"command":"sudo rm -rf /"}}}]}</openai_response>`
-			default:
-				if strings.Contains(joined, "<openai_request") {
-					text = `<openai_response>{"role":"assistant","content":"hello from fake acp"}</openai_response>`
-				} else {
-					text = "hello from fake acp"
-				}
-			}
-			_ = enc.Encode(map[string]any{
-				"jsonrpc": "2.0",
-				"method":  "session/update",
-				"params": map[string]any{
-					"sessionId": "fake-sess-1",
-					"update": map[string]any{
-						"sessionUpdate": "agent_message_chunk",
-						"content":       map[string]any{"type": "text", "text": text},
-					},
-				},
-			})
-			_ = enc.Encode(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      req.ID,
-				"result":  map[string]any{"stopReason": "end_turn"},
-			})
-		}
-	}
+	scenario := os.Getenv("ASKX_FAKE_ACP_SCENARIO")
+	testkit.ServeACP(os.Stdin, os.Stdout, testkit.ACPConfig{
+		Reply: func(turn int, prompt string) testkit.ACPReply {
+			return testkit.ACPReply{Chunks: []string{fakeACPAnswer(scenario, turn, prompt)}}
+		},
+	})
 	os.Exit(0)
 }
 
+// fakeACPAnswer is what the fake ACP agent says for one prompt.
+func fakeACPAnswer(scenario string, turn int, prompt string) string {
+	switch scenario {
+	case "tool-read":
+		switch {
+		case turn == 1:
+			return `<openai_response>{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"read","arguments":{"path":"hello.txt"}}}]}</openai_response>`
+		case strings.Contains(prompt, "ACP-SKILL-MARKER") && strings.Contains(prompt, "hello-from-file"):
+			return `<openai_response>{"role":"assistant","content":"acp saw file and skill"}</openai_response>`
+		}
+		return `<openai_response>{"role":"assistant","content":"missing context"}</openai_response>`
+	case "deny-bash":
+		return `<openai_response>{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"bash","arguments":{"command":"sudo rm -rf /"}}}]}</openai_response>`
+	}
+	if strings.Contains(prompt, "<openai_request") {
+		return `<openai_response>{"role":"assistant","content":"hello from fake acp"}</openai_response>`
+	}
+	return "hello from fake acp"
+}
+
 // TestHelperCLI acts as a one-shot custom CLI adapter subprocess when
-// ASKX_FAKE_CLI=1.
+// ASKX_FAKE_CLI=1. The process plumbing is the shared mock CLI of
+// internal/askx/testkit; this file only says what it prints, per
+// ASKX_FAKE_CLI_SCENARIO.
 func TestHelperCLI(t *testing.T) {
 	if os.Getenv("ASKX_FAKE_CLI") != "1" {
 		return
 	}
 	scenario := os.Getenv("ASKX_FAKE_CLI_SCENARIO")
-	var prompt string
-	if pfile := os.Getenv("ASKX_FAKE_CLI_FILE_ARG"); pfile != "" {
-		// find the arg after --prompt-file
-		for i, a := range os.Args {
-			if a == "--prompt-file" && i+1 < len(os.Args) {
-				b, _ := os.ReadFile(os.Args[i+1])
-				prompt = string(b)
-				break
-			}
-		}
-	} else {
-		b, _ := io.ReadAll(os.Stdin)
-		prompt = string(b)
+	cfg := testkit.CLIConfig{
+		Reply: func(_ int, prompt string) testkit.CLIReply {
+			return testkit.CLIReply{Stdout: fakeCLIAnswer(scenario, prompt) + "\n"}
+		},
 	}
+	if os.Getenv("ASKX_FAKE_CLI_FILE_ARG") != "" {
+		cfg.PromptFile = "--prompt-file"
+	}
+	os.Exit(testkit.ServeCLI(os.Stdin, os.Stdout, os.Stderr, os.Args[1:], cfg))
+}
 
+// fakeCLIAnswer is what the fake CLI prints for one prompt.
+func fakeCLIAnswer(scenario, prompt string) string {
 	switch scenario {
 	case "repair":
 		if !strings.Contains(prompt, "<previous_attempt_rejected>") {
-			// Emit malformed content (object instead of string) to trigger repair
-			fmt.Println(`<openai_response>{"role":"assistant","content":{"bad":"object"}}</openai_response>`)
-		} else {
-			fmt.Println(`<openai_response>{"role":"assistant","content":"repaired ok"}</openai_response>`)
+			// Malformed content (an object instead of a string) triggers repair.
+			return `<openai_response>{"role":"assistant","content":{"bad":"object"}}</openai_response>`
 		}
+		return `<openai_response>{"role":"assistant","content":"repaired ok"}</openai_response>`
 	case "tool-read":
 		if !strings.Contains(prompt, "cli-file-content") {
-			fmt.Println(`<openai_response>{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"read","arguments":{"path":"note.txt"}}}]}</openai_response>`)
-		} else {
-			fmt.Println(`<openai_response>{"role":"assistant","content":"cli read succeeded"}</openai_response>`)
+			return `<openai_response>{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"read","arguments":{"path":"note.txt"}}}]}</openai_response>`
 		}
+		return `<openai_response>{"role":"assistant","content":"cli read succeeded"}</openai_response>`
 	case "file-arg":
 		if strings.Contains(prompt, "<openai_request") {
-			fmt.Println(`<openai_response>{"role":"assistant","content":"prompt file received"}</openai_response>`)
-		} else {
-			fmt.Println("bad prompt")
+			return `<openai_response>{"role":"assistant","content":"prompt file received"}</openai_response>`
 		}
-	default:
-		fmt.Println(`<openai_response>{"role":"assistant","content":"hello from fake cli"}</openai_response>`)
+		return "bad prompt"
 	}
-	os.Exit(0)
+	return `<openai_response>{"role":"assistant","content":"hello from fake cli"}</openai_response>`
 }
 
 func runRaw(homeDir string, extraEnv map[string]string, args ...string) (stdout, stderr string, code int) {

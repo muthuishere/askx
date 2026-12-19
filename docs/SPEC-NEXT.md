@@ -91,9 +91,11 @@ Built on the ToolNexus classifier (see section 15). Mapping:
 | `--filter` | noul per item, batched | the items that pass |
 
 A yes-or-no answer has three outcomes, not two. ToolNexus bands a probability as yes at 0.8
-or above, no at 0.2 or below, and **unsure** in between. `askx decide` exits 0 for yes, 8 for
-no and 9 for unsure, so a script never mistakes "not sure" or an error for "no". The bands
-are configurable.
+or above, no at 0.2 or below, and **unsure** in between; both ends are inclusive. `askx
+decide` exits 0 for yes, 8 for no and 9 for unsure, so a script never mistakes "not sure" or
+an error for "no". The bands are configurable. They are ToolNexus's `Thresholds`. Its `Ask`,
+`Gate` and `Policy` helpers default to other bands (0.30 and 0.70, exclusive at the confident
+end), so askx applies `Thresholds` itself and does not use those helpers for `decide`.
 
 A `does: decision` profile names a classifier backend: `typesafe`, `openrouter`,
 `cloudflare`, `vercel`, `openai` or `custom`. `defaults.decision` may also point at a text
@@ -313,8 +315,11 @@ answered.
 2. **Library and stream:** the resolver is the caller's `askx.OnApproval`; `--stream` emits a
    `pending` event carrying the request before waiting.
 
-On yes, ToolNexus runs the tool itself, once, without going back through the hook. On no, the
-model sees a declined result and carries on. Other tool calls in the same turn are unaffected.
+On yes, ToolNexus runs the tool itself, once, without going back through the hook. That holds
+because the hook raised the request; a request raised from inside a tool would run the tool a
+second time. On no, the model sees a declined result (`declined/expired: ` and the request's
+prompt) and carries on; the reason a person typed is not passed to the model on this path.
+Other tool calls in the same turn are unaffected.
 
 **Stop and resume: nobody is there.** With no resolver the run halts with status `pending`,
 the transcript and the request.
@@ -337,15 +342,22 @@ What askx must do to resume correctly, because of how ToolNexus resumes (section
   output. So on `session approve`, askx runs the approved call itself, under the same workdir and
   deny-list rules, and hands the output back.
 - On resume ToolNexus discards every tool result of the halted turn and rebuilds them from
-  what the host supplies. Tool calls in that turn run concurrently, so siblings of the halted
-  call have already run. askx must therefore **store every tool result of the turn by call
-  ID** as it happens and supply all of them on resume. A missing one becomes an error result,
-  and the model would likely repeat the call.
+  what the host supplies. The calls of a turn run in the order the model emitted them
+  (consecutive read-only calls may overlap), and the whole turn finishes before the run
+  halts, so siblings both before and after the halted call have already run. The saved
+  transcript keeps only the results up to and including the halted call. askx must therefore
+  **store every tool result of the turn by call ID** in the after-tool hook, which does not
+  run for the halted call, and supply all of them on resume. A missing one becomes an error
+  result, and the model would likely repeat the call.
 - A plain decline marks every call of the turn as declined, including siblings that
   succeeded. askx instead answers with the real sibling results and an error result for the
   declined call only.
-- If a turn holds several calls needing approval, only the first halts the run. The rest
-  halt again on the following resume, one approval per round.
+- If a turn holds several calls needing approval, only the first halts the run, and the
+  others get no result. askx supplies an error result of its own for each ("not run: this
+  call needs its own approval; call it again if it is still wanted") instead of ToolNexus's
+  "no result supplied" text. The model then issues the call again under a new call ID, and
+  that call halts as its own request: one approval per round. An approval names one call ID,
+  so it cannot be reused for the repeat; ToolNexus refuses the mismatch.
 
 Nothing is executed twice on this path.
 
@@ -372,12 +384,21 @@ guard: off        # off | on; uses defaults.decision
 ```
 
 ToolNexus ships a ToolGuard that rates each tool call on a four-level rubric (harmless,
-reversible, consequential, destructive) and returns allow, ask or deny. When `guard` is on:
+reversible, consequential, destructive) and returns allow, ask or deny: harmless and
+reversible allow, consequential asks, destructive denies, and a rating the classifier is not
+sure of (confidence of 0.7 or less) asks whatever the level. When `guard` is on:
 
-- it runs after the fixed rules and can only **raise** a decision (allow to ask, ask to deny),
-  never lower one;
-- a classifier error counts as deny;
-- each check is a decision call charged to the budget and written to the audit record.
+- it runs after the fixed rules and can only **raise** a decision (allow to ask or deny, ask
+  to deny), never lower one. If the fixed rules deny, the guard is not consulted;
+- a classifier error counts as deny (askx builds the guard fail-closed; ToolNexus refuses a
+  guard that is given no setting);
+- each check is a decision call charged to the budget and written to the audit record. The
+  verdict carries no token counts; they come from the classifier's `OnMetric` event.
+
+The ordering is askx's to enforce. ToolNexus's `AsHook(next)` runs the guard first, an ask
+never reaches `next`, and an approved call then runs without going through the before-tool
+hook again, so a fixed rule placed in `next` would be skipped. askx calls the guard's `Check` itself, after
+its own rules, and turns an ask into its own approval request.
 
 ToolNexus is explicit that a classifier interprets and never authorises. The fixed rules
 (deny list, workdir, paid generation) remain the control; the guard is an extra net.
@@ -439,9 +460,9 @@ and errors all fall to the else branch, and the code says which.
 
 ## 13. Tests
 
-The design leans on ToolNexus behaviour that was read from source and not run. Before and
-during the build, a test suite with mock backends pins that behaviour down, so nothing has to
-be rediscovered or redone. No test needs a network, a key or an installed CLI.
+The design leans on ToolNexus behaviour that was first read from source. A test suite with
+mock backends (milestone 0) pins that behaviour down, so nothing has to be rediscovered or
+redone. No test needs a network, a key or an installed CLI.
 
 ### Mocks
 
@@ -454,34 +475,47 @@ be rediscovered or redone. No test needs a network, a key or an installed CLI.
 | Mock media | a ToolNexus custom media client that returns a fixed file and optional usage | image and video, per-unit cost |
 | Mock price hook | a script that returns fixed rates and counts its calls | price order and cache |
 
-askx already has a fake ACP agent and scripted HTTP servers in its tests; these extend them
-into one shared test kit rather than starting over.
+The kit is `internal/askx/testkit`. The fake ACP agent and fake CLI in `adapter_test.go` now
+run on it; the older scripted HTTP servers in other tests move onto it as each of those tests
+is rewritten. The kit imports ToolNexus and the standard library only, never `internal/askx`.
+A helper process is the test binary started again with `testkit.Main` in its `TestMain`, so it
+needs no build step and works on Windows.
 
 ### Layer 1: ToolNexus contract tests
 
 These test ToolNexus only. They confirm each claim in section 15 and fail loudly when a
-ToolNexus upgrade changes one.
+ToolNexus upgrade changes one. They run against both wire formats wherever the claim is about
+a model loop.
 
 - A before-tool hook returning a pending request halts the run with status `pending`, the
   request and the transcript, when no resolver is set.
-- With a resolver and a yes, the tool runs exactly once and the hook is not consulted again.
+- With a resolver and a yes, the tool runs exactly once and the hook is not consulted again;
+  a request raised from inside a tool, by contrast, runs the tool twice.
 - With a resolver and a no, the model receives a declined result and the run continues.
 - `RunWithAnswer` refuses an answer whose ID does not match.
 - `RunWithAnswer` does not run the tool; a yes with no output is an error.
 - A single output lands on the first call of the turn, not the halted one.
 - Results supplied per call ID land on the right calls; a missing one becomes an error result.
-- Sibling calls in the halted turn have already run by the time the run halts.
+- Sibling calls in the halted turn, before and after the halted call, have already run by the
+  time the run halts, and the after-tool hook saw their results.
 - A plain decline marks every call of the turn as declined.
-- Two approval-needing calls in one turn halt one at a time.
-- The same halt and resume work on the Anthropic wire format.
-- An ACP permission request is auto-allowed when no handler is set.
-- Classifier: a yes-or-no answer bands to yes, no and unsure at the documented thresholds;
-  choice and score answers decode; the static mode needs no network.
-- Tool guard: each rubric level maps to allow, ask or deny; a classifier error is deny when
-  set to fail closed.
+- Two approval-needing calls in one turn halt one at a time: the second halts only when the
+  model repeats it, and the first approval cannot be reused for it.
+- A stream emits `pending` before the resolver is asked.
+- The stored-conversation path (`AskWithAnswer`) replaces the placeholder result on resume.
+- An ACP permission request is auto-allowed when no handler is set, and a mode set on the
+  session reaches the agent.
+- Classifier: a yes-or-no answer bands to yes, no and unsure at the documented thresholds,
+  inclusive, and `Ask` bands differently; choice and score answers decode; a flat pick is
+  flagged; the static mode needs no network; a batch keeps its order, fails as a whole and
+  bounds its concurrency; an invalid reply fails closed; the calibrated flag survives.
+- Tool guard: each rubric level maps to allow, ask or deny; a rating that is not sure asks; a
+  classifier error is deny when set to fail closed; `AsHook` runs the guard before the hook it
+  wraps; the cost of a check arrives through `OnMetric`.
 - Media: a custom client's file comes back through the typed call and through the
-  `generate_image` tool; reported usage is passed through; "unavailable" falls to the next
-  client.
+  `generate_image` tool; reported usage is passed through, and is nil when none was reported;
+  "unavailable" falls to the next client and an error does not; an argument that is not
+  canonical is refused; a media failure through a tool is an error result.
 
 ### Layer 2: askx behaviour tests
 
@@ -513,7 +547,9 @@ One group per spec section, written against the new surface as it is built.
 
 - Layer 1 is written first, before any askx code changes. If a test contradicts the spec, the
   spec is corrected, not the test.
-- Every spec statement about behaviour gets at least one test, named after the section.
+- Every spec statement about behaviour gets at least one test, named after the section:
+  `TestS<section>_<Area>_<Claim>`, for example `TestS9_Guard_UnsureAsks`. Layer 1 lives in
+  `internal/askx/testkit`; the mocks have their own tests there (`TestMock...`).
 - The suite runs in the existing local gate (`task check`).
 
 ## 14. Undecided, with the default to build
@@ -528,7 +564,7 @@ One group per spec section, written against the new surface as it is built.
 
 If the owner overrules one, it is a follow-up change, not a blocker.
 
-## 15. What ToolNexus already provides (read 2026-12-19, v0.32.0, source only, not run)
+## 15. What ToolNexus already provides (read 2026-12-19, v0.32.0; each claim has a Layer 1 test)
 
 **Suspension.** Any tool or before-tool hook can return a result carrying a pending `Request`
 (`{id, kind, prompt, url, data, expiresAt}`; kind is `authorization`, `approval`, `input` or
@@ -546,31 +582,76 @@ process (section 7), so the replay behaviour does not apply.
 
 Details of the stored-transcript path that shape section 9:
 
-- With no resolver, `Run` returns status `pending`, the request and the transcript so far.
+- With no resolver, `Run` returns status `pending`, the request and the transcript so far. A
+  streaming run emits a `pending` event first (with or without a resolver) and ends with a
+  `done` event whose status is `pending`.
+- The calls of the halted turn all run before the run halts, in the order the model emitted
+  them; consecutive read-only calls may overlap. The after-tool hook sees every result except
+  the halted call's. The transcript holds the turn up to and including the halted call, whose
+  result is a placeholder; the results of later calls are not in it.
 - The answer must echo the request ID or the resume is refused.
 - A yes must carry outputs: `AnswerOutput(id, output)` for one call, or
   `RelayAnswer(id, results)` with one result per call ID. A yes with no output is an error.
+  ToolNexus does not run the tool.
 - All results after the halted assistant turn are dropped and rebuilt from the answer. A
   single output is applied to the **first** call of the turn, not to the call that halted, so
-  askx always uses the per-call form.
+  askx always uses the per-call form. A call with no result gets the error
+  `no result supplied on resume for CALL_ID`.
 - `AnswerDeclined(id, reason)` gives every call of the turn a declined result.
-- The run then continues from the transcript with no new user message.
+- The run then continues from the transcript with no new user message. If the model repeats
+  a call that needs approval, that is a new call ID and so a new request.
+- On the inline path, ToolNexus runs the tool once after a yes, for a request the hook
+  raised (a request raised from inside a tool runs the tool twice). A no gives the model
+  `declined/expired: ` and the prompt; the reason is dropped.
 
 All askx backends, including agent CLIs, ACP and native Devin, run through this same client
-loop. ACP permission requests are separate: an inline `OnPermission` hook, auto-allowed when
-unset. askx leaves ACP in bypass (section 9).
+loop. ACP permission requests are separate: an inline `OnPermission` hook. When it is unset,
+ToolNexus answers with the agent's first allow option (cancelled if there is none), and a hook
+that fails rejects. askx leaves ACP in bypass (section 9).
+
+**Usage.** `RunResult.Usage` sums every round trip. For OpenAI, `PromptTokens` includes the
+cached part and `CacheReadTokens` repeats it. For Anthropic, `PromptTokens` is `input_tokens`,
+which leaves out cache reads and writes, and `TotalTokens` is input plus output only, so a
+cached run looks smaller than it is; the context actually sent is `PromptTokens +
+CacheReadTokens + CacheWriteTokens`. Section 16.7 says how askx counts.
 
 **Classifier.** A judgment call with typed questions (noul, choice, score) and calibrated
 answers, no free text. Backends: TypeSafe, OpenRouter, Cloudflare, Vercel, OpenAI Decisions,
 custom. Also: a custom function, a static recorded corpus for CI, a record-and-replay tape, an
 answer cache, and batching. An older mode that emulates it over a chat model is deprecated.
 
+What askx relies on:
+
+- Two banding systems exist. `Thresholds` is inclusive (yes at or above 0.8, no at or below
+  0.2; a pick or score is confident at 0.6 or above) and does not demote a pick whose
+  probabilities are flat. `Bands` is exclusive (default 0.30 and 0.70) and does demote it; it
+  is the default of `Ask`, `Gate` and the batteries. askx uses `Thresholds`, and reads the
+  answer's `NearUniform` flag itself.
+- `State(...).Evaluate` checks the reply fail-closed: it must answer exactly the questions
+  asked, with valid numbers. Plain `Evaluate` does not check. askx uses the first.
+- The static mode answers only from recordings, matched on the exact questions and state. A
+  request with no recording is an error, and nothing touches the network.
+- A batch returns one decision per state, in order, with at most 16 in flight. One failure
+  fails the batch and names the state.
+- `Calibrated` is true unless the backend, or a custom evaluator, says otherwise.
+
 **On top of the classifier.** `Ask` (banded answers), `Gate` and `Policy` (rules over answers;
 an uncertain answer escalates as an `input` request rather than deciding), and ready-made
 checks: tool guard, tool and skill relevance, tool-result filter, is-complete, plus role
 prompts for agent routing, model routing and content screening.
 
-**Media.** See section 3.
+The tool guard maps the four levels to allow, allow, ask and deny, with score cut-points at 1.5
+and 2.5. It asks when it is not sure (confidence of 0.7 or less), and on a classifier error it
+denies (fail closed) or allows (fail open). Its `AsHook` runs the guard before the hook it
+wraps; section 9 says why askx calls `Check` itself.
+
+**Media.** See section 3. A custom client's file comes back inline, as a path or as a URL.
+Usage is what the provider reported and nil when it reported none; ToolNexus never estimates
+it. "Unavailable" falls to the next client and any other error does not. An argument that is
+not canonical for the verb is refused before any client is called. Through the
+`generate_image` and `generate_video` tools the file lands in `RunResult.Files` with the tool
+name and call ID, the usage rides in the call's metadata, and only image bytes are sent to
+the model. A media failure through a tool is an error result, not a failed run.
 
 ## 16. Exact formats
 
@@ -735,7 +816,10 @@ the ledger, by the top run: `{"limits":{"tokens":1000000,"usd":null}}`.
 
 ### 16.7 Token counts
 
-- Metered: `prompt + completion` tokens as reported.
+- Metered: prompt plus completion tokens, where prompt counts the cached part on both wires:
+  as reported for OpenAI, and input plus cache read plus cache write for Anthropic (ToolNexus's
+  `PromptTokens` leaves the cache out there; section 15). `usage.in` is that prompt count,
+  `usage.cached` the cache-read part, and `usage.total` is `in + out`.
 - Unmetered (provider reports zero): `ceil(utf8_bytes / 4)` of everything sent in the turn
   plus everything received, `estimated: true`. Today `budget.go` skips the check when usage
   is zero; that special case is removed.
@@ -773,7 +857,9 @@ filtered list. `usd_source` is `reported`, `hook`, `profile`, `default` or `none
 `turn_results` holds every result of the halted turn except the halted call, captured in the
 after-tool hook. `session approve` runs the halted call, appends its result, and calls
 ToolNexus `RunWithAnswer` with `RelayAnswer(request.id, all results)`. `session decline`
-does the same with an error result for the halted call. The file is deleted on success.
+does the same with an error result for the halted call. A call of the turn that needed approval
+itself has no stored result; it is supplied as an error result ("not run: this call needs its
+own approval; call it again if it is still wanted"). The file is deleted on success.
 
 ### 16.10 Audit record
 
