@@ -313,10 +313,13 @@ Global, in one place.
 Rules:
 
 - Agents and child runs can tighten but never loosen.
-- The destructive-command deny list is separate: `bypass` skips the question, but `sudo`,
-  `mkfs` and the rest stay refused unless that list is turned off on its own.
-- Secure operations: destructive shell commands, writes outside the workdir, and paid
-  generation.
+- The destructive-command deny list is separate and is refused in every mode: `ask` does not
+  put it to anyone and `bypass` does not lift it. `sudo`, `mkfs` and the rest stay refused
+  unless that list is turned off on its own.
+- Secure operations, which is what `ask` asks about: a file tool that reaches outside the
+  workdir (a read as much as a write, and a `bash` call whose `workdir` is outside it) and paid
+  generation. A destructive shell command is the deny list's: under `ask` it is refused, not
+  asked.
 
 `--approve deny|ask|bypass` sets the mode for one call. It can tighten the global setting but
 not loosen it unless the caller is the user at the top of the run.
@@ -328,11 +331,27 @@ decides allow or deny for every tool call; under `ask` it returns a pending `app
 request instead of a denial. The tool has not run at that point. There are two ways it is
 answered.
 
+Under `ask` ToolNexus's own confinement of the file tools is off, because it would refuse an
+approved call before it ran. askx holds `read`, `write`, `edit`, `multiedit`, `grep`, `glob`,
+`apply_patch`, `notebook_edit` and the `workdir` of `bash` to the workdir itself: a call that
+reaches outside it (symlinks resolved) is asked about, and a call inside it is allowed without a
+question. A call a script makes inside code mode cannot be paused, so it is never asked: it is
+denied.
+
 **Inline: someone is there to answer.** askx gives the ToolNexus client a resolver.
 
-1. **Terminal:** the resolver prompts on the TTY.
+1. **Terminal:** when stdin and stderr are both terminals, the resolver prompts on stderr: the
+   request, the arguments with secrets scrubbed, and `approve? [y/N]`. `y` or `yes` approves;
+   anything else, and end of input, declines. A pipe is not a terminal, so a script is never
+   asked, and a call that belongs to a run (16.5) has no terminal of its own.
 2. **Library and stream:** the resolver is the caller's `askx.OnApproval`; `--stream` emits a
    `pending` event carrying the request before waiting.
+
+Questions are put one at a time. The wait ends at the request's lifetime: past `approve_ttl`
+the call is declined as expired. Everything that leaves the process (the prompt, the `pending`
+event, the request given to the callback, the result object) holds the arguments with secrets
+scrubbed. The audit record holds the answer (`approved`, `declined` or `expired`) and who gave it
+(`terminal`, `callback` or `session`).
 
 On yes, ToolNexus runs the tool itself, once, without going back through the hook. That holds
 because the hook raised the request; a request raised from inside a tool would run the tool a
@@ -345,15 +364,26 @@ the transcript and the request.
 
 ```sh
 askx --session build "deploy the staging branch"
-# exit 7; prints {"status":"pending","session":"build","request":{"id":"...","kind":"approval",
-#                 "prompt":"Approve the call to bash?","data":{"tool":"bash","arguments":{...}}}}
+# exit 7; prints the object of 16.8, without --json too, with the request in "pending":
+#   {"status":"pending","session":"build","pending":{"id":"...","kind":"approval",
+#    "prompt":"Approve the call to bash?","data":{"tool":"bash","arguments":{...}}},...}
 askx session approve build REQUEST_ID          # or: askx session decline build REQUEST_ID "reason"
 ```
 
-- A session is required; without one, `ask` with no resolver behaves as `deny` (exit 6).
-- The request has a lifetime (`approve_ttl`, default 1h). After it, the approval is refused.
+- A session is required, and so is a run that can stop: `tools: standard`, not an ACP profile.
+  Anywhere else, and for a call inside code mode, `ask` with no resolver behaves as `deny`
+  (exit 6), and the refusal says how to get an answer.
+- The request has a lifetime (`approve_ttl`, default 1h). After it, an approval is refused
+  (exit 6); a decline is still taken and clears the file.
 - The request ID must match the one stored, so a stale or misrouted approval cannot be
-  applied to a different call.
+  applied to a different call (exit 2, as for a session that is not waiting).
+- An approval is for a person: given from inside a run (`ASKX_RUN_ID` is set) it is exit 6, so
+  a model cannot approve its own call with `bash`. A decline has no such limit.
+- A session that is waiting takes no new prompt: a call that names it is exit 7 with the request
+  it is waiting on.
+- The pending file keeps the real arguments (mode 0600), because the approved call must run as
+  asked; every view of it that leaves the process has secrets scrubbed. The run is continued as
+  the same run: the run ID, depth, mode, workdir, schema and budget are those it stopped with.
 
 What askx must do to resume correctly, because of how ToolNexus resumes (section 15):
 
@@ -370,15 +400,20 @@ What askx must do to resume correctly, because of how ToolNexus resumes (section
   result, and the model would likely repeat the call.
 - A plain decline marks every call of the turn as declined, including siblings that
   succeeded. askx instead answers with the real sibling results and an error result for the
-  declined call only.
+  declined call only: `declined: REASON` when the person gave a reason, else
+  `declined/expired: ` and the request's prompt.
 - If a turn holds several calls needing approval, only the first halts the run, and the
   others get no result. askx supplies an error result of its own for each ("not run: this
   call needs its own approval; call it again if it is still wanted") instead of ToolNexus's
   "no result supplied" text. The model then issues the call again under a new call ID, and
   that call halts as its own request: one approval per round. An approval names one call ID,
   so it cannot be reused for the repeat; ToolNexus refuses the mismatch.
+- The deny list is checked again when the approved call runs, so a pending file edited by hand
+  cannot carry a refused command: that call is not run and the run ends as denied (exit 6).
 
-Nothing is executed twice on this path.
+Nothing is executed twice on this path. If the run fails after the approved call has run
+(the endpoint is down), the result is kept in the pending file, so approving again continues
+without running the call a second time.
 
 MCP elicitation uses the same request and answer types, so it follows the same two paths.
 
@@ -390,9 +425,10 @@ deliberate limit for now: an ACP agent keeps its own context, so stopping it in 
 and resuming it in another is hard to get right.
 
 - The tools askx itself runs for an ACP profile still go through the deny list, workdir
-  rules and audit.
+  rules and audit. Under `ask` they can be put to a resolver but never stop the run: with none,
+  `ask` is `deny` for them.
 - `approve: ask` has no effect on what the ACP agent does inside its own session. The audit
-  record marks such runs `approval: bypass (acp)` so this is visible.
+  record marks such runs `"approve":"bypass (acp)"` (16.10) so this is visible.
 - Under `approve: deny`, an ACP profile still runs. A user who wants strict approval should
   use an API profile.
 
@@ -412,7 +448,21 @@ sure of (confidence of 0.7 or less) asks whatever the level. When `guard` is on:
 - a classifier error counts as deny (askx builds the guard fail-closed; ToolNexus refuses a
   guard that is given no setting);
 - each check is a decision call charged to the budget and written to the audit record. The
-  verdict carries no token counts; they come from the classifier's `OnMetric` event.
+  verdict carries no token counts; they come from the classifier's `OnMetric` event, and a
+  classifier that reports none is charged an estimate from what was sent. A check runs only
+  while the budget has room: a run whose budget is spent stops (exit 4) before the next one;
+- it applies in every mode, `bypass` included, because turning it on is the choice to be asked:
+  a rating that asks goes to a resolver or stops the run, and is denied where nobody can
+  answer; a rating that denies denies. The reason (`guard: medium risk`) is in the call's
+  record, for a call it allowed too;
+- what is sent to the classifier is the tool's name and description and its arguments, with
+  secrets scrubbed and cut at 2,000 bytes. A decision profile is rated through the ToolNexus
+  classifier; a text profile is asked for the answer through a schema in a nested `tools: none`
+  call that is a child of the call it rates (its own audit record, depth plus one), and its
+  answer is not calibrated.
+
+`guard: on` needs `defaults.decision`: without it the config is exit 3, and `askx config set
+guard on` fails until one is set.
 
 The ordering is askx's to enforce. ToolNexus's `AsHook(next)` runs the guard first, an ask
 never reaches `next`, and an approved call then runs without going through the before-tool
@@ -587,11 +637,24 @@ Decisions taken while building, each the safer reading of the text above:
 
 | Question | Built |
 |---|---|
-| `approve: ask` before section 9 is built (M5) | Acts as `deny`. |
 | What `approve: bypass` lifts | Only workdir confinement for the file tools. The deny list stays unless `deny_list: off`. |
 | A profile's `budget` against the config's | The lower of the two; a flag overrides both, except inside a run tree (16.5). |
 | `askx config set` of a value that breaks the config | Exit 3 and no write; an unknown key is exit 2. |
-| An ACP agent's permission mode | askx starts it in `bypass` so it never waits on a prompt nobody can answer; askx's own policy still applies to the tools it hosts. |
+| An ACP agent's permission mode | askx starts it in `bypass` so it never waits on a prompt nobody can answer; askx's own policy still applies to the tools it hosts. The audit record's `approve` is `bypass (acp)` (16.10). |
+| What `ask` asks about | A file tool that reaches outside the workdir (a read as much as a write, symlinks resolved, and a `bash` `workdir` outside it), a destructive tool's write to a hardlinked file, a call the guard rates as ask, and paid generation (M7). The deny list is never asked: `ask` does not put it to anyone and `bypass` does not lift it. Less access over convenience. |
+| ToolNexus's confinement of the file tools under `ask` | Off, because it would refuse an approved call before it ran; askx's gate holds the same tools to the workdir and asks instead. Under `deny` ToolNexus still confines them; under `bypass` nothing does (section 9). |
+| `ask` where nobody can answer | `deny` (exit 6), and the refusal says what would give an answer. Someone can answer when stdin and stderr are both terminals, or the library has `OnApproval`, or the run is `tools: standard` with `--session`, where it stops. An ACP profile, a freehand or code run and a call inside code mode never stop. |
+| A request of another kind than `approval` | Not answered: exit 1, "a tool asked for input (KIND): askx answers only the approvals it raises". MCP elicitation (section 9) is not built. |
+| A reason given when declining | On the stop path the model reads `declined: REASON`, and `declined/expired: PROMPT` with none. Inline, ToolNexus drops the reason and the model reads `declined/expired: PROMPT` (section 9). |
+| `session approve` from inside a run | Exit 6: an approval is for a person, and `ASKX_RUN_ID` set is how askx knows it is not one. A decline is not limited, because it only refuses a call. |
+| A session with nothing pending, another request ID, or an expired request | Exit 2 for the first two; an approval of an expired request is exit 6, and a decline is still taken and clears the file. A prompt to a session that is waiting is exit 7 with its request (once it expired, the message names `session decline`). |
+| A session named `NAME.pending` | Refused (exit 2) as `--session` and by every session subcommand except `approve` and `decline`: the pending file is not a conversation. `session list` skips pending files and `session delete` removes the one of the session it deletes. |
+| What the pending file holds beyond 16.9's first fields | What a run in another process needs to go on as the same run: `parent_id`, `depth`, `approve`, `model` (the one asked for), `workdir`, `system`, `schema`, `out`, and `result` once the approved call has run (so an approval retried after a failed continuation does not run it twice). 16.9 lists them. |
+| The deny list when an approved call runs | Checked again, because the pending file may have been edited and the list is the one rule nobody can waive. |
+| The guard under `bypass` | It raises there too (section 9): turning it on is the choice to be asked. Where nobody can answer, an ask is a denial. |
+| `guard: on` without `defaults.decision` | Exit 3 when the config is read, naming the key, so `config set guard on` fails until a decision profile is set. |
+| The key of a decision profile | Read from the process environment by name, as ToolNexus's classifier reads it, so a key that is only in askx's `.env` is not found: exit 3 before any call, naming the variable. |
+| A guard check on a text profile | A nested `tools: none` call under a schema, a child of the call it rates (its own audit record, depth plus one), so it needs room in `depth`; its answer is not calibrated. A check that cannot run is a denial. |
 | A profile that fails its checks (a `cli`, `acp` or `claude-acp` with no `command`) | `profile add` and every command that loads the config refuse it with exit 3, naming the key. |
 | How far up the walk for project agents goes | To the first directory with a `.git`, or the home directory (16.1). Less reach than "to the root". |
 | Which agents `agent export` and `install` write into the person's own host directories | The global ones. A project agent is exported only with `--dir`, into the directory named (16.0). |
@@ -770,6 +833,13 @@ Details the table does not show:
   anything is written. The first profile of a type becomes `defaults.<does>`. Changing a
   profile later is `config set profiles.NAME.KEY VALUE`; `profile remove` refuses a profile
   that a default or another profile's `fallback` still names.
+- `askx session approve ID REQUEST_ID` and `askx session decline ID REQUEST_ID [REASON]`
+  continue a run that stopped for approval (section 9). They are the session subcommands that
+  call a model, so they print what a call prints: the answer, or with `--json` the object of
+  16.8 (the only flag they take, because they have no prompt, tools or mode of their own: the run
+  keeps the ones it stopped with). The exit code is that of the run that was continued, so one
+  that needs another approval is exit 7 with a new request. A name ending in `.pending` is not a
+  session (16.1): every other session subcommand refuses it with exit 2.
 - `askx init` takes no argument, adds what it finds and never overwrites a profile.
   `askx doctor` checks every profile without calling a provider; `profile test NAME` checks one
   and makes one live call.
@@ -815,7 +885,7 @@ $ASKX_HOME/                      default ~/.config/askx (or $XDG_CONFIG_HOME/ask
   askx.yaml                      config, mode 0600
   agents/NAME.md                 global agents
   sessions/                      ToolNexus file conversation store (unchanged)
-  sessions/NAME.pending.json     a stopped run waiting for approval
+  sessions/NAME.pending.json     a stopped run waiting for approval (16.9), mode 0600
   audit/YYYY-MM-DD.jsonl         audit records
   runs/RUN_ID.ledger             budget ledger of one run tree
   cache/prices.json              price hook cache
@@ -841,7 +911,7 @@ the user to run `askx init`. Do not migrate.
 | `approve_ttl` | duration | `1h` | |
 | `tools` | `standard` `none` `freehand` `code` | `standard` | |
 | `depth` | int | `3` | |
-| `guard` | `off` `on` | `off` | |
+| `guard` | `off` `on` | `off` | `on` needs `defaults.decision` (section 9) |
 | `deny_list` | `on` `off` | `on` | the destructive-command list |
 | `audit.content` | bool | `false` | |
 | `audit.keep_days` | int | `30` | |
@@ -1021,7 +1091,9 @@ starts deletes the ledgers that nothing has written to for `audit.keep_days` day
 A failed call adds `"error":"..."`, the reason in one line. A `tool_calls` entry may also carry
 `reason` (why a call was denied), `path` (the file a file tool changed) and `error` (what a
 failed tool said), all with secrets scrubbed. `status` is `ok`, `error`, `incomplete`,
-`denied` or `pending`. For `decide`, `data` is
+`denied` or `pending`. A call that ends `pending` (exit 7) prints this object on stdout whether or
+not `--json` is given, with the request in `pending` as `{id, kind, prompt, data}` (secrets
+scrubbed), and says on stderr which commands answer it. For `decide`, `data` is
 `{"answer":"yes|no|unsure","probability":0.93,"calibrated":true}`, or the pick, ranking or
 filtered list. `usd_source` is `reported`, `hook`, `profile`, `default` or `none`: the source of the last
 turn that was priced.
@@ -1036,10 +1108,22 @@ failed (status `error`) it is `{"type":"error","error":"...","exit_code":N,"resu
 `sessions/NAME.pending.json`:
 
 ```json
-{"request":{"id":"...","kind":"approval","prompt":"...","data":{"tool":"bash","arguments":{}}},
+{"request":{"id":"...","kind":"approval","prompt":"...",
+            "data":{"tool":"bash","arguments":{},"reason":"outside working directory: /etc/hosts"}},
  "call_id":"TOOL_CALL_ID","expires_at":"...","run_id":"...","profile":"claude","agent":"",
- "turn_results":[{"id":"TOOL_CALL_ID","output":"...","isError":false}]}
+ "parent_id":"","depth":0,"approve":"ask","model":"...","workdir":"/abs/dir",
+ "system":"","schema":"","out":"",
+ "turn_results":[{"id":"TOOL_CALL_ID","output":"...","isError":false}],
+ "result":{"id":"TOOL_CALL_ID","output":"...","isError":false}}
 ```
+
+The first group is what the request is; the second is what a process that continues the run
+needs to continue it as the same run (the run ID, depth, parent, mode, the model that was asked
+for, the absolute workdir, and the system prompt, schema and output path of the call, which are
+omitted when empty). `result` appears only after an approval has run the halted call, so that
+an approval retried after the run failed (the endpoint was down) does not run the call a
+second time. The `arguments` in it are the real ones, because the approved call is run with
+them; the file is mode 0600, and askx prints only the scrubbed copy of the request.
 
 `turn_results` holds every result of the halted turn except the halted call, captured in the
 after-tool hook. `session approve` runs the halted call, appends its result, and calls
@@ -1063,7 +1147,13 @@ One JSONL line per call:
  "files":[],"error":""}
 ```
 
-`decision` is `allow`, `deny` or `ask`. `prompt` and `answer` are added only with
+`decision` is `allow`, `deny` or `ask`. `approve` is the mode the call was given, and
+`bypass (acp)` for a run of an ACP profile (section 9). A call that was asked about has `decision`
+`ask`, and `reason` `approved`, `declined` (with `: ` and the person's reason, scrubbed, when one
+was given) or `expired`; one that stopped the run has `waiting for approval`; the guard's opinion
+of a call is a `reason` of the form `guard: medium risk`, for a call it allowed too. `approvals`
+has one entry per request that was answered: `answer` is `approved`, `declined` or `expired`, and
+`by` is `terminal`, `callback` or `session`. `prompt` and `answer` are added only with
 `audit.content: true`. `warnings`, a list of one-line strings, is added only when something
 went wrong that did not stop the call: a price hook that failed, a media generation with no
 cost. It is how section 8 and 16.7 "record the failure in the audit log". When a profile's `fallback` was followed, the record names the profile
@@ -1106,12 +1196,18 @@ package askx
 func New(opts ...Option) (*Client, error)
 func (c *Client) Ask(ctx context.Context, prompt string, opts ...Option) (*Result, error)
 func (c *Client) Decide(ctx context.Context, prompt string, opts ...Option) (*Result, error)
-func (c *Client) Approve(ctx context.Context, session, requestID string) (*Result, error)
-func (c *Client) Decline(ctx context.Context, session, requestID, reason string) (*Result, error)
+func (c *Client) Approve(ctx context.Context, session, requestID string, opts ...Option) (*Result, error)
+func (c *Client) Decline(ctx context.Context, session, requestID, reason string, opts ...Option) (*Result, error)
 
 // Options: Home, Workdir, Agent, Profile, Model, Tools, Budget, BudgetUSD, Approve,
 // Session, Schema, File, Attach, Out, System, OnEvent, OnApproval, Price,
 // Pick, Rank, Filter.
+
+type PendingRequest struct {
+	ID, Kind, Prompt string
+	Data             map[string]any // for an approval: tool, arguments (secrets scrubbed), reason
+}
+func OnApproval(fn func(PendingRequest) (ok bool, reason string)) Option
 
 type Model struct{ Provider, Model, Does, Profile, URL string }
 type Rates struct{ In, Out, Cached, Unit float64 } // USD per 1M tokens, or per image or second
@@ -1120,6 +1216,13 @@ func Price(fn func(Model) (Rates, bool)) Option    // in place of the price hook
 
 `Price` returns false for a model it cannot price, which falls through to the profile's price.
 A `Cached` of 0 means the `In` rate; zero rates are not a price (section 8).
+
+`OnApproval` is the resolver of section 9: it is called, one request at a time, for each call
+that needs approval, with the arguments scrubbed, and returns whether to run it. The reason it
+returns is for the audit record only; the model is not told it (section 9). A run that has one
+never stops for approval. `Approve` and `Decline` continue a run that stopped (`Result.Pending`
+set, `ErrPending`); they take the options of `Ask`, because the continued run may stream, or need
+another approval, and its `Result` says so. `ErrPending` is the error of a run that stopped.
 
 `Result` is the object in 16.8. `Ask` always returns the `Result`; its error wraps the sentinel
 of the exit code (`ErrUsage` for 2, `ErrConfig` for 3, `ErrIncomplete` for 4, `ErrIO` for 5,

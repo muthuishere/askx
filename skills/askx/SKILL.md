@@ -38,7 +38,7 @@ they are), then anything piped in. `askx help` lists every flag and topic.
 ## Read the result
 
 By default stdout is the answer and nothing else; errors go to stderr. `--json` prints one
-object: `status` (`ok`, `error`, `incomplete`, `denied`), `answer`, `data` (the parsed value
+object: `status` (`ok`, `error`, `incomplete`, `denied`, `pending`), `answer`, `data` (the parsed value
 when there is a schema), `files`, `usage`, `usd`, `tool_calls` and, on failure, `error`.
 
 | Exit | Meaning | What to do |
@@ -50,12 +50,17 @@ when there is a schema), `files`, `usage`, `usd`, `tool_calls` and, on failure, 
 | 4 | a limit stopped it: budget, turns or depth | stop calling; use what you have |
 | 5 | reading input or writing output failed | check the paths |
 | 6 | a policy denied a tool call | do not retry the same action |
+| 7 | the call is waiting for a person to approve something | stop; tell the person what it waits for |
 
 ## Permissions
 
 - The file tools stay inside the working directory, and obviously destructive shell commands
   (`rm -rf` on `/` or `~`, `sudo`, `curl | sh`, `mkfs`) are refused before they run. A refusal
   ends the call with exit 6.
+- With `--approve ask` a call that needs approval is put to a person instead of refused. With
+  `--session NAME` and nobody to ask, the call stops with exit 7 and prints the request; the
+  person runs `askx session approve NAME REQUEST_ID`, or `decline`. You cannot approve your own
+  call: an approval from inside a run is exit 6.
 - This is NOT a sandbox: bash can still reach anything the user can. For untrusted input use
   `--tools none`, which gives the model no tools at all, or a container.
 - Every call is written to the audit log, with secrets scrubbed from the commands.

@@ -57,6 +57,11 @@ func runClientStream(ctx context.Context, client *tn.Client, prompt string, tk *
 					Output: ev.Output,
 				})
 			}
+		case "pending":
+			// the request is sent before anyone is asked; what leaves the process is the redacted view
+			if ev.Request != nil && onEvent != nil {
+				onEvent(StreamEvent{Type: "pending", Request: requestView(*ev.Request)})
+			}
 		case "done":
 			gotDone = true
 			if ev.Result != nil {

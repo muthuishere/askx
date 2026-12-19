@@ -307,6 +307,9 @@ func (c *Config) validate() error {
 	if c.Guard != "" && !oneOf(c.Guard, []string{"on", "off"}) {
 		return fmt.Errorf("guard: %q is not on or off", c.Guard)
 	}
+	if c.guardOn() && c.Defaults.Decision == "" {
+		return fmt.Errorf("guard: on needs defaults.decision, the profile that rates each tool call (askx config set defaults.decision NAME)")
+	}
 	if c.DenyList != "" && !oneOf(c.DenyList, []string{"on", "off"}) {
 		return fmt.Errorf("deny_list: %q is not on or off", c.DenyList)
 	}

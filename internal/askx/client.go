@@ -37,6 +37,9 @@ type callOpts struct {
 	stdin      io.Reader
 	stdinPiped bool
 	stderr     io.Writer
+
+	approver   Approver // answers an approval request inline: the caller's, or the terminal
+	approverBy string   // who the audit record says answered: callback or terminal
 }
 
 func (o callOpts) clone() callOpts {
@@ -86,6 +89,13 @@ func WithPrice(fn func(Model) (Rates, bool)) Option { return func(o *callOpts) {
 
 // WithApprove sets the approval mode: deny, ask or bypass.
 func WithApprove(mode string) Option { return func(o *callOpts) { o.approve = mode } }
+
+// WithOnApproval answers every approval request of the call as it is raised: ok approves it, and
+// reason says why not when it does not. Without it, a request ends the run with exit 7 (with a
+// session) or is a denial (without one).
+func WithOnApproval(fn Approver) Option {
+	return func(o *callOpts) { o.approver, o.approverBy = fn, byCallback }
+}
 
 // WithSession continues, or starts, a stored conversation.
 func WithSession(id string) Option { return func(o *callOpts) { o.session = id } }

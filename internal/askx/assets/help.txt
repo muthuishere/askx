@@ -8,6 +8,7 @@ USAGE
   askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME
   askx agent list | add NAME | show NAME | remove NAME | export [--dir D]
   askx session list | show ID | rewind | drop | branch | backups | restore | delete ID
+  askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
   askx audit [list | show RUN_ID]
   askx install | uninstall               the skill and exported agents into every detected host
   askx help [TOPIC] | version
@@ -37,7 +38,8 @@ OUTPUT
      "usage":{"in":3465,"out":33,"cached":1738,"total":3498,"estimated":false},
      "usd":0,"usd_source":"none","tool_calls":[{"name":"bash","ok":true,"decision":"allow"}],
      "pending":null,"exit_code":0}
-  status is ok, error, incomplete, denied or pending; on failure "error" says why.
+  status is ok, error, incomplete, denied or pending; on failure "error" says why. A pending run
+  (exit 7, waiting for approval) prints this object even without --json, with the request in pending.
   usage.in counts the cached part on both wires; usage.total is in plus out.
   --stream prints NDJSON events: text, tool_call, tool_result, denied, pending, then done
   (carrying the object above) or error. A one-shot cli profile cannot stream (exit 3).
@@ -55,16 +57,30 @@ TOOLS
 
 PERMISSIONS
   approve: deny (default) ends the run with exit 6 when a tool call needs a secure operation:
-  a destructive shell command or a write outside the workdir. bypass allows writes outside
-  the workdir; the destructive-command list stays on unless deny_list: off. ask is not built yet
-  and acts as deny.
+  a write outside the workdir. bypass allows files outside the workdir without asking. ask
+  asks first about every file call outside the workdir, a read as much as a write.
   write/edit/notebook_edit/apply_patch stay inside the workdir (default: where askx runs;
   --workdir DIR changes it), symlinks resolved. Destructive commands are refused before they
-  run: rm -rf on / or ~, sudo/doas/su, curl|sh, sh $(curl ...), mkfs, dd of=/dev/..., fork bomb,
-  chmod/chown -R on /, shutdown/reboot.
+  run, in every mode, and are never asked: rm -rf on / or ~, sudo/doas/su, curl|sh, sh $(curl ...),
+  mkfs, dd of=/dev/..., fork bomb, chmod/chown -R on /, shutdown/reboot. That list stays on unless
+  deny_list: off.
   This is NOT a sandbox: the list catches obvious accidents, and bash can still change anything
   the user can. Use --tools none or a container for untrusted work.
   A denial stops the run at once: status denied, exit 6, never the model's own account of it.
+  Who answers an ask:
+    a terminal    stdin and stderr are both terminals: askx asks on stderr, y or yes approves,
+                  anything else, and end of input, declines. A pipe is never asked.
+    the library   the OnApproval callback answers; --stream emits a pending event first.
+    a stop        with --session NAME, the standard tools and nobody to ask, the run stops: exit 7,
+                  the request is printed (status pending) and kept in sessions/NAME.pending.json.
+                  askx session approve NAME REQUEST_ID runs that one call and carries on;
+                  askx session decline NAME REQUEST_ID [REASON] refuses it. A request lasts
+                  approve_ttl (1h). An approval from inside a run is exit 6, a wrong ID exit 2.
+    none of these ask acts as deny (exit 6), and the refusal says so.
+  An ACP profile runs its own session in bypass; the audit record says bypass (acp). askx's own
+  tools can be asked inline for it, but it never stops.
+  guard: on (needs defaults.decision) rates every tool call after the rules above and can only
+  raise the decision to ask or deny, in bypass too. Each check is charged to the budget.
 
 PROFILES
   A profile is one provider, one key, one model and one type. They live in askx.yaml:
@@ -158,15 +174,15 @@ BUDGET
 CONFIG
   $ASKX_HOME/askx.yaml (default ~/.config/askx, mode 0600). askx config shows every setting with
   its default; config set KEY VALUE changes one (dotted keys: budget.tokens, defaults.text).
-    budget: {tokens: 1m, usd: none}   approve: deny   tools: standard   depth: 3
+    budget: {tokens: 1m, usd: none}   approve: deny   approve_ttl: 1h   tools: standard   depth: 3
     deny_list: on   guard: off   audit: {content: false, keep_days: 30}   price_ttl: 24h
   Unknown keys are an error (exit 3) that names the key. Precedence: flag, agent, profile, global.
   A profiles.yaml from an older askx is not read; run askx init.
 
 AUDIT
   One JSONL record per call in $ASKX_HOME/audit/YYYY-MM-DD.jsonl, always written: ids, profile,
-  provider, model, timing, status, exit, turns, usage, tool calls (allow or deny, path, bash
-  command with secrets redacted), changed files, errors. Partial turns and tool calls are kept
+  provider, model, timing, status, exit, turns, usage, tool calls (allow, deny or ask, path, bash
+  command with secrets redacted), approvals (answer and who gave it), changed files, errors. Partial turns and tool calls are kept
   when a run stops (denial, endpoint error, limit). Prompt and answer only with
   audit.content: true. audit.keep_days prunes old files. askx audit list | show RUN_ID
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"sync"
 	"testing"
@@ -148,4 +149,69 @@ func (s *ScriptedClassifier) Calls() []ClassifierCall {
 // question name.
 func Decide(answers map[string]tn.DecisionAnswer) tn.Decision {
 	return tn.Decision{Model: "mock-classifier", Answers: answers, Calibrated: true}
+}
+
+// ClassifierRequest is one request a ClassifierServer received: the state of the question and
+// the questions, as the System One wire carries them.
+type ClassifierRequest struct {
+	N         int
+	Model     string
+	State     map[string]any
+	Questions map[string]map[string]any
+}
+
+// ClassifierServer is a local HTTP server that speaks the System One wire of a ToolNexus
+// classifier. Point a profile with does: decision and provider: custom at its URL. It answers each
+// request from a function, so a test can rate each call differently, and it records them.
+type ClassifierServer struct {
+	srv    *httptest.Server
+	answer func(ClassifierRequest) (map[string]Answer, int)
+
+	mu    sync.Mutex
+	calls []ClassifierRequest
+}
+
+// NewClassifierServer starts the server. answer returns the answers by question name and a status:
+// 0 or 200 sends the answers, any other status sends an error body with that status.
+func NewClassifierServer(t testing.TB, answer func(ClassifierRequest) (map[string]Answer, int)) *ClassifierServer {
+	t.Helper()
+	s := &ClassifierServer{answer: answer}
+	s.srv = httptest.NewServer(s)
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+// URL is the base URL of the classifier: the request goes to URL/systemone.
+func (s *ClassifierServer) URL() string { return s.srv.URL }
+
+// Calls returns every request seen so far.
+func (s *ClassifierServer) Calls() []ClassifierRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]ClassifierRequest(nil), s.calls...)
+}
+
+func (s *ClassifierServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Model     string                    `json:"model"`
+		State     map[string]any            `json:"state"`
+		Questions map[string]map[string]any `json:"questions"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	req := ClassifierRequest{N: len(s.calls) + 1, Model: body.Model, State: body.State, Questions: body.Questions}
+	s.calls = append(s.calls, req)
+	s.mu.Unlock()
+	answers, status := s.answer(req)
+	if status != 0 && status != http.StatusOK {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"error":"mock classifier failure"}`))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(Response(answers))
 }

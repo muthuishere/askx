@@ -162,6 +162,58 @@ func (m *meter) beforeLLM(ev tn.BeforeLLMEvent) error {
 	return nil
 }
 
+// room says whether the tree has room for something more to be spent. before is true where the
+// something has not started (a total at the limit is then enough to stop), false where it has.
+func (m *meter) room(before bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.begin(); err != nil {
+		return m.fail(err)
+	}
+	st, err := m.led.state()
+	if err != nil {
+		return m.fail(err)
+	}
+	if why := m.over(st, before); why != "" {
+		m.stopped = why
+		return errBudgetExceeded
+	}
+	return nil
+}
+
+// chargeDecision adds one decision call, a check of the risk guard, to the call's count and to
+// the ledger. rates price it as the decision profile is priced; a check the backend reported
+// nothing for is counted from what was sent and marked estimated.
+func (m *meter) chargeDecision(in, out int64, reported bool, sent int64, rates Rates, source string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.begin(); err != nil {
+		return m.fail(err)
+	}
+	estimated := !reported
+	if estimated {
+		in, out = ceilDiv(sent, 4), 0
+	}
+	m.in += in
+	m.out += out
+	m.estimated = m.estimated || estimated
+	var usd float64
+	if source != SourceNone {
+		usd = rates.tokenUSD(in, out, 0)
+		m.usd += usd
+		m.usdSource = source
+	}
+	st, err := m.led.add(ledgerEntry{Call: m.cfg.call, Parent: m.cfg.parent, Tokens: in + out, USD: usd, Estimated: estimated})
+	if err != nil {
+		return m.fail(err)
+	}
+	if why := m.over(st, false); why != "" {
+		m.stopped = why
+		return errBudgetExceeded
+	}
+	return nil
+}
+
 // onMetric is the ToolNexus metric callback: it keeps what the provider reported for the turn
 // that just ended. The hook that follows records it.
 func (m *meter) onMetric(ev tn.MetricEvent) {

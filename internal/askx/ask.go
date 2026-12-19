@@ -46,12 +46,25 @@ type run struct {
 
 	attempts []FallbackAttempt
 
-	evMu sync.Mutex // serialises OnEvent: tool hooks and the stream loop both emit
+	evMu        sync.Mutex // serialises OnEvent: tool hooks and the stream loop both emit
+	pendingSent map[string]bool
 
 	mu        sync.Mutex // guards what the hooks record
 	toolCalls []ToolCall
 	changed   map[string]bool
 	denied    []Denial
+
+	// approval (approval.go, gate.go): what the gate keeps while it asks
+	destructive   map[string]bool       // the calls that were destructive, by call ID
+	guarded       map[string]string     // what the guard said of a call it let through, by call ID
+	requests      map[string]*askedCall // the calls that needed approval, by request ID
+	asked         map[string]*askedCall // the same, by call ID
+	turnCalls     []string              // the calls of the turn in flight, in the order the model made them
+	turnOut       map[string]turnResult // what each of them returned
+	approvals     []Approval
+	askMu         sync.Mutex   // one question at a time
+	resume        *resumeState // set when this call continues a stopped run
+	recordApprove string       // the approve mode the audit record shows, when it is not r.approve
 }
 
 // ask is the single ask path (spec section 17).
@@ -60,6 +73,7 @@ func (c *Client) ask(ctx context.Context, o *callOpts) *Result {
 		ctx = context.Background()
 	}
 	r := &run{cfg: c.cfg, o: o, start: time.Now(), changed: map[string]bool{}}
+	r.resetApproval()
 	r.res = &Result{Type: DoesText, Session: o.session, RunID: newID(), CallID: newID()}
 	r.meter = newMeter(meterConfig{})
 	r.exec(ctx)
@@ -78,6 +92,15 @@ func (r *run) emit(ev StreamEvent) {
 	}
 	r.evMu.Lock()
 	defer r.evMu.Unlock()
+	if ev.Type == "pending" && ev.Request != nil { // the stream and the resolver both report a request: once
+		if r.pendingSent[ev.Request.ID] {
+			return
+		}
+		if r.pendingSent == nil {
+			r.pendingSent = map[string]bool{}
+		}
+		r.pendingSent[ev.Request.ID] = true
+	}
 	r.o.onEvent(ev)
 }
 
@@ -111,10 +134,13 @@ func (r *run) finish() *Result {
 	rec := Record{
 		TS: time.Now().UTC().Format(time.RFC3339), RunID: res.RunID, CallID: res.CallID,
 		ParentID: r.inh.parentID, Depth: r.depth, Session: res.Session, Agent: res.Agent, Profile: res.Profile, Provider: r.provider, Model: res.Model,
-		Type: res.Type, Tools: r.tools, Approve: r.approve, DurationMs: res.DurationMs, Status: res.Status,
+		Type: res.Type, Tools: r.tools, Approve: firstNonEmpty(r.recordApprove, r.approve), DurationMs: res.DurationMs, Status: res.Status,
 		Exit: res.ExitCode, Turns: res.Turns, Usage: res.Usage, USD: res.USD, USDSource: res.USDSource,
 		ToolCalls: res.ToolCalls, Files: res.Files, Error: res.Error, FallbackAttempts: attempts,
 	}
+	r.mu.Lock()
+	rec.Approvals = append([]Approval{}, r.approvals...)
+	r.mu.Unlock()
 	if r.pricer != nil {
 		rec.Warnings = r.pricer.warnings()
 	}
@@ -165,15 +191,43 @@ func (r *run) exec(ctx context.Context) {
 		r.fail(ExitConfig, "%v", err)
 		return
 	}
+	if o.session != "" {
+		if err := checkSessionName(o.session); err != nil {
+			r.fail(ExitUsage, "%v", err)
+			return
+		}
+	}
+	if r.resume != nil {
+		// a continued run is the run that stopped: its tree, depth and approval mode are the ones it
+		// stopped with, whatever the process that continues it runs inside
+		if code, msg := r.prepareResume(inh); code != ExitOK {
+			r.fail(code, "%s", msg)
+			return
+		}
+		inh = r.inh
+	} else if o.session != "" {
+		pend, err := readPending(o.home, o.session)
+		if err != nil {
+			r.fail(ExitIO, "%v", err)
+			return
+		}
+		if pend != nil { // a session that is waiting for approval takes no new prompt
+			r.waiting(pend)
+			return
+		}
+	}
 	r.inh = inh
 	if inh.nested() {
 		res.RunID, r.depth = inh.runID, inh.depth
-		if r.depth >= cfg.maxDepth() {
+		if r.depth >= cfg.maxDepth() && r.resume == nil {
 			r.fail(ExitIncomplete, "depth limit reached: this call is nested %d deep and the limit is %d (askx.yaml depth); do the work in the call above instead of starting another askx", r.depth, cfg.maxDepth())
 			return
 		}
 	}
 	r.approve = firstNonEmpty(o.approve, cfg.approveMode())
+	if r.resume != nil {
+		r.approve = r.resume.pending.Approve
+	}
 	if inh.nested() && inh.approve != "" {
 		// the call that started this one set the policy: a child may tighten it, never loosen it
 		if o.approve != "" && looser(o.approve, inh.approve) {
@@ -215,6 +269,10 @@ func (r *run) exec(ctx context.Context) {
 		r.fail(ExitConfig, "%v (askx profile list)", err)
 		return
 	}
+	if r.resume != nil {
+		// the stored conversation is in the wire of the profile that stopped: it carries on there
+		chain = chain[:1]
+	}
 	for _, pn := range chain {
 		if d := cfg.Profiles[pn].Does; d != DoesText {
 			r.fail(ExitConfig, "profile %q does %s; this call is text", pn, d)
@@ -224,6 +282,10 @@ func (r *run) exec(ctx context.Context) {
 	primary := cfg.Profiles[chain[0]]
 	r.provider = primary.Provider
 	r.tools = r.toolsFor(primary)
+	if r.resume != nil && r.tools != ToolsStandard {
+		r.fail(ExitConfig, "session %s stopped in a run with standard tools, and profile %q now runs with tools %s: askx cannot carry it on", o.session, chain[0], r.tools)
+		return
+	}
 
 	// The budget of the call: the config, lowered by the profile and the agent, or set by the
 	// caller. A call that joins a run tree is held to the limits the top run wrote in the
@@ -300,29 +362,31 @@ func (r *run) exec(ctx context.Context) {
 	}
 	r.schema = sc
 
-	files := make([]string, 0, len(o.files)+len(o.attach)+len(o.media))
-	for _, f := range o.files {
-		files = append(files, r.expand(f))
-	}
-	for _, a := range o.attach {
-		files = append(files, attachRef(a))
-	}
-	for i := range o.media {
-		files = append(files, memPrefix+strconv.Itoa(i))
-	}
-	in, ierr := buildInput(o.prompt, files, IO{Stdin: o.stdin, StdinPiped: o.stdinPiped, Env: o.env, media: o.media})
-	if ierr != nil {
-		r.fail(ExitIO, "%v", ierr)
-		return
-	}
-	if in.empty() {
-		r.fail(ExitUsage, "no input: give a prompt, -f FILE, or pipe stdin")
-		return
-	}
-	r.input = in
-	if o.onEvent != nil && in.hasMedia {
-		r.fail(ExitUsage, "images and PDFs cannot be sent with --stream")
-		return
+	if r.resume == nil { // a continued run has its prompt already, in the stored conversation
+		files := make([]string, 0, len(o.files)+len(o.attach)+len(o.media))
+		for _, f := range o.files {
+			files = append(files, r.expand(f))
+		}
+		for _, a := range o.attach {
+			files = append(files, attachRef(a))
+		}
+		for i := range o.media {
+			files = append(files, memPrefix+strconv.Itoa(i))
+		}
+		in, ierr := buildInput(o.prompt, files, IO{Stdin: o.stdin, StdinPiped: o.stdinPiped, Env: o.env, media: o.media})
+		if ierr != nil {
+			r.fail(ExitIO, "%v", ierr)
+			return
+		}
+		if in.empty() {
+			r.fail(ExitUsage, "no input: give a prompt, -f FILE, or pipe stdin")
+			return
+		}
+		r.input = in
+		if o.onEvent != nil && in.hasMedia {
+			r.fail(ExitUsage, "images and PDFs cannot be sent with --stream")
+			return
+		}
 	}
 
 	// A USD limit can only hold a call that can be priced. Nothing is counted as free, so a
@@ -377,7 +441,9 @@ func (r *run) resetAttempt() {
 	r.mu.Lock()
 	r.toolCalls, r.changed, r.denied = nil, map[string]bool{}, nil
 	r.mu.Unlock()
+	r.resetApproval()
 	r.res.Answer, r.res.Data = "", nil
+	r.recordApprove = ""
 }
 
 // attempt runs the call against one profile of the chain. It returns the exit code, the model
@@ -423,12 +489,29 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	vars := r.callVars()
 	prefix, perCommand := envPrefix(vars)
 
+	// Who can answer a call that needs approval. Someone is there when the call has a resolver, the
+	// terminal or the caller's OnApproval. Nobody is, but the run can be stopped and continued, when it
+	// has a session and runs the standard tools on a wire askx can resume. Anywhere else, ask has no
+	// one to ask and is deny.
+	stoppable := o.session != "" && tools == ToolsStandard && b.Style != "acp"
+	canAsk := (r.resolver() != nil || stoppable) && tools != ToolsCode
+	mode := r.approve
+	if mode == ApproveAsk && !canAsk {
+		mode = ApproveDeny
+	}
+	if b.Style == "acp" { // an ACP session always starts in bypass; the record says so (spec section 9)
+		r.recordApprove = "bypass (acp)"
+	}
+
 	var tk *tn.Toolkit
 	if toolkitOn(tools) {
 		bc := tn.BuiltinsConfig{
 			// ToolNexus resolves every file builtin's paths (apply_patch text included) against
 			// the workdir and, confined, refuses canonical paths outside it, symlinks included.
-			BaseDir: dir, ConfineToBaseDir: !pol.outside,
+			// Under ask it does not confine them: an approved call runs in this same toolkit, so a
+			// confined one would refuse what a person has just approved. askx's gate holds the
+			// file tools to the workdir itself there, and asks.
+			BaseDir: dir, ConfineToBaseDir: !pol.outside && mode != ApproveAsk,
 		}
 		if perCommand {
 			bc.Shell = append(append([]string{}, prefix...), posixShell(), "-c")
@@ -455,67 +538,22 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		defer tk.Close()
 	}
 
-	destructiveCall := map[string]bool{}
-	deny := func(tool, why, path, command string) (*tn.ToolOverride, error) {
-		r.mu.Lock()
-		r.toolCalls = append(r.toolCalls, ToolCall{Name: tool, Decision: "deny", Reason: why, Path: path, Command: command})
-		r.denied = append(r.denied, Denial{Tool: tool, Reason: why})
-		r.mu.Unlock()
-		r.emit(StreamEvent{Type: "denied", Tool: tool, Reason: why})
-		return nil, errPolicyDenied
+	g := &gate{r: r, pol: pol, dir: dir, workReal: workReal, mode: mode, canAsk: canAsk}
+	if toolkitOn(tools) {
+		gd, err := r.newGuard(ctx, tk)
+		if err != nil {
+			return ExitConfig, model, err.Error()
+		}
+		g.guard = gd
 	}
 	hooks := &tn.Hooks{
 		BeforeLLM: func(_ context.Context, ev tn.BeforeLLMEvent) (*tn.LLMOverride, error) {
+			r.newTurn()
 			return nil, r.meter.beforeLLM(ev)
 		},
-		AfterLLM: func(_ context.Context, ev tn.AfterLLMEvent) error { return r.meter.afterLLM(ev) },
-		BeforeTool: func(_ context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
-			if isDestructive(ev) {
-				r.mu.Lock()
-				destructiveCall[ev.ID] = true
-				r.mu.Unlock()
-			}
-			if ev.Name == "bash" {
-				cmd, _ := ev.Args["command"].(string)
-				if why := pol.checkCommand(cmd); why != "" {
-					return deny("bash", why, "", redactCommand(cmd))
-				}
-			}
-			if ev.Name != "bash" && isDestructive(ev) && !pol.outside {
-				for _, tp := range toolPaths(ev.Args) {
-					abs := tp
-					if !filepath.IsAbs(abs) {
-						abs = filepath.Join(dir, abs)
-					}
-					if insideReal(workReal, dir, tp) && hardlinked(realPath(abs)) {
-						return deny(ev.Name, "hardlinked file: "+tp, tp, "")
-					}
-					if !insideReal(workReal, dir, tp) {
-						return deny(ev.Name, "outside working directory: "+tp, tp, "")
-					}
-				}
-			}
-			return nil, nil
-		},
-		AfterTool: func(_ context.Context, ev tn.AfterToolEvent) (*tn.ToolOverride, error) {
-			te := ToolCall{Name: ev.Name, OK: !ev.Result.IsError, Decision: "allow", Path: argPath(ev.Args)}
-			if ev.Name == "bash" {
-				cmd, _ := ev.Args["command"].(string)
-				te.Command = redactCommand(cmd)
-			}
-			if ev.Result.IsError {
-				te.Error = redactCommand(firstLine(ev.Result.Output, 200))
-			}
-			r.mu.Lock()
-			r.toolCalls = append(r.toolCalls, te)
-			if !ev.Result.IsError && ev.Name != "bash" && (destructiveCall[ev.ID] || fileWriters[ev.Name]) {
-				for _, tp := range toolPaths(ev.Args) {
-					r.changed[relTo(dir, tp)] = true
-				}
-			}
-			r.mu.Unlock()
-			return nil, nil
-		},
+		AfterLLM:   func(_ context.Context, ev tn.AfterLLMEvent) error { return r.meter.afterLLM(ev) },
+		BeforeTool: g.before,
+		AfterTool:  g.after,
 	}
 
 	sys := firstNonEmpty(o.system, defaultSystem)
@@ -560,6 +598,12 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		}
 	}
 
+	// With someone to answer, ToolNexus asks them (waitFor); without, a request halts the run.
+	var wait func(context.Context, tn.Request) (tn.Answer, error)
+	if r.resolver() != nil {
+		wait = r.waitFor
+	}
+
 	var client *tn.Client
 	switch b.Style {
 	case "devin":
@@ -575,7 +619,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		model, res.Model = dc.model, dc.model
 		client = tn.CreateInProcessClient(tn.InProcessOptions{
 			Model: dc.model, Generate: dc.Generate, GenerateStream: dc.GenerateStream,
-			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz,
+			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait,
 			OnError: func(info tn.ErrorInfo) tn.Tier {
 				if devinRetryable(info.Err) {
 					return tn.TierRetry
@@ -599,7 +643,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		model, res.Model = label, label
 		client = tn.CreateInProcessClient(tn.InProcessOptions{
 			Model: label, Generate: gen, GenerateStream: genStream,
-			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz,
+			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait,
 			OnMetric: r.meter.onMetric,
 		})
 	case "cli":
@@ -610,14 +654,14 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		model, res.Model = label, label
 		client = tn.CreateInProcessClient(tn.InProcessOptions{
 			Model: label, Generate: ca.Generate,
-			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz,
+			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait,
 			OnMetric: r.meter.onMetric,
 		})
 	default:
 		co := tn.ClientOptions{
 			BaseURL: b.BaseURL, Style: tn.ClientStyle(b.Style), Model: b.Model, APIKeyEnv: b.KeyEnv,
 			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, StopRecovery: true, Store: store,
-			OnMetric: r.meter.onMetric, Harness: hz,
+			OnMetric: r.meter.onMetric, Harness: hz, WaitForCtx: wait,
 		}
 		if token != "" {
 			co.APIKey, co.APIKeyEnv = token, "" // resolved from the env or the .env files
@@ -630,9 +674,12 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 
 	var rr tn.RunResult
 	var err error
-	if streaming {
+	switch {
+	case r.resume != nil:
+		rr, err = r.continueRun(ctx, client, tk, g)
+	case streaming:
 		rr, err = runClientStream(ctx, client, r.input.text, tk, o.session, r.streamEvent)
-	} else {
+	default:
 		rr, err = runClientInput(ctx, client, r.input, tk, o.session)
 	}
 	res.Turns, res.Usage = r.meter.settle(rr)
@@ -661,7 +708,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		return ExitIncomplete, model, "stopped by limit " + rr.Limit + " before an answer"
 	}
 	if rr.Status == "pending" {
-		return ExitError, model, "a tool asked for input; askx is non-interactive"
+		return r.halt(rr, model, b.Model, dir)
 	}
 
 	text := rr.Text

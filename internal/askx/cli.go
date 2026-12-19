@@ -23,6 +23,9 @@ type IO struct {
 	Stdout     io.Writer
 	Stderr     io.Writer
 	Env        func(string) string // nil = os.Getenv
+	// Terminal is true when a person is at the keyboard: stdin and stderr are both a terminal.
+	// Only then may an approval be asked there (spec section 9).
+	Terminal bool
 
 	media []MemMedia // library: in-memory attachments (unexported)
 }
@@ -145,6 +148,9 @@ func askCmd(args []string, o IO) int {
 	if f.stream {
 		co.onEvent = func(ev StreamEvent) { emitStreamEvent(o.Stdout, ev) }
 	}
+	if o.Terminal && o.Stdin != nil {
+		co.approver, co.approverBy = terminalApprover(o.Stdin, o.Stderr), byTerminal
+	}
 
 	// the early failures answer in the same form as a finished call
 	early := func(code int, format string, a ...any) int {
@@ -194,9 +200,14 @@ func askCmd(args []string, o IO) int {
 // render prints a finished call: the answer, or with --json the whole object. It returns the
 // exit code.
 func render(o IO, res *Result, asJSON bool) int {
-	if asJSON {
+	if asJSON || res.ExitCode == ExitPending {
+		// a call that is waiting for approval always prints its object: the request is the answer
 		b, _ := json.Marshal(res)
 		fmt.Fprintln(o.Stdout, string(b))
+		if res.ExitCode == ExitPending && res.Pending != nil {
+			fmt.Fprintf(o.Stderr, "askx: waiting for approval of request %s: askx session approve %s %s, or askx session decline %s %s [REASON]\n",
+				res.Pending.ID, res.Session, res.Pending.ID, res.Session, res.Pending.ID)
+		}
 		return res.ExitCode
 	}
 	if res.ExitCode == ExitOK {

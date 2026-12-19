@@ -504,3 +504,48 @@ func TestMockMedia_VerbsAndCalls(t *testing.T) {
 		t.Fatal("Verbs and ClientName must apply")
 	}
 }
+
+// ---------------------------------------------------------------- mock classifier server
+
+func TestMockClassifierServer_AnswersOnTheSystemOneWireAndRecords(t *testing.T) {
+	srv := testkit.NewClassifierServer(t, func(req testkit.ClassifierRequest) (map[string]testkit.Answer, int) {
+		return map[string]testkit.Answer{"q": testkit.Noul(0.9)}, 0
+	})
+	c, err := tn.CreateClassifier(tn.ClassifierOptions{
+		Style: tn.StyleSystemOne, Backend: tn.BackendCustom, BaseURL: srv.URL(), Model: "mock-model",
+		Supports: &tn.ClassifierSupports{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	qs, _ := tn.Questions(tn.Noul("q", "is it so?"))
+	d, err := c.Evaluate(bg(), map[string]any{"role": "judge", "x": 1}, qs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := d.Answers["q"].(tn.NoulAnswer); !ok || a.Noul != 0.9 || !d.Calibrated {
+		t.Fatalf("decision = %+v", d)
+	}
+	if d.Usage.InputTokens != 12 || d.Usage.OutputTokens != 3 {
+		t.Fatalf("the mock reports usage, as a classifier does: %+v", d.Usage)
+	}
+	calls := srv.Calls()
+	if len(calls) != 1 || calls[0].Model != "mock-model" || calls[0].State["role"] != "judge" || calls[0].Questions["q"]["type"] != "noul" {
+		t.Fatalf("calls = %+v", calls)
+	}
+}
+
+func TestMockClassifierServer_AStatusIsAnError(t *testing.T) {
+	srv := testkit.NewClassifierServer(t, func(testkit.ClassifierRequest) (map[string]testkit.Answer, int) { return nil, 400 })
+	c, err := tn.CreateClassifier(tn.ClassifierOptions{
+		Style: tn.StyleSystemOne, Backend: tn.BackendCustom, BaseURL: srv.URL(), Model: "mock-model",
+		Supports: &tn.ClassifierSupports{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	qs, _ := tn.Questions(tn.Noul("q", "is it so?"))
+	if _, err := c.Evaluate(bg(), map[string]any{"x": 1}, qs); err == nil || !strings.Contains(err.Error(), "400") {
+		t.Fatalf("err = %v", err)
+	}
+}
