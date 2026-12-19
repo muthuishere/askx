@@ -195,7 +195,7 @@ Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `s
 | `freehand` | standard plus the history tool to prune its own context |
 | `code` | writes JavaScript that calls the tools |
 
-Image, video and decision calls ignore `tools`. Whether a `native` mode (an external CLI
+Image, video and decision calls ignore `tools`. The old `native` mode (an external CLI
 running its own agent, outside askx policy) is removed by default; see section 14.
 
 ## 7. Composition
