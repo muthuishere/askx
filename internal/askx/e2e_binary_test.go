@@ -25,11 +25,12 @@ import (
 
 // e2eWorld is one home, one workdir and the binary that runs in them.
 type e2eWorld struct {
-	t    *testing.T
-	bin  string
-	home string
-	work string
-	env  []string
+	t     *testing.T
+	bin   string
+	home  string
+	work  string
+	env   []string
+	limit time.Duration // how long one call may take; 0 is 60s
 }
 
 type e2eRan struct {
@@ -67,6 +68,10 @@ func (w *e2eWorld) run(args ...string) e2eRan {
 	}
 	go func() { done <- cmd.Wait() }()
 	code := 0
+	limit := 60 * time.Second
+	if w.limit > 0 {
+		limit = w.limit
+	}
 	select {
 	case err := <-done:
 		if err != nil {
@@ -76,10 +81,10 @@ func (w *e2eWorld) run(args ...string) e2eRan {
 			}
 			code = ee.ExitCode()
 		}
-	case <-time.After(60 * time.Second):
+	case <-time.After(limit):
 		cmd.Process.Kill()
 		<-done
-		w.t.Fatalf("askx %v did not end in 60s\nstdout: %s\nstderr: %s", args, so.String(), se.String())
+		w.t.Fatalf("askx %v did not end in %s\nstdout: %s\nstderr: %s", args, limit, so.String(), se.String())
 	}
 	return e2eRan{so.String(), se.String(), code}
 }

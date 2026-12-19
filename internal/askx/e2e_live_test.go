@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Live end to end: the real binary against the real CLIs and services installed on this machine.
@@ -51,6 +52,7 @@ func liveWorld(t *testing.T) *e2eWorld {
 		w.env = append(w.env, kv)
 	}
 	w.env = append(w.env, "ASKX_HOME="+w.home)
+	w.limit = 4 * time.Minute // a real CLI can be slow to start and to answer
 	w.want(0, "init")
 	return w
 }
@@ -75,7 +77,9 @@ func TestS18_E2ELive_EveryProfileInitFindsAnswers(t *testing.T) {
 				}
 			}
 			t.Parallel()
-			r := w.run("-p", name, "--tools", "none", "--json", "Reply with exactly the word PONG and nothing else.")
+			sw := *w // each parallel subtest reports through its own t
+			sw.t = t
+			r := sw.run("-p", name, "--tools", "none", "--json", "Reply with exactly the word PONG and nothing else.")
 			if r.code != 0 {
 				t.Fatalf("exit %d\nstdout: %s\nstderr tail: %s", r.code, r.stdout, tail(r.stderr, 600))
 			}
