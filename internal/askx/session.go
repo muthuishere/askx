@@ -77,5 +77,5 @@ func sessionCmd(args []string, o IO) int {
 		}
 		return out(o, map[string]any{"status": "ok", "deleted": args[1]})
 	}
-	return fail(o, ExitUsage, "unknown: askx session %s (list|show|rewind|drop|branch|backups|restore|delete|approve|decline|path)", args[0])
+	return fail(o, ExitUsage, "unknown: askx session %s (list|show|messages|rewind|drop|branch|backups|restore|delete|remove|approve|decline|path)", args[0])
 }

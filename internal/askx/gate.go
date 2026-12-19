@@ -40,6 +40,7 @@ type gate struct {
 	mode     string // the mode in force: the run's approve mode, deny where nobody could answer
 	canAsk   bool   // a call that needs approval can be put to someone, or stopped on
 	guard    *guard // nil when guard is off
+	stops    bool   // a run of this kind stops and waits when it has a session (standard tools, not ACP)
 }
 
 // check is the decision for one call. An approved call has been asked about already, so only
@@ -77,7 +78,7 @@ func (g *gate) check(ctx context.Context, ev tn.BeforeToolEvent, approved bool) 
 		}
 	}
 	if v.action == actAsk && !g.askable(ev) {
-		v = verdict{action: actDeny, reason: v.reason + noAskerHint, path: v.path, command: v.command}
+		v = verdict{action: actDeny, reason: v.reason + g.noAsker(), path: v.path, command: v.command}
 	}
 	return v, nil
 }
@@ -86,23 +87,35 @@ func (g *gate) check(ctx context.Context, ev tn.BeforeToolEvent, approved bool) 
 // one to put it to.
 const noAskerHint = " (this needs approval and nobody can give it here: run where someone can, or pass --session to stop and be asked later)"
 
+// noAskerNoStop is the same for a run that never stops (freehand, code, an ACP profile, a call
+// inside code mode): a session would not help it, so the refusal does not offer one.
+const noAskerNoStop = " (this needs approval and nobody can give it here: run where someone can)"
+
+// noAsker is the hint for this run: it names --session only where a session would stop the run.
+func (g *gate) noAsker() string {
+	if g.stops {
+		return noAskerHint
+	}
+	return noAskerNoStop
+}
+
 // askable says whether a call can be put to someone. A call that a script makes inside code mode
 // cannot: it cannot be paused and continued later.
 func (g *gate) askable(ev tn.BeforeToolEvent) bool { return g.canAsk && ev.ParentID == "" }
 
-// workdir is the working directory rule. Where ToolNexus confines the file tools itself (every
-// mode but ask and bypass) askx only has to refuse the writes, which it does by ending the
-// run; under ask the tools are not confined, so askx holds all of them to the workdir and asks
-// instead of refusing; under bypass nothing is checked.
+// workdir is the working directory rule. A file tool that reaches outside the workdir, a read as
+// much as a write, is a secure operation (spec section 9): under deny it ends the run, under ask
+// it is put to someone, and under bypass nothing is checked. ToolNexus confines the file tools
+// too under deny, but the gate decides first, so the run ends as denied.
 func (g *gate) workdir(ev tn.BeforeToolEvent) *verdict {
 	if g.pol.outside {
 		return nil
 	}
 	destructive := isDestructive(ev)
-	asks := g.mode == ApproveAsk && (destructive || builtinFileTools[ev.Name] || ev.Name == "bash")
-	if !destructive && !asks {
+	if !destructive && !builtinFileTools[ev.Name] && ev.Name != "bash" {
 		return nil
 	}
+	asks := g.mode == ApproveAsk
 	paths := toolPaths(ev.Args)
 	if ev.Name == "bash" {
 		paths = nil
@@ -128,7 +141,7 @@ func (g *gate) workdir(ev tn.BeforeToolEvent) *verdict {
 			return &verdict{action: actAsk, reason: why, path: tp}
 		}
 		if g.r.approve == ApproveAsk { // ask was set, and nobody can be asked
-			why += noAskerHint
+			why += g.noAsker()
 		}
 		return &verdict{action: actDeny, reason: why, path: tp}
 	}

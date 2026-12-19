@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"regexp"
 	"strings"
+	"syscall"
 )
 
 // Version is set at build time.
@@ -216,7 +218,9 @@ func runCall(args []string, o IO, decide bool) int {
 		return early(ExitConfig, "%v", err)
 	}
 	c := &Client{base: co, cfg: cfg}
-	res := c.ask(context.Background(), &co)
+	ctx, stop := callContext()
+	defer stop()
+	res := c.ask(ctx, &co)
 	if f.stream {
 		return res.ExitCode
 	}
@@ -246,4 +250,16 @@ func render(o IO, res *Result, asJSON bool) int {
 		fmt.Fprintln(o.Stderr, "askx:", res.Error)
 	}
 	return res.ExitCode
+}
+
+// callContext is what stops a call from the command line: an interrupt or a terminate signal
+// cancels it, so the call ends as an error (exit 1) and still writes its audit record. The
+// signals go back to their default once one has arrived, so a second one ends the process.
+var callContext = func() (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	return ctx, stop
 }

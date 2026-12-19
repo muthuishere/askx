@@ -27,7 +27,7 @@ The [audit record](/askx/audit/) is always written, and nothing a model does can
 | `write`, `edit` or `apply_patch` outside the workdir | exit 6 | asked | allowed |
 | a write to a file that is hard-linked elsewhere | exit 6 | asked | allowed |
 | `bash` with a `workdir` outside the workdir | exit 6 | asked | allowed |
-| `read`, `grep` or `glob` outside the workdir | the tool refuses; the model sees the error and the run goes on | asked | allowed |
+| `read`, `grep` or `glob` outside the workdir | exit 6 | asked | allowed |
 | a model's `generate_image` or `generate_video` | exit 6 | asked | made |
 | an `askx` image or video call started by a model's shell | exit 6 | exit 6: nobody can be asked inside a run | made |
 
@@ -101,7 +101,7 @@ Where nobody can answer, a `write` is refused with exit 6 and a message that say
 askx: policy denied: outside working directory: ../notes.txt (this needs approval and nobody can give it here: run where someone can, or pass --session to stop and be asked later)
 ```
 
-A `read`, `grep` or `glob` outside the workdir is refused by the file tool in that case, as under `deny`, and the run goes on. A freehand or code run and an ACP profile never stop, so with no terminal and no callback `ask` is `deny` for them. A call that a code script makes cannot be paused at all: it is denied even where someone could answer.
+A `read`, `grep` or `glob` outside the workdir is refused the same way, as under `deny`: the run ends with exit 6. A freehand or code run and an ACP profile never stop, so with no terminal and no callback `ask` is `deny` for them, and their refusal does not mention `--session`. A call that a code script makes cannot be paused at all: it is denied even where someone could answer.
 
 ## The stop
 

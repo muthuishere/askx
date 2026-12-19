@@ -47,7 +47,9 @@ A generation costs money, so make one only when the task needs it:
     askx "a fox runs through snow" -o run.mp4
 
 An image or video call takes text only, and `-o` is required. Inside a run it is made only
-where the run allows paid generation (`--approve bypass` at the top); otherwise it is exit 6.
+where the call itself runs in `bypass`: it takes the tighter of the run's mode and its own
+`askx.yaml`, so `--approve bypass` at the top is not enough when the file says `deny`; the inner
+command must say `--approve bypass` too, which only a run in `bypass` allows. Otherwise it is exit 6.
 
 The prompt is the words, then each `-f` file (text is inlined; images and PDFs are sent as
 they are), then anything piped in. `askx help` lists every flag and topic.
@@ -83,7 +85,8 @@ when there is a schema), `files`, `usage`, `usd`, `tool_calls` and, on failure, 
 - This is NOT a sandbox: bash can still reach anything the user can. For untrusted input use
   `--tools none`, which gives the model no tools at all, or a container.
 - A paid generation (an image or a video) is held to the same rule: refused with exit 6 unless
-  the run has `--approve bypass`, and you cannot give yourself that.
+  the run has `--approve bypass` and the call itself runs in `bypass` (the tighter of the run's
+  mode and its own `askx.yaml` applies); you cannot give yourself a looser mode than the run's.
 - Every call is written to the audit log, with secrets scrubbed from the commands.
 
 ## Inside a run

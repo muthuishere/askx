@@ -255,7 +255,8 @@ type cliAdapter struct {
 	stdin   bool
 	timeout time.Duration
 	repairs int
-	images  bool // the CLI takes image files via -i (codex exec)
+	images  bool            // the CLI takes image files via -i (codex exec)
+	ctx     context.Context // the call's context, when it has one: cancelling it stops the CLI
 }
 
 var claudePresetArgs = []string{
@@ -394,7 +395,11 @@ func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 	if err != nil {
 		return tn.InProcessResponse{}, fmt.Errorf("cli adapter: encode request: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, a.timeout)
 	defer cancel()
 
 	var lastBad string

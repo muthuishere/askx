@@ -249,7 +249,7 @@ Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `s
 
 | `tools` | The model gets |
 |---|---|
-| `standard` (default) | bash, read, write, edit, grep, glob, webfetch, question, apply_patch, todowrite, plus MCP and skills (the ToolNexus toolkit, as today) |
+| `standard` (default) | bash, read, write, edit, grep, glob, webfetch, apply_patch, todowrite, plus MCP and skills (the ToolNexus toolkit; its `question` builtin is not offered, because a headless call has nobody to answer it) |
 | `none` | nothing; the bare model |
 | `freehand` | FreeHand as designed: `bash` and `history` (to prune its own context) and nothing else, with FreeHand's own prompt; no other builtins, no MCP, no skill tool, no media tools |
 | `code` | writes JavaScript that calls the tools |
@@ -389,6 +389,8 @@ Rules:
   or video call that a model's shell started inside a run (the run ID of section 16.5 is set).
   A person's own `askx ... -o x.png` at the top is the person's command and is not held to this.
   A destructive shell command is the deny list's: under `ask` it is refused, not asked.
+  Under `deny` each of these ends the run (status `denied`, exit 6), a `read`, `grep` or `glob`
+  outside the workdir as much as a write: it is never left to the model as a tool error.
 
 `--approve deny|ask|bypass` sets the mode for one call. It can tighten the global setting but
 not loosen it unless the caller is the user at the top of the run.
@@ -441,7 +443,8 @@ askx session approve build REQUEST_ID          # or: askx session decline build 
 
 - A session is required, and so is a run that can stop: `tools: standard`, not an ACP profile.
   Anywhere else, and for a call inside code mode, `ask` with no resolver behaves as `deny`
-  (exit 6), and the refusal says how to get an answer.
+  (exit 6), and the refusal says how to get an answer. It names `--session` only for a run that
+  a session would stop (`tools: standard`, not an ACP profile).
 - The request has a lifetime (`approve_ttl`, default 1h). After it, an approval is refused
   (exit 6); a decline is still taken and clears the file.
 - The request ID must match the one stored, so a stale or misrouted approval cannot be
@@ -747,8 +750,8 @@ Decisions taken while building, each the safer reading of the text above:
 | `askx config set` of a value that breaks the config | Exit 3 and no write; an unknown key is exit 2. |
 | An ACP agent's permission mode | askx starts it in `bypass` so it never waits on a prompt nobody can answer; askx's own policy still applies to the tools it hosts. The audit record's `approve` is `bypass (acp)` (16.10). |
 | What `ask` asks about | A file tool that reaches outside the workdir (a read as much as a write, symlinks resolved, and a `bash` `workdir` outside it), a destructive tool's write to a hardlinked file, a call the guard rates as ask, and paid generation (a model's `generate_*` call, or an image or video call its shell starts inside a run). The deny list is never asked: `ask` does not put it to anyone and `bypass` does not lift it. Less access over convenience. |
-| ToolNexus's confinement of the file tools under `ask` | Off, because it would refuse an approved call before it ran; askx's gate holds the same tools to the workdir and asks instead. Under `deny` ToolNexus still confines them; under `bypass` nothing does (section 9). |
-| `ask` where nobody can answer | `deny` (exit 6), and the refusal says what would give an answer. Someone can answer when stdin and stderr are both terminals, or the library has `OnApproval`, or the run is `tools: standard` with `--session`, where it stops. An ACP profile, a freehand or code run and a call inside code mode never stop. |
+| ToolNexus's confinement of the file tools under `ask` | Off, because it would refuse an approved call before it ran; askx's gate holds the same tools to the workdir and asks instead. Under `deny` ToolNexus still confines them, and askx's gate decides first: any file tool that reaches outside the workdir, a read as much as a write, ends the run as denied (exit 6). Under `bypass` nothing confines them (section 9). |
+| `ask` where nobody can answer | `deny` (exit 6), and the refusal says what would give an answer (`--session` only where the run could stop on one). Someone can answer when stdin and stderr are both terminals, or the library has `OnApproval`, or the run is `tools: standard` with `--session`, where it stops. An ACP profile, a freehand or code run and a call inside code mode never stop. |
 | A request of another kind than `approval` | Not answered: exit 1, "a tool asked for input (KIND): askx answers only the approvals it raises". MCP elicitation (section 9) is not built. |
 | A reason given when declining | On the stop path the model reads `declined: REASON`, and `declined/expired: PROMPT` with none. Inline, ToolNexus drops the reason and the model reads `declined/expired: PROMPT` (section 9). |
 | `session approve` from inside a run | Exit 6: an approval is for a person, and `ASKX_RUN_ID` set is how askx knows it is not one. A decline is not limited, because it only refuses a call. |
@@ -760,6 +763,10 @@ Decisions taken while building, each the safer reading of the text above:
 | `guard: on` without `defaults.decision` | Exit 3 when the config is read, naming the key, so `config set guard on` fails until a decision profile is set. |
 | The key of a decision profile | Read from the process environment by name, as ToolNexus's classifier reads it, so a key that is only in askx's `.env` is not found: exit 3 before any call, naming the variable. `askx doctor` and `profile test` look in the same place, so they never call a profile healthy that a call would refuse. |
 | A guard check on a text profile | A nested `tools: none` call under a schema, a child of the call it rates (its own audit record, depth plus one), so it needs room in `depth`; its answer is not calibrated. A check that cannot run is a denial. |
+| An image or a PDF for a profile that cannot take one (a one-shot `cli` profile other than `codex-cli`, or `devin`) | Exit 3 naming the profile, before the CLI or any model is called, so nothing is sent and nothing is spent. It is a profile problem, not a model failure, so a `fallback` is not tried. |
+| A call in a `--session` that fails | The session is left as the call found it: a call that ends with any exit but 0 or 7 stores neither its prompt nor a part of its work, and a session its first call would have started is not created. So the next call does not carry a prompt that got no answer, and a `fallback` does not find the prompt there twice. A run that stops for approval (exit 7) is stored, because it continues; a run continued by `session approve` is not rolled back. |
+| A call stopped by SIGINT or SIGTERM (Ctrl-C, `timeout`) | The signal cancels the call, which ends as exit 1 with status `error` and the error `cancelled before an answer ...`, prints its result and writes its audit record, because every call is recorded (section 10). Exit 1 and not 4: 4 is a limit of askx that stopped the run, and a signal is not one. No fallback is tried. A second signal ends the process at once, with no record. The same holds for a library call whose context is cancelled. |
+| What `askx doctor` reaches over the network | No hosted provider. For a profile whose `url` is on localhost it sends one `GET {url}/models` to see that the local server answers; nothing else is sent anywhere, and no model is called. |
 | A profile that fails its checks (a `cli`, `acp` or `claude-acp` with no `command`) | `profile add` and every command that loads the config refuse it with exit 3, naming the key. |
 | How far up the walk for project agents goes | To the first directory with a `.git`, or the home directory (16.1). Less reach than "to the root". |
 | Which agents `agent export` and `install` write into the person's own host directories | The global ones. A project agent is exported only with `--dir`, into the directory named (16.0). |
@@ -936,7 +943,9 @@ askx init | doctor | version | help [TOPIC]
 askx config [get KEY | set KEY VALUE | price [--refresh]]
 askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME
 askx agent   list | add NAME | show NAME | remove NAME | export [--dir D]
-askx session list | show ID | rewind | drop | branch | backups | restore | delete ID
+askx session list [--long] | show ID [--whole] | delete ID | path
+askx session rewind ID --turn T [--yes] | drop ID --id T [--id T] [--yes]
+askx session branch ID NEW_ID [--to T] | backups ID | restore ID [--backup NAME]
 askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
 askx audit [list | show RUN_ID] [--json]
 askx serve [--addr A] [--token-env NAME]
@@ -979,6 +988,18 @@ Details the table does not show:
   anything is written. The first profile of a type becomes `defaults.<does>`. Changing a
   profile later is `config set profiles.NAME.KEY VALUE`; `profile remove` refuses a profile
   that a default or another profile's `fallback` still names.
+- The session subcommands that read or edit a stored conversation print one JSON object.
+  `session list` names each session with its last change, and `--long` adds the message count.
+  `session show ID` (also spelled `session messages ID`) prints the messages with the session's
+  revision, each text cut at 200 characters unless `--whole` is given. `session delete ID` (also
+  spelled `session remove ID`) removes the session and a request waiting in it. `session path`
+  prints the directory the sessions are kept in. `session rewind ID --turn T` removes turn T and
+  what follows; `session drop ID --id T` (repeatable; `--turn T` adds one more) removes the named
+  turns. Both only preview the edit until `--yes` is given. `session branch ID NEW_ID` copies the
+  session under a new name, with `--to T` only up to turn T. `session backups ID` lists the
+  backups kept of the session and `session restore ID` puts one back: the newest, or the one
+  `--backup NAME` names. T is a turn number or a message ID. A usage error is exit 2 and a
+  session or turn that cannot be read or edited is exit 3.
 - `askx session approve ID REQUEST_ID` and `askx session decline ID REQUEST_ID [REASON]`
   continue a run that stopped for approval (section 9). They are the session subcommands that
   call a model, so they print what a call prints: the answer, or with `--json` the object of
@@ -996,7 +1017,8 @@ Details the table does not show:
   `askx profile test NAME` of a decision profile asks one yes-or-no question and says the profile
   works when it answers yes, no or unsure.
 - `askx init` takes no argument, adds what it finds and never overwrites a profile.
-  `askx doctor` checks every profile without calling a provider; `profile test NAME` checks one
+  `askx doctor` checks every profile without calling a hosted provider (a local endpoint is
+  only asked whether it answers, `GET {url}/models`); `profile test NAME` checks one
   and makes one live call, except for an image or video profile, which makes none (section 14).
 - `askx audit` prints the last run as a tree (section 10), `askx audit list` the last 20 runs,
   one line each (run ID, when its last call ended, status and exit, calls, tokens, USD, type
@@ -1076,7 +1098,7 @@ the user to run `askx init`. Do not migrate.
 | `guard` | `off` `on` | `off` | `on` needs `defaults.decision` (section 9) |
 | `deny_list` | `on` `off` | `on` | the destructive-command list |
 | `audit.content` | bool | `false` | |
-| `audit.keep_days` | int | `30` | |
+| `audit.keep_days` | int | `30` | `0` keeps everything: no audit file, ledger or media directory is ever deleted. A negative number is exit 3 |
 | `price_hook` | path | none | absolute, or starting with `~/`; run as given (16.11) |
 | `price_ttl` | duration | `24h` | |
 | `default_price` | `{in, out}` | `{0, 0}` | USD per 1M tokens; zero prices nothing (section 8) |
@@ -1091,16 +1113,16 @@ Profile fields:
 | `does` | `text` `image` `video` `decision` | required |
 | `provider` | string | required; see 16.3 |
 | `model` | string | |
-| `url` | string | base URL; required for `openai`-compatible and `custom` |
+| `url` | string | base URL; required for `openai`-compatible and `custom`. A `custom` decision profile with no `url` is refused when the config is loaded and by `profile add` (exit 3), because it has no endpoint of its own. The other decision providers have one and use it when `url` is left out: `typesafe` calls `https://api.typesafe.ai/v1` with model `jev-latest`, and its key is read from `key_env`, else from `TYPESAFE_API_KEY`, which ToolNexus sends only to that host. |
 | `key_env` | string | env var NAME; a raw key is never stored; for image and video, the provider's own variable when left out (section 14) |
-| `mcp` | path | text only |
-| `skills` | list of paths | text only |
+| `mcp` | path | text only; `${VAR}` is expanded, then a leading `~/` (or a lone `~`) is the home directory, as for `price_hook` |
+| `skills` | list of paths | text only; expanded as `mcp` is |
 | `tools` | as above | text only |
 | `budget` | `{tokens, usd}` | may lower the run budget, never raise |
 | `price` | `{in, out, cached}` or `{unit}` | USD |
 | `cost` | size | tokens charged per image or per second |
 | `fallback` | list of profile names | same `does` only |
-| `timeout` | duration | for image and video, how long ToolNexus waits for a generation |
+| `timeout` | duration | for image and video, how long ToolNexus waits for a generation; for a text profile, how long a call to the provider may take; for a decision profile, how long the classifier call may take. Not set, the provider's client keeps its own default |
 | `command`, `args`, `env` | | only for provider `cli` and `acp` with a custom command |
 | `description` | string | shown in `profile list` |
 
@@ -1168,6 +1190,15 @@ Set by askx for every tool it runs and every child process, and read by a child 
 | `ASKX_APPROVE` | the parent's effective mode; a child may only tighten |
 | `ASKX_HOME` | passed through |
 | `ASKX_CALL_FILE` | set by `askx serve`, for a warm process only: the file that holds the variables above for the call the process is serving |
+
+Read from the process environment only, never set by askx and never from a `.env` file; they
+bound what `-f` takes:
+
+| Variable | Meaning |
+|---|---|
+| `ASKX_MAX_IMAGE_MB` | the largest image or PDF an attachment may be, in MB; default 20. A value that is not a whole number above 0 leaves the default |
+| `ASKX_FETCH_TIMEOUT_S` | how long the download of an `http(s)` attachment may take, in seconds; default 20. A value that is not a whole number above 0 leaves the default |
+| `ASKX_ALLOW_PRIVATE_URLS` | `1` lets an attachment URL resolve to a private, loopback or link-local address; any other value, or none, refuses the connection |
 
 Every variable is written for the process that reads it. A run at the top has none of them and
 is at depth 0. A call sets, for what it starts, `ASKX_RUN_ID` to the ID of its run,

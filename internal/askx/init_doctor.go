@@ -290,16 +290,11 @@ func checkProfile(ctx context.Context, name string, p *Profile, lookup func(stri
 
 // expandPath expands ${VAR} and a leading ~ in a config path.
 func expandPath(s string, lookup func(string) string) string {
-	expandVal(&s, lookup)
-	if strings.HasPrefix(s, "~/") {
-		if h, err := os.UserHomeDir(); err == nil {
-			s = filepath.Join(h, s[2:])
-		}
-	}
-	return s
+	return expandConfigPath(s, lookup)
 }
 
-// doctorCmd is askx doctor: check every profile without calling a provider.
+// doctorCmd is askx doctor: check every profile without calling a hosted provider (a local
+// endpoint is asked whether it answers).
 func doctorCmd(args []string, o IO) int {
 	if len(args) > 0 {
 		return fail(o, ExitUsage, "askx doctor takes no arguments; askx profile test NAME makes a live call")

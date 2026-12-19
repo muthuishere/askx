@@ -16,7 +16,7 @@ askx --tools code "count the lines in every .go file"
 
 | `--tools` | The model gets |
 |---|---|
-| `standard` (default) | `bash`, `read`, `write`, `edit`, `grep`, `glob`, `webfetch`, `question`, `apply_patch`, `todowrite`, the `skill` tool, and the profile's MCP tools and skills |
+| `standard` (default) | `bash`, `read`, `write`, `edit`, `grep`, `glob`, `webfetch`, `apply_patch`, `todowrite`, the `skill` tool, and the profile's MCP tools and skills |
 | `none` | nothing: a plain completion, with no tools and no skill |
 | `freehand` | FreeHand as designed: two tools, `bash` and `history`, and FreeHand's prompt ("You have one tool, bash"). With `history` the model replaces the output of earlier tool calls by short stubs when it no longer needs them. No other builtin, no MCP tools, no skill tool and no media tools: the model does everything through `bash` |
 | `code` | two tools, `REPL` and `Poll`: the model writes JavaScript, and each tool is a function `ops.NAME(args)` inside it (`ops.bash`, `ops.read`, ...); `Poll` collects scripts started with `detach` |
@@ -26,7 +26,7 @@ askx --tools code "count the lines in every .go file"
 - Relative paths, and the working directory of `bash`, are the workdir: where askx runs, or `--workdir DIR`.
 - An image, video or decision call has no tools. It accepts `--tools` and ignores it.
 - A `standard` or `code` call may also be offered `generate_image` and `generate_video`: see [Images and video](/askx/media/). A `freehand` call is not, and a profile's `mcp` and `skills` are not loaded under it.
-- `question` is offered, but askx answers only the approval requests it raises itself. A run in which the model calls `question` ends with exit 1 (`a tool asked for input (question)`).
+- ToolNexus's `question` builtin is not offered: a headless call has nobody to answer it, and askx answers only the approval requests it raises itself.
 
 Every mode goes through the same policy. In `code` mode each `ops.NAME` call is checked as a call of its own, the deny list included. A call made inside a script cannot be paused, so under `--approve ask` it is denied rather than asked about ([Policy and approval](/askx/policy/)).
 

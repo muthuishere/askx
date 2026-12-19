@@ -46,7 +46,7 @@ Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`) and Windo
 Then:
 ```sh
 askx init     # finds local servers, agent CLIs and key variables; writes askx.yaml
-askx doctor   # checks every profile without calling a provider
+askx doctor   # checks every profile without calling a hosted provider
 ```
 
 ## Three nouns
@@ -131,7 +131,7 @@ The default is 1m tokens per run, covering every call nested under it. An agent 
 
 These are the defaults:
 
-- `approve: deny`: a tool call that needs a secure operation (a write outside the workdir, a paid generation) ends the run with exit 6. `--approve ask` asks first; `bypass` allows.
+- `approve: deny`: a tool call that needs a secure operation (a file call outside the workdir, a read as much as a write, or a paid generation) ends the run with exit 6. `--approve ask` asks first; `bypass` allows.
 - Destructive commands (`rm -rf` on `/` or `~`, `sudo`, `curl | sh`, `mkfs`, a fork bomb, ...) are refused before they run, in every mode.
 - Writes stay inside the workdir, symlinks resolved.
 - Every call writes one JSONL record to `$ASKX_HOME/audit/`. Prompt and answer are recorded only with `audit.content: true`. `askx audit` shows the last run as a tree, with what each call spent.

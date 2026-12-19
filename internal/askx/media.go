@@ -716,7 +716,7 @@ func (g *gate) paid(ev tn.BeforeToolEvent) *verdict {
 		return &verdict{action: actAsk, reason: why}
 	}
 	if g.r.approve == ApproveAsk { // ask was set, and nobody can be asked
-		return &verdict{action: actDeny, reason: why + noAskerHint}
+		return &verdict{action: actDeny, reason: why + g.noAsker()}
 	}
 	return &verdict{action: actDeny, reason: why + " (a model's paid generation needs --approve ask or bypass)"}
 }

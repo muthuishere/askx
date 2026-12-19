@@ -410,6 +410,9 @@ func (c *Config) validateProfile(name string, p *Profile) error {
 	if err := checkProvider(name, p); err != nil {
 		return fmt.Errorf("%s.provider: %v", key, err)
 	}
+	if p.Does == DoesDecision && p.Provider == "custom" && strings.TrimSpace(p.URL) == "" {
+		return fmt.Errorf("%s.url: required for the custom decision provider, which has no endpoint of its own", key)
+	}
 	if looksLikeSecret(p.KeyEnv) {
 		return fmt.Errorf("%s.key_env: must be an env var NAME, not a key (value not shown)", key)
 	}
@@ -461,6 +464,16 @@ func (c *Config) validateProfile(name string, p *Profile) error {
 		}
 	}
 	return nil
+}
+
+// expandConfigPath expands ${VAR} and then a leading ~ (alone, or before a slash) in a path a
+// profile keeps (mcp, skills), the way price_hook expands it.
+func expandConfigPath(s string, lookup func(string) string) string {
+	if lookup == nil {
+		lookup = os.Getenv
+	}
+	expandVal(&s, lookup)
+	return expandHookPath(s, lookup)
 }
 
 // looksLikeSecret reports whether a key_env value is a key itself rather than an env var name.

@@ -57,7 +57,7 @@ On the machine used for this page it found the mock as `ollama` and printed what
 {"added":["ollama"],"config":"~/.config/askx/askx.yaml","defaults":{"text":"ollama"},"kept":[],"status":"ok","total":1}
 ```
 
-`askx doctor` checks every profile without calling a provider: the binary an agent CLI profile runs, whether a local endpoint answers, whether the key variable is set, and whether an `mcp` file or a `skills` directory exists. A profile with a problem is listed with a `fix`, and the exit code is 3. `askx profile list` shows the names you pass to `-p`.
+`askx doctor` checks every profile without calling a hosted provider: the binary an agent CLI profile runs, whether a local endpoint answers, whether the key variable is set, and whether an `mcp` file or a `skills` directory exists. A profile with a problem is listed with a `fix`, and the exit code is 3. `askx profile list` shows the names you pass to `-p`.
 
 To add a profile yourself:
 

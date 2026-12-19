@@ -4,11 +4,13 @@ USAGE
   askx [flags] [@AGENT] PROMPT...        one call; @AGENT runs an agent
   askx decide [flags] [@AGENT] PROMPT    a yes, no or unsure (exit 0, 8, 9); --pick, --rank, --filter
   askx init                              find local servers, agent CLIs and key variables; write askx.yaml
-  askx doctor                            check every profile without calling a provider
+  askx doctor                            check every profile; calls no hosted provider (only asks a local endpoint if it answers)
   askx config [get KEY | set KEY VALUE | price [--refresh]]   show or change askx.yaml; show prices
   askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME
   askx agent list | add NAME | show NAME | remove NAME | export [--dir D]
-  askx session list | show ID | rewind | drop | branch | backups | restore | delete ID
+  askx session list [--long] | show ID [--whole] | delete ID | path
+  askx session rewind ID --turn T [--yes] | drop ID --id T [--yes] | branch ID NEW_ID [--to T]
+  askx session backups ID | restore ID [--backup NAME]      (messages = show, remove = delete)
   askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
   askx audit [list | show RUN_ID] [--json]   the last run as a tree; the last 20 runs; one run
   askx serve [--addr A] [--token-env NAME]   HTTP and MCP on a loopback address, with a bearer token
@@ -46,15 +48,21 @@ OUTPUT
   usage.in counts the cached part on both wires; usage.total is in plus out.
   --stream prints NDJSON events: text, tool_call, tool_result, denied, pending, then done
   (carrying the object above) or error. A one-shot cli profile cannot stream (exit 3).
-  Images and PDFs cannot be sent with --stream (exit 2).
+  Images and PDFs cannot be sent with --stream (exit 2), nor to a one-shot cli profile other than
+  codex-cli or to devin (exit 3, before anything is sent).
+  A call that fails leaves its --session as it found it. Ctrl-C or SIGTERM cancels a call: exit 1,
+  and the audit record is still written.
   --schema validates the final answer with repair retries on every backend.
   INPUT: PROMPT words, -f files (images and PDFs go as multimodal parts, other files as text)
   and piped stdin, in that order. Audit logs never record attachment bytes.
+  Read from the environment: ASKX_MAX_IMAGE_MB (largest image or PDF, default 20),
+  ASKX_FETCH_TIMEOUT_S (download of an http(s) attachment, default 20), ASKX_ALLOW_PRIVATE_URLS=1
+  (let an attachment URL reach a private or local address; refused otherwise).
 
 TOOLS
-  --tools standard (default) gives the ToolNexus builtins (read, write, edit, bash, grep, glob,
-  and more) plus the profile's MCP servers and skills and the askx skill (see COMPOSITION); the
-  model calls one only when the task needs it. none is a plain completion with no tools and no
+  --tools standard (default) gives the ToolNexus builtins (bash, read, write, edit, grep, glob,
+  webfetch, apply_patch, todowrite; not question, which nobody could answer) plus the profile's
+  MCP servers and skills and the askx skill (see COMPOSITION); the model calls one only when the task needs it. none is a plain completion with no tools and no
   skill. freehand is FreeHand as designed: bash and history only (no other builtins, MCP, skill
   tool or media tools; the askx skill is one line in the prompt). code is the code harness.
   standard and code also get generate_image and generate_video when defaults.image or
@@ -63,7 +71,7 @@ TOOLS
 
 PERMISSIONS
   approve: deny (default) ends the run with exit 6 when a tool call needs a secure operation:
-  a write outside the workdir, or a paid generation (a model's generate_image or generate_video,
+  a file call outside the workdir (a read, grep or glob as much as a write), or a paid generation (a model's generate_image or generate_video,
   or an askx image call that its shell starts). bypass allows them without asking. ask asks first
   about every file call outside the workdir, a read as much as a write, and about a generation.
   write/edit/notebook_edit/apply_patch stay inside the workdir (default: where askx runs;
@@ -83,7 +91,8 @@ PERMISSIONS
                   askx session approve NAME REQUEST_ID runs that one call and carries on;
                   askx session decline NAME REQUEST_ID [REASON] refuses it. A request lasts
                   approve_ttl (1h). An approval from inside a run is exit 6, a wrong ID exit 2.
-    none of these ask acts as deny (exit 6), and the refusal says so.
+    none of these ask acts as deny (exit 6), and the refusal says so. A freehand or code run and
+                  an ACP profile never stop, with --session too.
   An ACP profile runs its own session in bypass; the audit record says bypass (acp). askx's own
   tools can be asked inline for it, but it never stops.
   guard: on (needs defaults.decision) rates every tool call after the rules above and can only
@@ -101,6 +110,9 @@ PROFILES
   grok-acp acp. cli and acp take command and args when they are not a named agent.
   A profile keeps mcp (path), skills (paths), tools, budget, timeout, fallback (profile names
   of the same type, tried in order on a provider error, never on a denial or a limit).
+  mcp and skills paths take ${VAR} and a leading ~/. timeout bounds a call of any profile type.
+  A decision profile with provider custom needs url (exit 3 without); typesafe has its own
+  endpoint (https://api.typesafe.ai/v1, key TYPESAFE_API_KEY) when url is left out.
   key_env is an env var NAME; a key is never stored. It resolves from the process environment,
   then $ASKX_HOME/.env, then ~/.env. Run hosted profiles under sec: sec run KEY -- askx ...
   askx profile add fal --does image --provider fal --key-env FAL_API_KEY --model MODEL_ID
@@ -210,7 +222,9 @@ MEDIA
   defaults.image and defaults.video profiles whose key is set (and which have a price, under a USD
   budget). That is a paid operation: approve deny (default) ends the run with exit 6, ask asks,
   bypass allows it. An askx image call that a model starts from its shell inside a run is held to the
-  same rule. The files go to $ASKX_HOME/media/RUN_ID/ and are deleted after audit.keep_days.
+  same rule, and it runs in the tighter of the run's mode and its own askx.yaml: --approve bypass at
+  the top is not enough when the file says deny; the inner command must say --approve bypass too,
+  which only a run in bypass allows. The files go to $ASKX_HOME/media/RUN_ID/ and are deleted after audit.keep_days.
 
 BUDGET
   Tokens are the recommended budget: askx --budget 200k "..."   USD is optional: --budget '$0.50'.
@@ -248,7 +262,7 @@ AUDIT
   provider, model, timing, status, exit, turns, usage, tool calls (allow, deny or ask, path, bash
   command with secrets redacted), approvals (answer and who gave it), changed files, errors. Partial
   turns and tool calls are kept when a run stops (denial, endpoint error, limit). Prompt and answer
-  only with audit.content: true. audit.keep_days prunes old files.
+  only with audit.content: true. audit.keep_days prunes old files; 0 keeps everything.
   A call writes its record when it ends and names its parent, so a run is a tree:
     askx audit                the last run: who called whom, and what each call spent
     askx audit list           the last 20 runs, one line each, the newest last

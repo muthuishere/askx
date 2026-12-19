@@ -564,7 +564,16 @@ func (r *run) exec(ctx context.Context) {
 		case r.media != "":
 			code, model, msg = r.mediaAttempt(ctx, pn, i == 0)
 		default:
+			restore := r.sessionSnapshot()
 			code, model, msg = r.attempt(ctx, pn, i == 0)
+			if code != ExitOK && code != ExitPending {
+				restore() // a call that failed leaves the session as it found it (spec section 14)
+			}
+		}
+		if code == ExitError && errors.Is(ctx.Err(), context.Canceled) {
+			// stopped from outside (a signal, or the caller's context): no other profile is tried
+			r.fail(ExitError, "%s", cancelledText)
+			return
 		}
 		if code == ExitOK || code == ExitNo || code == ExitUnsure { // a no and an unsure are answers
 			res.ExitCode = code
@@ -660,6 +669,14 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		return ExitConfig, model, fmt.Sprintf("profile %q uses a one-shot CLI, which cannot stream; omit --stream or use an openai, anthropic or acp profile", name)
 	}
 
+	// An image or a PDF goes only to a backend that can take one: a one-shot CLI (codex apart) and
+	// the devin provider cannot, so the call is refused before any model is called (spec section 14).
+	if r.resume == nil && r.input.hasMedia {
+		if b.Style == "devin" || b.Style == "cli" && !cliTakesImages(b) {
+			return ExitConfig, model, fmt.Sprintf("profile %q (%s) cannot take image or PDF input; the attachment was not sent anywhere. Use an openai or anthropic profile, an ACP profile whose agent supports images, or codex-cli", name, firstNonEmpty(p.Provider, b.Style))
+		}
+	}
+
 	cwd, _ := os.Getwd()
 	pol := buildPolicy(cfg.denyListOn(), r.expand(o.workdir), cwd, r.approve == ApproveBypass)
 	dir := pol.workdir
@@ -697,6 +714,9 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 			// confined one would refuse what a person has just approved. askx's gate holds the
 			// file tools to the workdir itself there, and asks.
 			BaseDir: dir, ConfineToBaseDir: !pol.outside && mode != ApproveAsk,
+			// question asks the person something mid-run, and a headless call has nobody to
+			// answer it: askx answers only the approvals it raises. So it is not offered.
+			Tools: map[string]bool{"question": false},
 		}
 		if perCommand {
 			bc.Shell = append(append([]string{}, prefix...), posixShell(), "-c")
@@ -711,7 +731,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 			if media, names := r.mediaTools(ctx); media != nil { // a text call may generate an image or a video
 				opts.Media, r.paidTools = media, names
 			}
-			if mcp := r.expand(p.MCP); mcp != "" {
+			if mcp := expandConfigPath(p.MCP, r.lookup); mcp != "" {
 				mc, err := loadMcpExpanded(mcp)
 				if err != nil {
 					return ExitConfig, model, err.Error()
@@ -720,7 +740,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 				opts.McpConfig = mc
 			}
 			for _, s := range p.Skills {
-				opts.SkillsDir = append(opts.SkillsDir, r.expand(s))
+				opts.SkillsDir = append(opts.SkillsDir, expandConfigPath(s, r.lookup))
 			}
 		}
 		var err error
@@ -731,7 +751,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		defer tk.Close()
 	}
 
-	g := &gate{r: r, pol: pol, dir: dir, workReal: workReal, mode: mode, canAsk: canAsk}
+	g := &gate{r: r, pol: pol, dir: dir, workReal: workReal, mode: mode, canAsk: canAsk, stops: tools == ToolsStandard && b.Style != "acp"}
 	if toolkitOn(tools) {
 		gd, err := r.newGuard(ctx, tk)
 		if err != nil {
@@ -867,6 +887,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 			if err != nil {
 				return ExitConfig, model, err.Error()
 			}
+			ca.ctx = ctx // a call that is cancelled stops the CLI it started
 			gen, label = ca.Generate, l
 		}
 		model, res.Model = label, label
@@ -920,6 +941,9 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		return ExitIncomplete, model, r.meter.stoppedReason()
 	}
 	if err != nil {
+		if errors.Is(err, ErrConfig) { // a backend that refused the request itself, not a failure of the model
+			return ExitConfig, model, configErrText(err)
+		}
 		return ExitError, model, concise(err)
 	}
 	if rr.Status == "incomplete" {
@@ -991,3 +1015,52 @@ const adapterRepairs = 2
 func (r *run) streamEvent(ev StreamEvent) { r.emit(ev) }
 
 var _ = io.Discard
+
+// cancelledText is the error of a call that was stopped from outside before it had an answer.
+const cancelledText = "cancelled before an answer (interrupted, terminated or the caller's context ended)"
+
+// cliTakesImages says whether a one-shot CLI profile can be given an image: only the codex
+// preset run as itself (buildCLIAdapter sets the same on the adapter).
+func cliTakesImages(b backend) bool {
+	return strings.ToLower(strings.TrimSpace(b.Preset)) == "codex" && b.Command == ""
+}
+
+// configErrText is the message of an error that wraps ErrConfig, without what the transport put
+// in front of it (a method and an in-process URL that names nothing a person can use).
+func configErrText(err error) string {
+	msg := err.Error()
+	if i := strings.LastIndex(msg, ErrConfig.Error()+": "); i >= 0 {
+		msg = msg[i+len(ErrConfig.Error())+2:]
+	}
+	return firstLine(msg, 400)
+}
+
+// sessionSnapshot notes what the session holds before an attempt. The function it returns puts
+// that back: a call that fails must not leave its prompt in the session with no answer, and a
+// fallback must not find it there a second time. A run that continues after an approval is left
+// alone: its conversation was stored when it stopped.
+func (r *run) sessionSnapshot() func() {
+	if r.o.session == "" || r.resume != nil || validSessionID(r.o.session) != nil {
+		return func() {}
+	}
+	path := filepath.Join(sessionDir(r.o.home), r.o.session+".json")
+	before, err := os.ReadFile(path)
+	existed := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return func() {}
+	}
+	return func() {
+		if !existed {
+			if rerr := os.Remove(path); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				r.warn("the session could not be put back after the failed call: %v", rerr)
+			}
+			return
+		}
+		if now, rerr := os.ReadFile(path); rerr == nil && string(now) == string(before) {
+			return
+		}
+		if werr := os.WriteFile(path, before, 0o600); werr != nil {
+			r.warn("the session could not be put back after the failed call: %v", werr)
+		}
+	}
+}
