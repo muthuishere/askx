@@ -44,6 +44,13 @@ type run struct {
 	dc       *decideCall
 	warnings []string
 
+	// an image or a video (media.go): the type of a direct call, "" for text and decisions, and the
+	// media tools a model was given, which are a paid generation to the policy
+	media     string
+	paidTools map[string]bool
+	mediaOnce sync.Once // the media directory of the run is made once
+	mediaErr  error
+
 	// the run tree the call belongs to (spec section 16.5)
 	inh   inherited
 	depth int           // how deep this call is: 0 at the top
@@ -292,16 +299,15 @@ func (r *run) exec(ctx context.Context) {
 		}
 		r.agent = e.Agent
 		res.Agent = e.Name
-		switch {
-		case o.decide && r.agent.Does != DoesDecision:
+		if o.decide && r.agent.Does != DoesDecision {
 			r.fail(ExitUsage, "agent %q does %s: a decision is made by an agent that does decision", e.Name, r.agent.Does)
-			return
-		case r.agent.Does != DoesText && r.agent.Does != DoesDecision:
-			r.fail(ExitUsage, "agent %q does %s, which this build cannot run yet", e.Name, r.agent.Does)
 			return
 		}
 	}
 	r.decision = o.decide || r.agent != nil && r.agent.Does == DoesDecision
+	if !r.decision {
+		r.media = r.mediaType()
+	}
 	if r.decision {
 		res.Type = DoesDecision
 		switch {
@@ -316,9 +322,42 @@ func (r *run) exec(ctx context.Context) {
 			return
 		}
 	}
+	if r.media != "" {
+		res.Type = r.media
+		switch {
+		case o.session != "":
+			r.fail(ExitUsage, "%s has no conversation: --session is for text calls", article(r.media)+" "+r.media+" call")
+			return
+		case o.schema != "":
+			r.fail(ExitUsage, "%s makes a file: --schema is for text calls", article(r.media)+" "+r.media+" call")
+			return
+		case o.system != "":
+			r.fail(ExitUsage, "%s has no system prompt to replace: --system is for text calls (the body of %s %s agent goes in front of the prompt)", article(r.media)+" "+r.media+" call", article(r.media), r.media)
+			return
+		}
+		if err := checkMediaOut(r.media, r.expand(o.out)); err != nil {
+			_, msg := errCode(err, ExitUsage)
+			r.fail(ExitUsage, "%s", msg)
+			return
+		}
+		if why := r.paidInRun(); why != "" { // a model reaching a generation through its shell is held as its own tool is
+			r.fail(ExitDenied, "%s", why)
+			return
+		}
+	} else if k := mediaKindOf(r.expand(o.out)); k != "" {
+		what := "this call is text"
+		if r.decision {
+			what = "a decision answers in text"
+		}
+		r.fail(ExitUsage, "-o %s is %s %s file, but %s: name the %s profile with -p, or call %s %s agent", filepath.Base(r.expand(o.out)), article(k), k, what, k, article(k), k)
+		return
+	}
 	defName, defKey := cfg.Defaults.Text, "defaults.text"
-	if r.decision {
+	switch {
+	case r.decision:
 		defName, defKey = cfg.Defaults.Decision, "defaults.decision"
+	case r.media != "":
+		defName, defKey = cfg.defaultFor(r.media), "defaults."+r.media
 	}
 	name := firstNonEmpty(o.profile, r.agentProfile(), defName)
 	if name == "" {
@@ -340,7 +379,10 @@ func (r *run) exec(ctx context.Context) {
 		case r.decision && d != DoesDecision && d != DoesText:
 			r.fail(ExitConfig, "profile %q does %s; a decision is made by a decision profile or a text profile", pn, d)
 			return
-		case !r.decision && d != DoesText:
+		case r.media != "" && d != r.media:
+			r.fail(ExitConfig, "profile %q does %s; this call makes %s %s", pn, d, article(r.media), r.media)
+			return
+		case !r.decision && r.media == "" && d != DoesText:
 			r.fail(ExitConfig, "profile %q does %s; this call is text", pn, d)
 			return
 		}
@@ -348,8 +390,8 @@ func (r *run) exec(ctx context.Context) {
 	primary := cfg.Profiles[chain[0]]
 	r.provider = primary.Provider
 	r.tools = r.toolsFor(primary)
-	if r.decision {
-		r.tools = ToolsNone // a decision has no tools (spec section 6)
+	if r.decision || r.media != "" {
+		r.tools = ToolsNone // a decision, an image and a video have no tools (spec section 6)
 	}
 	if r.resume != nil && r.tools != ToolsStandard {
 		r.fail(ExitConfig, "session %s stopped in a run with standard tools, and profile %q now runs with tools %s: askx cannot carry it on", o.session, chain[0], r.tools)
@@ -447,6 +489,14 @@ func (r *run) exec(ctx context.Context) {
 			return
 		}
 		r.dc, r.input = dc, in
+	} else if r.media != "" {
+		in, merr := r.readMediaPrompt()
+		if merr != nil {
+			code, msg := errCode(merr, ExitUsage)
+			r.fail(code, "%s", msg)
+			return
+		}
+		r.input = in
 	} else if r.resume == nil { // a continued run has its prompt already, in the stored conversation
 		files := make([]string, 0, len(o.files)+len(o.attach)+len(o.media))
 		for _, f := range o.files {
@@ -490,9 +540,12 @@ func (r *run) exec(ctx context.Context) {
 		last := i == len(chain)-1
 		var code int
 		var model, msg string
-		if r.decision {
+		switch {
+		case r.decision:
 			code, model, msg = r.decideAttempt(ctx, pn, i == 0)
-		} else {
+		case r.media != "":
+			code, model, msg = r.mediaAttempt(ctx, pn, i == 0)
+		default:
 			code, model, msg = r.attempt(ctx, pn, i == 0)
 		}
 		if code == ExitOK || code == ExitNo || code == ExitUnsure { // a no and an unsure are answers
@@ -506,6 +559,29 @@ func (r *run) exec(ctx context.Context) {
 		r.attempts = append(r.attempts, FallbackAttempt{Profile: pn, Model: model, Error: msg})
 		r.resetAttempt()
 	}
+}
+
+// mediaType is image or video when the call makes one and "" when it does not. An agent decides by
+// what it does, a profile named with -p by what it does, and a call with neither by the extension
+// of -o (spec 16.0).
+func (r *run) mediaType() string {
+	o := r.o
+	isMedia := func(does string) string {
+		if does == DoesImage || does == DoesVideo {
+			return does
+		}
+		return ""
+	}
+	switch {
+	case r.agent != nil:
+		return isMedia(r.agent.Does)
+	case o.profile != "":
+		if p := r.cfg.Profiles[o.profile]; p != nil {
+			return isMedia(p.Does)
+		}
+		return ""
+	}
+	return mediaKindOf(r.expand(o.out))
 }
 
 // usdText is a USD limit as a caller writes it: $0.50, or none.
@@ -610,6 +686,9 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 			defer holdProcessEnv(vars)()
 		}
 		opts := tn.Options{Builtins: bc, Skills: r.skillDefs(dir)}
+		if media, names := r.mediaTools(ctx); media != nil { // a text call may generate an image or a video
+			opts.Media, r.paidTools = media, names
+		}
 		if mcp := r.expand(p.MCP); mcp != "" {
 			mc, err := loadMcpExpanded(mcp)
 			if err != nil {

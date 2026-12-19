@@ -183,17 +183,18 @@ func checkItems(flag string, items []string, most int) ([]string, error) {
 // isText says whether bytes are text a decision can read.
 func isText(b []byte) bool { return utf8.Valid(b) && !bytes.Contains(b, []byte{0}) }
 
-// readDecideFile reads a file the way -f does, and refuses what is not text.
-func readDecideFile(p string) (string, error) {
+// readTextFile reads a file the way -f does, and refuses what is not text. who is what reads it:
+// a decision, an image call.
+func readTextFile(p, who string) (string, error) {
 	if _, ok := isMultimodalFile(p); ok {
-		return "", usageErr("%s is an image or a PDF: a decision reads text", p)
+		return "", usageErr("%s is an image or a PDF: %s reads text", p, who)
 	}
 	data, err := os.ReadFile(p)
 	if err != nil {
 		return "", ioErr("read input %s: %v", p, err)
 	}
 	if !isText(data) {
-		return "", usageErr("%s is not text: a decision reads text", p)
+		return "", usageErr("%s is not text: %s reads text", p, who)
 	}
 	return string(data), nil
 }
@@ -204,7 +205,7 @@ func describeItem(name string) (decideItem, error) {
 	if err != nil || !st.Mode().IsRegular() {
 		return decideItem{name: name}, nil
 	}
-	text, err := readDecideFile(name)
+	text, err := readTextFile(name, "a decision")
 	if err != nil {
 		return decideItem{}, err
 	}
@@ -293,7 +294,7 @@ func (r *run) readDecision() (*decideCall, promptInput, error) {
 		case strings.HasPrefix(p, attachPrefix) || strings.HasPrefix(p, memPrefix):
 			return nil, promptInput{}, usageErr("a decision reads text: an image or a PDF cannot be attached")
 		default:
-			text, err := readDecideFile(p)
+			text, err := readTextFile(p, "a decision")
 			if err != nil {
 				return nil, promptInput{}, err
 			}

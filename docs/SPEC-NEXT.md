@@ -137,8 +137,38 @@ a JSON style for any HTTP provider, and custom clients. askx adds no provider co
 profile to a ToolNexus media client, writes the file to `-o`, and charges the budget.
 
 ToolNexus offers media as typed calls (used for direct calls) and as model tools
-(`generate_image`, `generate_video`), which a text agent gets when an image or video default
-is configured.
+(`generate_image`, `generate_video`), which a text call that has tools gets when an image or
+video default is configured.
+
+A direct call (`askx "a red fox" -o fox.png`):
+
+- The type is the agent's `does`, else the `does` of the profile named with `-p`, else the
+  extension of `-o`: `.png` `.jpg` `.jpeg` `.webp` `.gif` make an image and `.mp4` `.mov` `.webm`
+  a video, in any case. The profile is `-p`, else the agent's, else `defaults.image` or
+  `defaults.video`.
+- `-o` is required, and its extension must be one of the type; a call that disagrees with
+  itself (`-p` of an image profile with `-o x.mp4`) is exit 2 and generates nothing. A text call
+  or a decision with `-o` of an image or video extension is exit 2 too (name the profile with
+  `-p`, or call an image agent), never a text answer written to a file with a picture's name.
+- The prompt is text: the prompt words, then each `-f` file, then the text piped in, with a
+  blank line between, and no frame or file name round them. The body of an image or video agent
+  goes in front of it, since an image model has no system prompt. An image or a PDF (`-f`,
+  `Attach`, `Media`, stdin) is exit 2, and so are `--session`, `--schema` and `--system`;
+  `--tools` and `--approve` are accepted and have no effect.
+- The file is written to `-o` whole or not at all (a temporary file beside it is moved into
+  place; a directory that is not there is made). A reply that is only a URL is exit 1: askx
+  does not fetch URLs.
+- The result has `type` `image` or `video`, an empty `answer`, `files` with the path written and
+  `turns` 1 (16.8). A plain call prints nothing on success: the file is the result.
+
+A model's call (`generate_image`, `generate_video`): a text call that has tools gets the tool
+of each of `defaults.image` and `defaults.video` that can be used, that is, whose key is set and
+which has a price when a USD limit is in force. A profile that cannot be used is not offered,
+and the audit record says why, so a model is not given a tool that could only fail. A model's
+call is a paid generation, which the policy holds to a decision (section 9); the files are kept
+in `$ASKX_HOME/media/RUN_ID/` (16.1) and named in the tool's result, in `files` and in the audit
+record. The tools make what the profile makes: `--model` names the model of the text profile and
+does not reach them.
 
 ## 4. Global config
 
@@ -224,7 +254,8 @@ Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `s
 | `freehand` | standard plus the history tool to prune its own context |
 | `code` | writes JavaScript that calls the tools |
 
-Image, video and decision calls ignore `tools`. The old `native` mode (an external CLI
+Image, video and decision calls ignore `tools`; a text call with `standard`, `freehand` or `code`
+tools may also be given `generate_image` and `generate_video` (section 3). The old `native` mode (an external CLI
 running its own agent, outside askx policy) is removed by default; see section 14.
 
 ## 7. Composition
@@ -264,7 +295,13 @@ askx config set budget.usd 10
   it started spend, while the limits of the run still hold the total (16.6).
 - Metered backends use reported counts. Unmetered backends (agent CLIs, ACP, native Devin)
   are estimated from the text sent and received and marked `estimated`.
-- Media profiles charge `cost` tokens per image or per second when the provider reports none.
+- A generation is counted when it is made, as a turn. Tokens: the provider's count when it gave
+  one, else the profile's `cost` times the units (1 per image; for a video the seconds asked
+  for, else the length in its MP4 or MOV header, rounded up, else 1 with a warning), marked
+  `estimated`, else 0 with a warning in the audit record. USD: the cost the provider reported,
+  used as it is, else the profile's price `unit` (or the hook's) times the units. A generation
+  that failed is not counted. There must be room before one starts, and one that ends over a
+  limit is delivered (written to `-o`, or handed to the model) and stops the run with exit 4.
 - Reaching either limit stops the run with exit 4, keeping partial usage in the audit record.
   The total is checked before each turn (a total already at the limit leaves no room for
   another) and after it (a turn that ends over the limit stops the run before its tools run).
@@ -345,8 +382,10 @@ Rules:
   unless that list is turned off on its own.
 - Secure operations, which is what `ask` asks about: a file tool that reaches outside the
   workdir (a read as much as a write, and a `bash` call whose `workdir` is outside it) and paid
-  generation. A destructive shell command is the deny list's: under `ask` it is refused, not
-  asked.
+  generation, which is a model's call to `generate_image` or `generate_video`, or an `askx` image
+  or video call that a model's shell started inside a run (the run ID of section 16.5 is set).
+  A person's own `askx ... -o x.png` at the top is the person's command and is not held to this.
+  A destructive shell command is the deny list's: under `ask` it is refused, not asked.
 
 `--approve deny|ask|bypass` sets the mode for one call. It can tighten the global setting but
 not loosen it unless the caller is the user at the top of the run.
@@ -669,7 +708,7 @@ Decisions taken while building, each the safer reading of the text above:
 | A profile's `budget` against the config's | The lower of the two; a flag overrides both, except inside a run tree (16.5). |
 | `askx config set` of a value that breaks the config | Exit 3 and no write; an unknown key is exit 2. |
 | An ACP agent's permission mode | askx starts it in `bypass` so it never waits on a prompt nobody can answer; askx's own policy still applies to the tools it hosts. The audit record's `approve` is `bypass (acp)` (16.10). |
-| What `ask` asks about | A file tool that reaches outside the workdir (a read as much as a write, symlinks resolved, and a `bash` `workdir` outside it), a destructive tool's write to a hardlinked file, a call the guard rates as ask, and paid generation (M7). The deny list is never asked: `ask` does not put it to anyone and `bypass` does not lift it. Less access over convenience. |
+| What `ask` asks about | A file tool that reaches outside the workdir (a read as much as a write, symlinks resolved, and a `bash` `workdir` outside it), a destructive tool's write to a hardlinked file, a call the guard rates as ask, and paid generation (a model's `generate_*` call, or an image or video call its shell starts inside a run). The deny list is never asked: `ask` does not put it to anyone and `bypass` does not lift it. Less access over convenience. |
 | ToolNexus's confinement of the file tools under `ask` | Off, because it would refuse an approved call before it ran; askx's gate holds the same tools to the workdir and asks instead. Under `deny` ToolNexus still confines them; under `bypass` nothing does (section 9). |
 | `ask` where nobody can answer | `deny` (exit 6), and the refusal says what would give an answer. Someone can answer when stdin and stderr are both terminals, or the library has `OnApproval`, or the run is `tools: standard` with `--session`, where it stops. An ACP profile, a freehand or code run and a call inside code mode never stop. |
 | A request of another kind than `approval` | Not answered: exit 1, "a tool asked for input (KIND): askx answers only the approvals it raises". MCP elicitation (section 9) is not built. |
@@ -688,7 +727,20 @@ Decisions taken while building, each the safer reading of the text above:
 | Which agents `agent export` and `install` write into the person's own host directories | The global ones. A project agent is exported only with `--dir`, into the directory named (16.0). |
 | `agent add` and `agent remove` on project agents | Not built: they write only global agents. A command that a model can run does not plant files in a repository. |
 | A word starting with `@` that is not an agent name | Exit 2 (16.0), not a prompt. |
-| An agent whose `does` is `image` or `video`, before the milestone that builds those types | Exit 2 "cannot run yet". Replaced when image and video (M7) are built. |
+| What makes a call an image or a video | An agent's `does`, else the `does` of the profile named with `-p`, else the extension of `-o` (section 3). The profile never changes what `-o` says, and `-o` never changes what the profile does: a disagreement is exit 2 and generates nothing. Less spend over a guess. |
+| `-o` on a call that is not image or video, with a picture's extension | Exit 2: a text answer is not written to a file that looks like a picture. |
+| What a media prompt is made of | The words, each `-f` file and the text piped in, joined by a blank line, with no `<file>` frame and no name, so nothing that names a local file is sent to a provider. The body of an image or video agent goes first, because an image model has no system prompt to put it in. |
+| An image or a PDF given to an image or video call | Exit 2: ToolNexus's image and video calls take text. `--session`, `--schema` and `--system` are exit 2; `--tools` and `--approve` are accepted and ignored, as for a decision. |
+| Where a direct call's file goes | Only to `-o`, written whole or not at all. The call asks ToolNexus for the bytes inline, so nothing else is saved anywhere. A reply that is only a URL is exit 1: askx makes no request of its own to an address a provider names. When a reply holds more than one file the first is written and the audit record says how many there were; one of another MIME type than the call's is written with a warning. |
+| Where the files of a model's `generate_*` call go | `$ASKX_HOME/media/RUN_ID/`, mode 0700, made when the run's first generation starts (a call that makes none leaves nothing) and never in the working directory, because nobody asked for a file there. What a client saved elsewhere stays where it is. The directories that nothing has been written to for `audit.keep_days` days are deleted when a run makes one, as the audit files are. |
+| When a media tool is offered | When the profile of `defaults.image` or `defaults.video` can be used: its key is set, its client can be built and, with a USD limit in force (the call's own or its run's), a price resolves for it. If not, it is not offered, and `warnings` says why, so a model is not given a tool that could only fail. A call with `--tools none` has none. |
+| Paid generation under each mode | A model's `generate_*` call is denied under `deny` (exit 6, `paid generation: generate_image` and what would allow it), put to a person under `ask` (and a denial where nobody can answer, as for any call), and allowed under `bypass`. A direct image or video call that starts inside a run was started by a tool of that run, so a model's shell reaches a generation as much as its tool does: it is made only under `bypass` (exit 6 before anything is made otherwise, and under `ask` it says nobody can be asked inside a run). A person's own call at the top is not held to it. Less spend over convenience. |
+| The units of a video | The `seconds` the call asked for (the argument of a tool call), else the length in the movie header of an MP4 or MOV file, rounded up to a whole second, else 1 second and a warning. askx reads no other format. |
+| A generation that ends over a limit | It is delivered, and the run stops with exit 4. The check is before it starts: with no room it is not made. Throwing away a file that was paid for would be paying twice. |
+| A generation that fails | Not counted, because nothing was reported. Exit 1, so a `fallback` is tried; a key that is not set is exit 3 and is not tried elsewhere. Neither the error nor the record holds a key. |
+| `profile test` of an image or video profile | No live call, because a generation is paid for: it runs the checks that cost nothing, exits 0 when they pass, and prints the command that makes one. |
+| A media key | Read by name, from the process environment and then `$ASKX_HOME/.env`, as `key_env` says, else the variable the provider's client reads (`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `FAL_API_KEY`, `A2E_API_KEY`). The CLI providers need none. Exit 3 naming the variable, before any call. |
+| Video from `openrouter`, `codex-cli` and `agy-cli` | Not offered: their ToolNexus clients make images only, so 16.3 lists them for images and `does: video` with them is exit 3 when the config is read. |
 | `askx decide @AGENT` | Built, for a `does: decision` agent only (a text agent is exit 2), because the library has `Decide` with `Agent` and `Pick` together and the CLI has no other way to pick with an agent (16.0). |
 | What a name given to `--pick` or `--rank` stands for | A name that is a regular file in the working directory stands for its text, read as `-f` reads it (an image, a PDF or a file that is not text is exit 2); any other name stands for itself. A choice question tells its options apart only by their descriptions, so a plain name is described as `Pick "NAME": it is the answer.` and not left as its own id (ToolNexus warns that such a choice ranks at chance). |
 | How many items a decision takes | At most 1,000 for `--rank` and `--filter`, 255 for `--pick` (ToolNexus's limit), at least two distinct for `--pick` and `--rank`. Each item is a call, so the cap is the number of calls one command can make; the budget stops a run sooner. Less spend over convenience. |
@@ -815,7 +867,10 @@ it. "Unavailable" falls to the next client and any other error does not. An argu
 not canonical for the verb is refused before any client is called. Through the
 `generate_image` and `generate_video` tools the file lands in `RunResult.Files` with the tool
 name and call ID, the usage rides in the call's metadata, and only image bytes are sent to
-the model. A media failure through a tool is an error result, not a failed run.
+the model. A media failure through a tool is an error result, not a failed run. The built-in
+clients make: OpenAI image and video, OpenRouter image, fal image and video, A2E image and
+video, the Grok CLI image and video, the Codex CLI image and Google's CLI image only. A key left
+out of the config is read by the client from its own variable, and is never in an error.
 
 ## 16. Exact formats
 
@@ -840,7 +895,7 @@ askx install | uninstall              the skill and exported agents into detecte
 |---|---|
 | `-p NAME` | profile |
 | `-f PATH` | attach a file (text, image, PDF); repeatable; `-` is stdin |
-| `-o PATH` | write the answer or the generated file; the extension picks image or video |
+| `-o PATH` | write the answer or the generated file; with no agent or `-p` naming the type, the extension picks image or video (section 3) |
 | `--tools MODE` | `standard` `none` `freehand` `code` |
 | `--budget N` | tokens (`200k`, `1m`), or USD with a leading `$`, or `none` |
 | `--approve MODE` | `deny` `ask` `bypass` |
@@ -890,7 +945,7 @@ Details the table does not show:
   works when it answers yes, no or unsure.
 - `askx init` takes no argument, adds what it finds and never overwrites a profile.
   `askx doctor` checks every profile without calling a provider; `profile test NAME` checks one
-  and makes one live call.
+  and makes one live call, except for an image or video profile, which makes none (section 14).
 - `askx audit list` shows the last 20 records.
 - `askx config price [--refresh]` prints one object: `hook` (the configured path, or ""),
   `ttl`, `cache` (one entry per cached answer: `provider`, `model`, `does`, `rates`,
@@ -936,6 +991,7 @@ $ASKX_HOME/                      default ~/.config/askx (or $XDG_CONFIG_HOME/ask
   sessions/NAME.pending.json     a stopped run waiting for approval (16.9), mode 0600
   audit/YYYY-MM-DD.jsonl         audit records
   runs/RUN_ID.ledger             budget ledger of one run tree
+  media/RUN_ID/                  files a model's generate_image and generate_video made, mode 0700
   cache/prices.json              price hook cache
 <project>/.askx/agents/NAME.md   project agents, found by walking up from the workdir
 ```
@@ -978,7 +1034,7 @@ Profile fields:
 | `provider` | string | required; see 16.3 |
 | `model` | string | |
 | `url` | string | base URL; required for `openai`-compatible and `custom` |
-| `key_env` | string | env var NAME; a raw key is never stored |
+| `key_env` | string | env var NAME; a raw key is never stored; for image and video, the provider's own variable when left out (section 14) |
 | `mcp` | path | text only |
 | `skills` | list of paths | text only |
 | `tools` | as above | text only |
@@ -986,7 +1042,7 @@ Profile fields:
 | `price` | `{in, out, cached}` or `{unit}` | USD |
 | `cost` | size | tokens charged per image or per second |
 | `fallback` | list of profile names | same `does` only |
-| `timeout` | duration | |
+| `timeout` | duration | for image and video, how long ToolNexus waits for a generation |
 | `command`, `args`, `env` | | only for provider `cli` and `acp` with a custom command |
 | `description` | string | shown in `profile list` |
 
@@ -1000,7 +1056,8 @@ Unknown keys are an error (exit 3) naming the key. Precedence is flag, agent, pr
 | text | `devin` | style `devin` (native) |
 | text | `claude-cli`, `codex-cli`, `gemini-cli`, `copilot-cli`, `devin-cli`, `opencode-cli`, `freehand-cli`, `cli` | style `cli` plus preset; `cli` takes `command` and `args` |
 | text | `devin-acp`, `opencode-acp`, `freehand-acp`, `grok-acp`, `claude-acp`, `copilot-acp`, `acp` | style `acp` plus preset; `claude-acp`, `copilot-acp` and `acp` take `command` and `args` |
-| image, video | `openai`, `openrouter` (image only), `fal`, `a2e`, `grok-cli`, `codex-cli`, `agy-cli` | ToolNexus media clients and CLI styles |
+| image, video | `openai`, `fal`, `a2e`, `grok-cli` | ToolNexus media clients and CLI styles |
+| image | `openrouter`, `codex-cli`, `agy-cli` | the same; their ToolNexus clients make no video |
 | decision | `typesafe`, `openrouter`, `cloudflare`, `vercel`, `openai`, `custom` | ToolNexus classifier backends |
 | decision | any text profile named in `defaults.decision` or with `-p` | schema fallback, `calibrated: false` |
 
@@ -1121,8 +1178,12 @@ starts deletes the ledgers that nothing has written to for `audit.keep_days` day
   it received when the transcript shows it: at the next turn, or, for the last turn, from the
   final text. (A streamed reply is not shown to the hooks, so the transcript is the one way
   to see it that works on every path.) A run is stopped by an estimate as by a count.
-- Media: provider-reported tokens if present, else the profile's `cost` times the unit count
-  (1 per image; seconds for video), else 0 with a warning in the audit record.
+- Media: provider-reported tokens if present (`in` and `out` as given), else the profile's
+  `cost` times the unit count, as `out` and `estimated: true`, else 0 with a warning in the
+  audit record. Units are 1 per image; for a video the seconds the call asked for, else the
+  length of the file from its MP4 or MOV header rounded up, else 1 with a warning. A generation
+  is one turn. Its USD is the cost the provider reported, else the price `unit` times the
+  units.
 
 ### 16.8 Result JSON (`--json`)
 
@@ -1151,6 +1212,10 @@ first, `score` from 0 to 4); for `--filter`
 (one entry in `items` for each item, in the order given). `calibrated` is true only when every
 answer was. `turns` is the number of questions asked, and `usage` and `usd` count all of them. `usd_source` is `reported`, `hook`, `profile`, `default` or `none`: the source of the last
 turn that was priced.
+For an image or video call `type` is `image` or `video`, `answer` is empty, `files` holds the
+path written to `-o` and `turns` is the number of generations. A model's `generate_*` call is a
+`tool_calls` entry whose `path` is the file it made, and that file is in `files`, as a path
+under `$ASKX_HOME/media/RUN_ID/`.
 `--stream` emits NDJSON events `text` (`{"type":"text","delta":"..."}`), `tool_call`,
 `tool_result`, `denied` and `pending`, and ends with one more line. For status `ok`,
 `incomplete`, `denied` or `pending` that line is `{"type":"done","result":{...}}`; when the call
@@ -1210,7 +1275,8 @@ has one entry per request that was answered: `answer` is `approved`, `declined` 
 `by` is `terminal`, `callback` or `session`. `prompt` and `answer` are added only with
 `audit.content: true`. `warnings`, a list of one-line strings, is added only when something
 went wrong that did not stop the call: a price hook that failed, a media generation with no
-cost. It is how section 8 and 16.7 "record the failure in the audit log". When a profile's `fallback` was followed, the record names the profile
+cost, a video whose length was not known, a reply of another type or with more than one file,
+a media tool that was not offered and why. It is how section 8 and 16.7 "record the failure in the audit log". When a profile's `fallback` was followed, the record names the profile
 that answered and adds `"fallback_attempts":[{"profile","model","error"}]`, one entry for each
 profile that failed first (all of them when none answered). Keep today's secret and base64
 scrubbing; an attachment appears as its name and MIME type, never its bytes.
@@ -1258,6 +1324,8 @@ func (c *Client) Decline(ctx context.Context, session, requestID, reason string,
 // Pick, Rank, Filter.
 // Pick(options ...string), Rank(items ...string) and Filter() belong to Decide: Ask with one of
 // them is ErrUsage, and so is Decide with Session, Schema, System, Attach or Media.
+// An image or video call (an Agent or Profile that does image or video, or an Out with a
+// picture's extension) needs Out, and Session, Schema, System, Attach and Media are ErrUsage.
 
 type PendingRequest struct {
 	ID, Kind, Prompt string

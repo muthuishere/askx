@@ -279,8 +279,12 @@ func profileTest(h string, cfg *Config, name string, o IO) int {
 		return res.ExitCode
 	}
 	if p.Does != DoesText {
+		// an image or a video is paid for, so a test that did not ask would spend money: the profile
+		// is checked, and the call that pays for one generation is left to the person (spec 16.0)
+		ext := map[string]string{DoesImage: "png", DoesVideo: "mp4"}[p.Does]
 		body["status"] = "ok"
-		body["live"] = "skipped: a live test of a " + p.Does + " profile is not built yet"
+		body["live"] = fmt.Sprintf("skipped: a live call of %s %s profile pays for one generation; make it yourself: askx -p %s \"a red square\" -o test.%s",
+			article(p.Does), p.Does, name, ext)
 		return out(o, body)
 	}
 	c := &Client{cfg: cfg, base: callOpts{home: h, env: o.Env, stderr: o.Stderr}}

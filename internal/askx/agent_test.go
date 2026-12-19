@@ -379,16 +379,6 @@ func TestS16_0_Agent_AWordWithAtThatIsNotANameIsExit2NotAPrompt(t *testing.T) {
 	}
 }
 
-func TestS16_0_Agent_ADoesOtherThanTextIsNotRunnableYet(t *testing.T) {
-	e := newEnv(t)
-	llm := e.mock("m", testkit.OpenAI, say("x"))
-	e.profile("pic", "{does: image, provider: openai, model: gpt-image-1}")
-	e.globalAgent("diagram", agentFile("does: image\ndescription: Draw a diagram", "x"))
-	if o := e.run("", "@diagram", "auth flow"); o.code != ExitUsage || llm.Hits() != 0 {
-		t.Fatalf("%+v hits %d", o, llm.Hits())
-	}
-}
-
 // --- where agents live (sections 5 and 16.1) ---------------------------------------------------
 
 func TestS16_4_Agent_AProjectAgentOverridesAGlobalOneAndListShowsTheWinner(t *testing.T) {

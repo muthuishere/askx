@@ -233,6 +233,58 @@ func (m *meter) chargeDecision(c decisionCharge, rates Rates, source string) err
 	return nil
 }
 
+// mediaCharge is what one generation cost: an image, or a video.
+type mediaCharge struct {
+	in, out int64   // the tokens the provider reported, 0 when it reported none
+	usd     float64 // the cost the provider reported, 0 when it did not
+	cost    int64   // the profile's cost in tokens for one unit
+	units   float64 // images, or seconds of video
+}
+
+// chargeMedia adds one generation to the call's count and to the ledger (spec sections 16.6 and
+// 16.7). Tokens are the ones the provider reported, else the profile's cost times the units, else
+// none, and then the returned warning says so, because a generation is never counted as free
+// without it being said. The cost in USD is the one the provider reported, used as it is, else
+// the unit price (rates, from source) times the units.
+func (m *meter) chargeMedia(c mediaCharge, rates Rates, source string) (warning string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.begin(); err != nil {
+		return "", m.fail(err)
+	}
+	in, out := c.in, c.out
+	estimated := false
+	if c.in+c.out == 0 {
+		var tokens int64
+		tokens, warning = mediaTokens(0, c.cost, c.units)
+		in, out = 0, tokens
+		estimated = tokens > 0 // a number the profile gave, not one the provider counted
+	}
+	m.in += in
+	m.out += out
+	m.estimated = m.estimated || estimated
+	m.turns++
+	var usd float64
+	switch {
+	case c.usd > 0:
+		usd = c.usd
+		m.usdSource = SourceReported
+	case rates.Unit > 0 && source != SourceNone:
+		usd = rates.unitUSD(c.units)
+		m.usdSource = source
+	}
+	m.usd += usd
+	st, lerr := m.led.add(ledgerEntry{Call: m.cfg.call, Parent: m.cfg.parent, Tokens: in + out, USD: usd, Estimated: estimated})
+	if lerr != nil {
+		return warning, m.fail(lerr)
+	}
+	if why := m.over(st, false); why != "" {
+		m.stopped = why
+		return warning, errBudgetExceeded
+	}
+	return warning, nil
+}
+
 // adopt counts what a call made for this one spent as this call's own: its turns, tokens and cost.
 // The ledger is not written again, because that call wrote it as it ran.
 func (m *meter) adopt(res *Result) {

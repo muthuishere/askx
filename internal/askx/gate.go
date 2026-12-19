@@ -59,6 +59,9 @@ func (g *gate) check(ctx context.Context, ev tn.BeforeToolEvent, approved bool) 
 	if w := g.workdir(ev); w != nil {
 		v = *w
 	}
+	if p := g.paid(ev); p != nil && v.action != actDeny { // a generation costs money (media.go)
+		v = *p
+	}
 	if g.guard != nil && v.action != actDeny {
 		gv, err := g.guard.check(ctx, ev)
 		if err != nil {
@@ -234,6 +237,10 @@ func (g *gate) after(_ context.Context, ev tn.AfterToolEvent) (*tn.ToolOverride,
 	}
 	if ev.Result.IsError {
 		te.Error = redactCommand(firstLine(ev.Result.Output, 200))
+	} else if r.paidTools[ev.Name] { // a generation: the file it made
+		if p := readyPath(ev.Result.Output); p != "" {
+			te.Path = relTo(g.dir, p)
+		}
 	}
 	r.mu.Lock()
 	if ac := r.asked[ev.ID]; ac != nil { // asked about, and answered yes: it ran

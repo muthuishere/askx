@@ -62,15 +62,16 @@ var textProviders = map[string]providerSpec{
 	"acp":          {style: "acp", needsCommand: true},
 }
 
-// mediaProviders is section 16.3 for does: image and video. openrouter makes images only.
+// mediaProviders is section 16.3 for does: image and video. openrouter, codex-cli and agy-cli make
+// images only, as their ToolNexus clients do.
 var mediaProviders = map[string][]string{
 	"openai":     {DoesImage, DoesVideo},
 	"openrouter": {DoesImage},
 	"fal":        {DoesImage, DoesVideo},
 	"a2e":        {DoesImage, DoesVideo},
 	"grok-cli":   {DoesImage, DoesVideo},
-	"codex-cli":  {DoesImage, DoesVideo},
-	"agy-cli":    {DoesImage, DoesVideo},
+	"codex-cli":  {DoesImage},
+	"agy-cli":    {DoesImage},
 }
 
 // decisionProviders is section 16.3 for does: decision (the ToolNexus classifier backends).

@@ -13,12 +13,12 @@ USAGE
   askx audit [list | show RUN_ID]
   askx install | uninstall               the skill and exported agents into every detected host
   askx help [TOPIC] | version
-  topics: output tools permissions profiles agents composition decide budget config audit exit
+  topics: output tools permissions profiles agents composition decide media budget config audit exit
 
 FLAGS
   -p NAME            profile
   -f PATH            attach a file (text, image, PDF); repeatable; - is stdin
-  -o PATH            write the answer to this file; stdout then prints nothing
+  -o PATH            write the answer, or the image or video made, to this file; stdout prints nothing
   --tools MODE       standard | none | freehand | code
   --budget N         tokens (200k, 1m) or none; a leading $ means USD
   --approve MODE     deny | ask | bypass
@@ -54,13 +54,15 @@ TOOLS
   --tools standard (default) gives the ToolNexus builtins (read, write, edit, bash, grep, glob,
   and more) plus the profile's MCP servers and skills and the askx skill (see COMPOSITION); the
   model calls one only when the task needs it. none is a plain completion with no tools and no
-  skill. freehand and code swap in that harness.
+  skill. freehand and code swap in that harness. A call with tools also gets generate_image and
+  generate_video when defaults.image or defaults.video name a profile it can use (see MEDIA).
   Precedence: flag, then agent, then profile, then askx.yaml.
 
 PERMISSIONS
   approve: deny (default) ends the run with exit 6 when a tool call needs a secure operation:
-  a write outside the workdir. bypass allows files outside the workdir without asking. ask
-  asks first about every file call outside the workdir, a read as much as a write.
+  a write outside the workdir, or a paid generation (a model's generate_image or generate_video,
+  or an askx image call that its shell starts). bypass allows them without asking. ask asks first
+  about every file call outside the workdir, a read as much as a write, and about a generation.
   write/edit/notebook_edit/apply_patch stay inside the workdir (default: where askx runs;
   --workdir DIR changes it), symlinks resolved. Destructive commands are refused before they
   run, in every mode, and are never asked: rm -rf on / or ~, sudo/doas/su, curl|sh, sh $(curl ...),
@@ -101,7 +103,8 @@ PROFILES
   askx profile add fal --does image --provider fal --key-env FAL_API_KEY --model MODEL_ID
   The flags are one per profile field: --does --provider --model --url --key-env --mcp --skills
   --tools --budget --price --cost --fallback --timeout --command --arg --env --description.
-  askx profile test NAME checks the profile and makes one small live call (text).
+  askx profile test NAME checks the profile and makes one small live call (text; an image or video
+  profile makes none, because a generation is paid for: see MEDIA).
 
 AGENTS
   An agent is one markdown file: frontmatter, then the instructions, which become the system
@@ -176,6 +179,34 @@ DECIDE
     --filter   {"kept":["a"],"items":[{"item":"a","probability":0.95,"answer":"yes"}],...}
   An agent that does decision is called as askx @NAME "..." or askx decide [flags] @NAME "...".
 
+MEDIA
+  askx "a red fox, flat vector" -o fox.png       an image: -o names the file, nothing is printed
+  askx "a fox runs through snow" -o run.mp4      a video
+  askx @logo "a coffee shop" -o logo.png         an agent that does image (its body goes in front of the prompt)
+  The type is the agent's does, else the profile named with -p, else the extension of -o (.png .jpg
+  .jpeg .webp .gif: image; .mp4 .mov .webm: video). -o is required and must agree with the type;
+  anything else is exit 2 and nothing is generated. The profile is -p, the agent's, else
+  defaults.image or defaults.video:
+    profiles: {fal: {does: image, provider: fal, model: MODEL_ID, key_env: FAL_API_KEY, price: {unit: 0.04}, cost: 5k}}
+    defaults: {image: fal}
+  providers: openai fal a2e grok-cli (image and video); openrouter codex-cli agy-cli (image only).
+  The key is key_env, else the provider's own variable (OPENAI_API_KEY, OPENROUTER_API_KEY, FAL_API_KEY,
+  A2E_API_KEY); the CLI providers need none. One that is not set is exit 3 before anything is made.
+  The prompt is text: the words, -f files and piped text, a blank line between, and no file names.
+  Images and PDFs are exit 2, and so are --session, --schema and --system. The file is written whole
+  or not at all; a reply that is only a URL is exit 1, because askx fetches none. The result has
+  type image or video, no answer, files, and turns 1.
+  Cost: a generation is one turn. Tokens are what the provider reported, else the profile's cost (per
+  image, or per second of video), else 0 with a warning in the audit record. USD is the cost the
+  provider reported, else the profile's price unit times the images or seconds. The seconds of a video
+  are the ones asked for, else the length in its MP4 or MOV header, else 1. One that ends over a limit
+  is delivered and ends the run with exit 4; with no room left it is not made.
+  A model can generate too: a call with tools gets generate_image and generate_video for the
+  defaults.image and defaults.video profiles whose key is set (and which have a price, under a USD
+  budget). That is a paid operation: approve deny (default) ends the run with exit 6, ask asks,
+  bypass allows it. An askx image call that a model starts from its shell inside a run is held to the
+  same rule. The files go to $ASKX_HOME/media/RUN_ID/ and are deleted after audit.keep_days.
+
 BUDGET
   Tokens are the recommended budget: askx --budget 200k "..."   USD is optional: --budget '$0.50'.
   The default is 1m tokens per run, covering every call nested under it; none is no limit. A
@@ -221,4 +252,5 @@ EXIT
   7 needs approval   8 decide: no   9 decide: unsure
 
 FILES
-  $ASKX_HOME: askx.yaml, agents/, sessions/, audit/, runs/ (ledgers), cache/ (prices)   project: .askx/agents/
+  $ASKX_HOME: askx.yaml, agents/, sessions/, audit/, runs/ (ledgers), media/ (what a model generated),
+  cache/ (prices)   project: .askx/agents/

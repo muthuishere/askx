@@ -40,6 +40,15 @@ in the exit code, so a script never takes "not sure" or an error for "no":
     askx decide "order by urgency" --rank bug1,bug2,bug3       # the items, best fit first
     cat items.txt | askx decide "is this about billing?" --filter   # the items that are yes
 
+To make an image or a video, name the file: its extension picks which, and nothing is printed.
+A generation costs money, so make one only when the task needs it:
+
+    askx "a red fox, flat vector" -o fox.png
+    askx "a fox runs through snow" -o run.mp4
+
+An image or video call takes text only, and `-o` is required. Inside a run it is made only
+where the run allows paid generation (`--approve bypass` at the top); otherwise it is exit 6.
+
 The prompt is the words, then each `-f` file (text is inlined; images and PDFs are sent as
 they are), then anything piped in. `askx help` lists every flag and topic.
 
@@ -73,6 +82,8 @@ when there is a schema), `files`, `usage`, `usd`, `tool_calls` and, on failure, 
   call: an approval from inside a run is exit 6.
 - This is NOT a sandbox: bash can still reach anything the user can. For untrusted input use
   `--tools none`, which gives the model no tools at all, or a container.
+- A paid generation (an image or a video) is held to the same rule: refused with exit 6 unless
+  the run has `--approve bypass`, and you cannot give yourself that.
 - Every call is written to the audit log, with secrets scrubbed from the commands.
 
 ## Inside a run

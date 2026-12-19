@@ -277,10 +277,13 @@ func checkProfile(ctx context.Context, name string, p *Profile, lookup func(stri
 				fmt.Sprintf("export %s=... or run under: sec run %s -- askx ...", p.KeyEnv, p.KeyEnv))
 		}
 	default:
+		// an image or a video: the CLI it runs, or the key its client reads, which is the variable
+		// the client names when the profile names none (media.go)
 		if bin := mediaBinaries[p.Provider]; bin != "" {
-			binary(firstNonEmpty(p.Command, bin))
-		} else {
-			missingKey()
+			binary(bin)
+		} else if env := mediaKeyEnvOf(p); env != "" && lookup(env) == "" {
+			problem(fmt.Sprintf("env var %s is not set", env),
+				fmt.Sprintf("export %s=... or run under: sec run %s -- askx ...", env, env))
 		}
 	}
 	return dc
