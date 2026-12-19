@@ -21,7 +21,7 @@ import (
 	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-// Layer 2, the Server group (docs/SPEC-NEXT.md sections 11 and 16.12). The handler of askx serve
+// Layer 2, the Server group (docs/SPEC.md sections 11 and 16.12). The handler of askx serve
 // is put behind a test HTTP server, so each request is a real one; a few tests start `askx serve`
 // itself, on a loopback port of its own.
 

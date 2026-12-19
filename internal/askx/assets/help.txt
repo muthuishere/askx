@@ -239,7 +239,6 @@ CONFIG
     budget: {tokens: 1m, usd: none}   approve: deny   approve_ttl: 1h   tools: standard   depth: 3
     deny_list: on   guard: off   audit: {content: false, keep_days: 30}   price_ttl: 24h
   Unknown keys are an error (exit 3) that names the key. Precedence: flag, agent, profile, global.
-  A profiles.yaml from an older askx is not read; run askx init.
 
 AUDIT
   One JSONL record per call in $ASKX_HOME/audit/YYYY-MM-DD.jsonl, always written: ids, profile,
@@ -275,9 +274,10 @@ SERVE
   the server was started in (exit 6 otherwise); schema is the JSON Schema itself, not a path.
   With a session, a run that needs an approval stops with exit 7 and its request in the object;
   answer it where the server runs: askx session approve|decline ID REQUEST_ID.
-  A session of an ACP agent or of a stream-json CLI keeps one process warm between calls, closed
-  after 10 minutes idle, when a call on it fails or is cancelled, and when the server stops. Its
-  calls belong to the run of the call it is serving (ASKX_CALL_FILE, see COMPOSITION).
+  A session of an ACP agent, or of a CLI that reads and writes JSON lines, keeps one process warm
+  between calls. It is closed after 10 minutes idle, when a call on it fails or is cancelled, and
+  when the server stops. Its calls belong to the run of the call it is serving (ASKX_CALL_FILE, see
+  COMPOSITION).
   Image and video agents are not served. Every request is audited like a call from the shell.
 
 EXIT

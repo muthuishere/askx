@@ -10,7 +10,7 @@ import (
 	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-// Layer 2, audit (docs/SPEC-NEXT.md section 10 and 16.10). A call writes a record when it ends;
+// Layer 2, audit (docs/SPEC.md section 10 and 16.10). A call writes a record when it ends;
 // a call that another started carries that call's ID as its parent, so the records of one run are
 // a tree, and askx audit shows it.
 

@@ -14,7 +14,7 @@ import (
 	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-// Layer 2, the MCP half of the Server group (docs/SPEC-NEXT.md sections 11 and 16.12): POST /mcp
+// Layer 2, the MCP half of the Server group (docs/SPEC.md sections 11 and 16.12): POST /mcp
 // offers every agent as a tool, in plain Streamable HTTP, one JSON answer to each request.
 
 // rpc sends one request to POST /mcp and returns the message that answers it.

@@ -12,7 +12,7 @@ import (
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// Layer 1, ACP (docs/SPEC-NEXT.md sections 9 and 15). askx leaves ACP agents in
+// Layer 1, ACP (docs/SPEC.md sections 9 and 15). askx leaves ACP agents in
 // bypass and answers their permission requests with allow; these tests pin
 // what ToolNexus does with a permission request when askx sets no handler.
 

@@ -1,105 +1,139 @@
 # askx
 
-[![Release](https://img.shields.io/github/v/release/muthuishere/askx)](https://github.com/muthuishere/askx/releases/latest)
-[![Go Reference](https://pkg.go.dev/badge/github.com/muthuishere/askx.svg)](https://pkg.go.dev/github.com/muthuishere/askx)
-[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-38bdf8)](https://muthuishere.github.io/askx/)
+`sh -c` for models. One call in, one result out, inside a budget, a policy and an audit trail. A Go CLI and library, built on [ToolNexus](https://github.com/muthuishere/toolnexus). MIT.
 
-**One completion CLI and Go library across OpenAI, Anthropic, Ollama, ACP agents (`devin`, `opencode`), and custom CLI adapters (`claude`, `devin`, `opencode`, `copilot`, `gemini`)** — with host-owned tools, MCP servers, skills, validated JSON Schema output, fallback chains, streaming, multimodal attachments, warm sessions, permission guardrails, and JSONL audit logs.
-
-Built on [ToolNexus](https://github.com/muthuishere/toolnexus). Single static `CGO_ENABLED=0` binary for **macOS, Linux, and Windows**.
-
-Docs site: **https://muthuishere.github.io/askx/**
-
----
+- Docs: https://muthuishere.github.io/askx/
+- Source and releases: https://github.com/muthuishere/askx
+- Go package: https://pkg.go.dev/github.com/muthuishere/askx
 
 ## Install
 
-**macOS & Linux (one-liner, no Go required):**
-```sh
-curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh
-```
-
-**Windows (CMD, no Go or PowerShell required):**
-```cmd
-curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd && install.cmd
-```
-
-**npm (macOS, Linux, Windows):**
 ```sh
 npm install -g @muthuishere/askx
+askx version
 ```
 
-**Go:**
+This package is a launcher for the askx binary. On install it downloads the GitHub release archive for your platform that has the package's version, checks its SHA-256 against the release's `checksums.txt` and unpacks the binary into the package. If the download or the check fails, the install fails with the reason. `askx` then runs that binary with your arguments, with stdin, stdout and stderr passed through, and exits with its exit code.
+
+- Needs Node 18 or newer, and `tar` on your `PATH`.
+- Platforms: macOS, Linux and Windows, on x64 and arm64 (Windows arm64 gets the amd64 build). Windows binaries are built; there was no Windows runner, so they have not been tested there.
+- With `ASKX_SKIP_DOWNLOAD=1` in the environment the install skips the download. `askx` then says the binary is missing and to run `npm rebuild @muthuishere/askx`.
+
+Other ways to install:
+
 ```sh
-go install github.com/muthuishere/askx/cmd/askx@v0.1.0
+curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh                              # macOS, Linux
+curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd && install.cmd    # Windows (CMD)
+go install github.com/muthuishere/askx/cmd/askx@latest
 ```
 
-Then run:
+Archives for macOS (arm64, amd64), Linux (amd64, arm64) and Windows (amd64) are on the [Releases page](https://github.com/muthuishere/askx/releases), with a `checksums.txt`.
+
+## First run
+
 ```sh
-askx init && askx doctor    # auto-discovers Ollama, installed CLIs & API keys
+askx init && askx doctor      # find local servers, agent CLIs and key variables; write askx.yaml; check every profile
+askx "summarize this" -f notes.md
 ```
 
-Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`), and Windows (`amd64`) are on the [Releases page](https://github.com/muthuishere/askx/releases/latest).
-
-## Quickstart
+`askx init` writes `$ASKX_HOME/askx.yaml` (`~/.config/askx` by default, mode 0600) with the profiles it finds and never overwrites one. A profile is one provider, one key, one model and one type (`text`, `image`, `video` or `decision`). A key is never stored: `key_env` names the environment variable that holds it. To add a profile yourself:
 
 ```sh
-askx "summarize in 3 bullets" -f notes.md                    # plain text answer
-askx --json "summarize in 3 bullets" -f notes.md             # {"status":"ok","answer":"..."}
-askx --full "rename Foo to Bar in src/foo.go"                # JSON with tool calls, usage, timing
-askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check"
-askx --stream-json -p ollama "explain this diff"             # clean NDJSON events for CI
-askx -p ollama -f screenshot.png "what is on this screen?"   # multimodal image & PDF attachments
-askx -t pr-review -f diff.patch                              # named prompt templates
-askx warm start --ttl 10m                                    # keep ACP/CLI sessions warm
-cat log.txt | askx "what failed?"
-askx "write a README for this package" -f main.go -o README.md
+askx profile add claude --does text --provider anthropic --model MODEL_ID --key-env ANTHROPIC_API_KEY
+askx profile add local  --does text --provider openai --url http://127.0.0.1:11434/v1 --model qwen3:4b
+askx profile list
 ```
 
-## Features
-
-- **Unified multi-backend profiles (`~/.config/askx/profiles.yaml`)**: `openai`, `anthropic`, `acp` (warm JSON-RPC stdio via `toolnexus.LoadACP`), and `cli` (presets `claude`, `devin`, `opencode`, `copilot`, `gemini`, or any custom `command` + `args`).
-- **Host-owned tools, MCP & skills**: builtins (`read`, `write`, `edit`, `bash`, `grep`, `glob`), `mcp_config`, and `skills_dirs` always run on the host Toolkit under `askx`'s policy hooks — regardless of which backend answers.
-- **Validated structured output (`--schema FILE|JSON`)**: validates against JSON Schema with automatic repair retries across every backend; returns parsed `"data"` in `--json`/`--full`.
-- **Zero-config onboarding**: `askx init` probes local Ollama/OpenAI endpoints, installed CLIs, and standard env vars (storing `key_env` names only, never raw secrets); `askx doctor` checks every profile.
-- **Profile fallback chains**: `fallback: [ollama, claude-cli, openai]` retries on transport/provider/balance errors — never on policy denial (exit 6).
-- **Streaming**: `--stream` (plain text deltas, zero ANSI escapes) and `--stream-json` (typed NDJSON events: `text`, `tool_call`, `tool_result`, `denied`, `done`, `error`).
-- **Multimodal `-f`**: attaches `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, and `.pdf` as structured multimodal parts (including native ACP blocks); base64 payloads are scrubbed from audit logs.
-- **Named templates (`-t NAME`)**: reusable `~/.config/askx/templates/*.md` files with optional YAML frontmatter (`profile`, `schema`, `tools`, `system`, `max_turns`).
-- **Cross-platform warm daemon (`askx warm`)**: keeps local ACP/CLI sessions warm across separate CLI calls over `0600` IPC (Unix socket on macOS/Linux, authenticated loopback TCP on Windows).
-- **Reusable subagent catalog & agent skill export**: annotate profiles/templates with `category`, `description`, `when_to_use`, and `tags`; inspect with `askx catalog [--category CAT]`, render with `askx skill --profile NAME`, and export every annotated profile as a standard `askx-<name>/SKILL.md` via `askx install --subagents` so Claude Code, Devin, Codex, OpenCode, and Antigravity auto-route to your specialist subagents.
-- **Guardrails, budgets & audit**: workdir symlink/hardlink confinement, destructive-command deny-list (hard stop exit 6), `--max-tokens-budget` / `--max-cost` (exit 4), and JSONL audit logs with partial usage preserved on aborts.
-
-## Go Library
+## Calls
 
 ```sh
-go get github.com/muthuishere/askx@v0.1.0
+askx "summarize this" -f notes.md               # the default text profile
+askx -p local "Reply with exactly the word: ok" # a named profile
+cat ci.log | askx "what failed?"                # piped text is part of the prompt
+askx --json "summarize this" -f notes.md        # one JSON object with every field
+askx --schema '{"type":"object","properties":{"prime":{"type":"boolean"}},"required":["prime"]}' "Is 7 a prime number?"
+askx --stream "explain this diff" -f a.patch    # NDJSON events
+askx "draw the auth flow" -o flow.png           # an image: needs a profile that does image
+askx "a fox runs through snow" -o run.mp4       # a video: needs a profile that does video
+```
+
+Plain output is the answer and nothing else; errors go to stderr and the exit code decides. `--schema` validates the answer, with repair retries, and puts the parsed value in `data`. `-f` attaches text files, images and PDFs, and `-` reads stdin.
+
+An agent is one markdown file (frontmatter, then the instructions) in `$ASKX_HOME/agents/` or, to commit it with a repository, `.askx/agents/`. `askx agent add` writes a global one:
+
+```sh
+askx agent add reviewer --does text --description "Review a diff for bugs" --tools none --body "You review diffs. Report only real defects."
+askx @reviewer "check this diff" -f a.patch
+```
+
+`askx decide` answers yes, no or unsure, with exit 0, 8 or 9:
+
+```sh
+askx decide "does this log show a failure?" -f ci.log
+askx decide "which fix is safest?" --pick a.patch,b.patch
+askx decide "order by urgency" --rank bug1,bug2,bug3
+cat items.txt | askx decide "is this about billing?" --filter
+```
+
+## Budget, policy and audit
+
+```sh
+askx --budget 200k "..."       # tokens for the run, nested calls included; the default is 1m
+askx --approve ask "..."       # deny (the default) | ask | bypass
+askx audit                     # the last run as a tree: who called whom, what each spent
+```
+
+- Reaching a budget stops the run with exit 4 and keeps the usage so far. A USD budget (`--budget '$0.50'`) needs prices, and askx ships none.
+- With `approve: deny`, the default, a tool call that needs a secure operation (a file tool reaching outside the working directory, or a model's paid image or video generation) ends the run with exit 6. Destructive commands such as `sudo` and `mkfs` are refused in every approval mode. This catches accidents; it is not a sandbox.
+- The audit log is always on: one JSONL record per call in `$ASKX_HOME/audit/`.
+
+## Server
+
+```sh
+export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)
+askx serve                     # 127.0.0.1:7711, in the foreground, bearer token required
+```
+
+`POST /v1/ask`, `POST /v1/decide`, `GET /v1/agents` and `POST /mcp` (one tool per agent). Without a token in the variable, `askx serve` exits 3.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | ok; for `askx decide`, yes |
+| 1 | model, endpoint or tool failure |
+| 2 | bad flags or no input |
+| 3 | config or profile problem |
+| 4 | a limit stopped the run |
+| 5 | reading input or writing output failed |
+| 6 | policy denied a tool call |
+| 7 | needs approval: `askx session approve` or `askx session decline` |
+| 8 | `askx decide`: no |
+| 9 | `askx decide`: unsure |
+
+`askx help` prints the full help, and `askx help TOPIC` one section of it (`output`, `tools`, `permissions`, `profiles`, `agents`, `composition`, `decide`, `media`, `budget`, `config`, `audit`, `serve` or `exit`). `askx install` installs the askx skill and your exported agents into the coding-agent hosts it detects.
+
+## Go library
+
+```sh
+go get github.com/muthuishere/askx@latest
 ```
 
 ```go
-import "github.com/muthuishere/askx"
-
-cfg, _ := askx.LoadConfig("")
-cfg.Profiles["local"] = &askx.Profile{
-    BaseURL:  "http://127.0.0.1:11434/v1",
-    Style:    "openai",
-    Model:    "qwen3.5:4b",
-    Fallback: []string{"claude-cli"},
+c, err := askx.New(askx.Budget(200_000)) // reads the same askx.yaml as the command
+if err != nil {
+    log.Fatal(err)
 }
-_ = askx.SaveConfig("", cfg)
 
-res, err := askx.Ask(ctx, askx.Request{
-    Profile:         "local",
-    Prompt:          "Summarize README.md",
-    Schema:          `{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}`,
-    MaxTokensBudget: 25000,
-})
+res, err := c.Ask(ctx, "summarize this", askx.File("notes.md"))
+if errors.Is(err, askx.ErrIncomplete) {
+    // a limit stopped the run
+}
+fmt.Println(res.Answer, res.Usage.Total)
+
+// a no or an unsure is an answer, not an error: read ExitCode
+dec, _ := c.Decide(ctx, "does this log show a failure?", askx.File("ci.log"))
+fmt.Println(dec.ExitCode == askx.ExitOK) // askx.ExitNo is 8, askx.ExitUnsure is 9
 ```
 
-See [examples/library/main.go](examples/library/main.go).
-
-## Agent Skill & Development
-
-- Agent skill: [skills/askx/SKILL.md](skills/askx/SKILL.md) (`askx install` installs it into detected coding agents).
-- Local gate: `task check` (`gofmt`, `go vet`, `SKILL.md` sync, `GOOS=windows` + `GOOS=linux` cross-compile, unit tests).
-- Local release build: `task release:snapshot`.
+See [examples/library](https://github.com/muthuishere/askx/blob/main/examples/library/main.go) and [examples/decide](https://github.com/muthuishere/askx/blob/main/examples/decide/main.go).

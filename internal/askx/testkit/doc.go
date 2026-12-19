@@ -1,6 +1,6 @@
 // Package testkit is the shared test kit for askx: a scripted stand-in for
 // every outside thing askx talks to, so that no test needs a network, a key or
-// an installed CLI (docs/SPEC-NEXT.md, section 13).
+// an installed CLI (docs/SPEC.md, section 13).
 //
 //	Mock LLM         llm.go         OpenAI and Anthropic wire formats, JSON and SSE
 //	Mock ACP         acp.go         a child process speaking ACP JSON-RPC over stdio

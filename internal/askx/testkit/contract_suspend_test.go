@@ -12,7 +12,7 @@ import (
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// Layer 1, suspension (docs/SPEC-NEXT.md sections 9 and 15). Each test pins one
+// Layer 1, suspension (docs/SPEC.md sections 9 and 15). Each test pins one
 // claim about how ToolNexus v0.32.0 halts and resumes a run, and every one of
 // them runs on the OpenAI and on the Anthropic wire.
 

@@ -9,7 +9,7 @@ import (
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// The Layer 1 tests (docs/SPEC-NEXT.md section 13) test ToolNexus only. They
+// The Layer 1 tests (docs/SPEC.md section 13) test ToolNexus only. They
 // run a real ToolNexus client against the mock LLM, with a small toolkit and a
 // before-tool hook that raises approvals the way askx will under approve: ask.
 

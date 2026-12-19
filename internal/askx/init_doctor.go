@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	tn "github.com/muthuishere/toolnexus/golang"
 	"gopkg.in/yaml.v3"
 )
 
@@ -328,16 +327,12 @@ func runDoctor(o IO, deps initDeps) int {
 		allOK = allOK && dc.OK
 		checks = append(checks, dc)
 	}
-	var harnesses []string
-	for _, hi := range tn.Harnesses() {
-		harnesses = append(harnesses, hi.Name)
-	}
 	status, code := "ok", ExitOK
 	if !allOK {
 		status, code = "error", ExitConfig
 	}
 	return out2(o, map[string]any{
-		"status": status, "healthy": allOK, "config": configPath(h), "harnesses": harnesses, "checks": checks,
+		"status": status, "healthy": allOK, "config": configPath(h), "checks": checks,
 	}, code)
 }
 

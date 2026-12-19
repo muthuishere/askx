@@ -15,7 +15,7 @@ import (
 	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-// Layer 2, the warm sessions of askx serve (docs/SPEC-NEXT.md sections 11 and 16.5). An ACP agent
+// Layer 2, the warm sessions of askx serve (docs/SPEC.md sections 11 and 16.5). An ACP agent
 // or a CLI that streams its input is started once for an askx session and serves that session's
 // calls, one at a time. The mock processes of the kit log each prompt with the number it has in
 // its process, so a count that goes on past 1 shows the process was reused.

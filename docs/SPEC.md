@@ -1,8 +1,8 @@
-# askx next: design spec
+# askx: specification
 
-Status: **design only, nothing here is implemented yet.** Agreed in discussion on 2026-12-19.
-It replaces the current surface; there is no backward compatibility, because nobody depends on
-the old one.
+Agreed in discussion on 2026-12-19 and built in the milestones of section 18, where section 14
+and section 16 record what the build decided. It replaced the earlier surface; there is no
+backward compatibility, because nobody depended on the old one.
 
 ## 0. If you are the agent building this
 
@@ -11,7 +11,7 @@ Read in this order:
 1. Sections 1 to 12: what askx must do.
 2. Section 16: the exact formats (config fields, env vars, files, JSON shapes). Where 1 to 12
    and 16 disagree, section 16 wins, and you fix the other in the same commit.
-3. Section 17: what exists in the code today and what happens to each file.
+3. Section 17: what the code was when the build started, and what became of each file.
 4. Section 18: the build order. Do the milestones in order, one commit or more per
    milestone, each ending with `task check` green.
 5. Section 19: the working rules.
@@ -596,9 +596,9 @@ askx serve        # foreground; loopback, and always a bearer token
   it names files only inside the directory the server was started in.
 
 ```go
-c := askx.New(askx.Budget(200_000))
+c, err := askx.New(askx.Budget(200_000)) // ErrConfig when askx.yaml cannot be used
 res, _ := c.Ask(ctx, "summarize this", askx.File("notes.md"))
-img, _ := c.Ask(ctx, "draw the auth flow", askx.Agent("diagram"))
+img, _ := c.Ask(ctx, "draw the auth flow", askx.Agent("diagram"), askx.Out("flow.png"))
 ok,  _ := c.Decide(ctx, "does this log show a failure?", askx.File("ci.log"))
 ```
 
@@ -622,6 +622,10 @@ One client holds config, budget, policy and the price function, so nested calls 
 0 to 6 are unchanged from today. `if askx decide ...; then` is true only for yes; no, unsure
 and errors all fall to the else branch, and the code says which. A `--pick` that is not sure is
 9; a ranking and a filter are 0 (an empty filter is 0 with nothing printed).
+
+The turn limit of exit 4 is the one ToolNexus has, 10 turns of the tool loop; askx sets none of
+its own. A run that reaches it ends with status `incomplete` and the error
+`stopped by limit maxTurns before an answer`, and keeps the calls it made.
 
 ## 13. Tests
 
@@ -808,6 +812,8 @@ Decisions taken while building, each the safer reading of the text above:
 | What `/v1/ask` can call | What `askx` can on the command line: an agent with `does: decision` decides as `askx @gate "..."` does, and an image or video agent is exit 2 saying that a file needs `-o`, because the server writes no file to a path that a caller names. `GET /v1/agents` and the MCP tools list the agents that win by name, have no problem and make text or a decision. |
 | When `askx serve` reads the config | At start, so a config that does not load is exit 3 and a server that could answer nothing does not run, and again for each request, so a profile, an agent or a budget changed while it runs is what the next call has. |
 | MCP over HTTP | `POST /mcp` speaks JSON-RPC 2.0 in the plain form of the Streamable HTTP transport: one JSON answer to each message (an array for a batch), `202` and no body for a notification, no stream and no `Mcp-Session-Id`, and `GET /mcp` is 405. `initialize` answers with the protocol version the client named when it is 2025-06-18, 2025-03-26 or 2024-11-05, else 2025-06-18, and offers tools only. A call that ran and did not succeed is a result with `isError: true` and the error as its text; an unknown tool or an argument that the tool does not take is a protocol error (-32602), an unknown method is -32601 and a message that is not JSON-RPC 2.0 is -32600 (-32700 with HTTP 400 when it is not JSON). A decision's no and unsure are answers, not errors, and an answer that is a JSON object is also `structuredContent`. A tool name longer than 64 characters is not listed. |
+| The Go name of the option that overrides the model | `ModelID`. 16.13 listed an option `Model` and a type `Model` (what `Price` is given), which cannot both be named `Model` in one Go package; the type keeps the name that sections 8 and 16.13 use for it, and the option takes the name of `--model ID`'s argument. `Attach` is the option for an image or a PDF named by a path, a URL, a data URI, `-` or `b64:FILE` (as `--attach` was), and `Media` the one for bytes in memory, because 16.13 refers to both. |
+| When a call that cannot use an attachment is refused | Before the profile and its key are looked at: a decision or an image or video call that has an `Attach` or a `Media` is exit 2 whatever the config holds, as `--session`, `--schema` and `--system` already were. A usage error is about the call, and fixing the config would not change it. |
 | `askx audit list` | The last 20 runs, not 20 records (16.0 first said records): a run is what a person asks about, and one run of many calls would fill the list. A run is shown with the agent, profile, type, status and exit of its top call, and with the tokens and USD of all its calls. |
 | What each call of the audit tree shows | What its own record says it spent, and the run's total is their sum, so nothing is counted twice: a call that ran another has the other's spend in the other's record, not in its own. A `~` marks a token count that is an estimate and `usd -` a call that nothing priced, so no call that was not priced is shown as free. |
 
@@ -1428,9 +1434,12 @@ func (c *Client) Decide(ctx context.Context, prompt string, opts ...Option) (*Re
 func (c *Client) Approve(ctx context.Context, session, requestID string, opts ...Option) (*Result, error)
 func (c *Client) Decline(ctx context.Context, session, requestID, reason string, opts ...Option) (*Result, error)
 
-// Options: Home, Workdir, Agent, Profile, Model, Tools, Budget, BudgetUSD, Approve,
-// Session, Schema, File, Attach, Out, System, OnEvent, OnApproval, Price,
+// Options: Home, Workdir, Agent, Profile, ModelID, Tools, Budget, BudgetUSD, Approve,
+// Session, Schema, File, Attach, Media, Out, System, OnEvent, OnApproval, Price,
 // Pick, Rank, Filter.
+// ModelID overrides the profile's model (Model is the type Price is given). Attach(src string)
+// takes an image or a PDF as a path, an http(s) URL, a data: URI, "-" or b64:FILE;
+// Media(MemMedia) takes one held in memory.
 // Pick(options ...string), Rank(items ...string) and Filter() belong to Decide: Ask with one of
 // them is ErrUsage, and so is Decide with Session, Schema, System, Attach or Media.
 // An image or video call (an Agent or Profile that does image or video, or an Out with a
@@ -1441,6 +1450,12 @@ type PendingRequest struct {
 	Data             map[string]any // for an approval: tool, arguments (secrets scrubbed), reason
 }
 func OnApproval(fn func(PendingRequest) (ok bool, reason string)) Option
+
+type MemMedia struct {
+	Name string // a label
+	Data []byte // the image or PDF
+	MIME string // sniffed from Data when empty
+}
 
 type Model struct{ Provider, Model, Does, Profile, URL string }
 type Rates struct{ In, Out, Cached, Unit float64 } // USD per 1M tokens, or per image or second
@@ -1453,9 +1468,12 @@ A `Cached` of 0 means the `In` rate; zero rates are not a price (section 8).
 `OnApproval` is the resolver of section 9: it is called, one request at a time, for each call
 that needs approval, with the arguments scrubbed, and returns whether to run it. The reason it
 returns is for the audit record only; the model is not told it (section 9). A run that has one
-never stops for approval. `Approve` and `Decline` continue a run that stopped (`Result.Pending`
-set, `ErrPending`); they take the options of `Ask`, because the continued run may stream, or need
-another approval, and its `Result` says so. `ErrPending` is the error of a run that stopped.
+never stops for approval. `OnEvent` is called for one event at a time, in order, and the two can
+run at the same time on different goroutines, so state they share needs a lock.
+
+`Approve` and `Decline` continue a run that stopped (`Result.Pending` set, `ErrPending`); they
+take the options of `Ask`, because the continued run may stream, or need another approval, and
+its `Result` says so. `ErrPending` is the error of a run that stopped.
 
 `Result` is the object in 16.8. A `Decide` that answers no (exit 8) or unsure (exit 9) returns the
 `Result` and a nil error: those are answers, and `Result.ExitCode` says which. `Ask` always returns the `Result`; its error wraps the sentinel
@@ -1466,14 +1484,15 @@ relative path given to `File` or `Out` is resolved against the process working d
 `-f` and `-o` are; a caller that sets `Workdir` passes absolute paths. The old `Request`,
 `Ask(ctx, Request)` and the template, catalog and warm functions in `askx.go` are deleted.
 
-## 17. The code today
+## 17. The code at the start of the build
 
 Module `github.com/muthuishere/askx`, Go, one main package at `internal/askx` (about 6,600
-lines without tests). `task check` is the gate and is green on the starting commit.
+lines without tests). `task check` is the gate and was green on the starting commit. The right
+hand column says what became of each file.
 
-Know this before you start: **the ask path exists twice.** `ask()` in `cli.go` and
-`executeSingle()` in `api.go` are parallel implementations with their own hooks. Milestone 1
-collapses them into one function that the CLI, the library and the server all call.
+On the starting commit **the ask path existed twice.** `ask()` in `cli.go` and
+`executeSingle()` in `api.go` were parallel implementations with their own hooks. Milestone 1
+collapsed them into one function that the CLI, the library and the server all call.
 
 | File | What it is | What happens |
 |---|---|---|

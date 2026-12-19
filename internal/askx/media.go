@@ -117,9 +117,6 @@ func newMediaClient(p *Profile, cfg tn.MediaConfig) (tn.MediaClient, error) {
 func (r *run) readMediaPrompt() (promptInput, error) {
 	o := r.o
 	who := article(r.media) + " " + r.media + " call"
-	if len(o.attach) > 0 || len(o.media) > 0 {
-		return promptInput{}, usageErr("%s reads text: an image or a PDF cannot be attached", who)
-	}
 	var given []string
 	if s := strings.TrimSpace(o.prompt); s != "" {
 		given = append(given, s)

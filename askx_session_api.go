@@ -2,9 +2,6 @@ package askx
 
 import iaskx "github.com/muthuishere/askx/internal/askx"
 
-// In-memory attachment for Request.Media (library only).
-type MemMedia = iaskx.MemMedia
-
 // Session history management (same implementation as "askx session ...").
 type (
 	HistMessage = iaskx.HistMessage

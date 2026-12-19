@@ -17,7 +17,7 @@ import (
 	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-// Layer 2, approval (docs/SPEC-NEXT.md section 9). The tool that needs an approval throughout is
+// Layer 2, approval (docs/SPEC.md section 9). The tool that needs an approval throughout is
 // an edit of a file outside the working directory: a fixed rule asks about it, nothing else
 // does, and a run that edits twice would fail the second time, so it also shows a tool ran once.
 
@@ -725,14 +725,22 @@ func TestS9_Approval_StreamWithACallbackEmitsPendingThenCarriesOn(t *testing.T) 
 	e := newEnv(t).set("approve: ask")
 	out := e.outside("o.txt", "before")
 	e.mock("m", testkit.OpenAI, call("edit", edit(out, "before", "after")), say("done"))
-	var evs []StreamEvent
+	// the stream and the callback run in different goroutines, so what they share needs a lock
+	var mu sync.Mutex
 	var order []string
 	res, err := approvalClient(t, e).Ask(context.Background(), "change it",
-		WithOnEvent(func(ev StreamEvent) { evs = append(evs, ev); order = append(order, ev.Type) }),
-		WithOnApproval(func(PendingRequest) (bool, string) { order = append(order, "asked"); return true, "" }))
+		WithOnEvent(func(ev StreamEvent) { mu.Lock(); order = append(order, ev.Type); mu.Unlock() }),
+		WithOnApproval(func(PendingRequest) (bool, string) {
+			mu.Lock()
+			order = append(order, "asked")
+			mu.Unlock()
+			return true, ""
+		}))
 	if err != nil || res.ExitCode != ExitOK {
 		t.Fatalf("%+v, %v", res, err)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	pi, ai := indexOf(order, "pending"), indexOf(order, "asked")
 	if pi < 0 || ai < 0 || pi > ai {
 		t.Fatalf("order = %v: the pending event is sent before the callback is asked", order)

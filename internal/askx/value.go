@@ -142,6 +142,18 @@ func parseDuration(s string) (time.Duration, error) {
 	return d, nil
 }
 
+// shortDuration writes a duration the way it is written in askx.yaml: 1h, 30m, 1h30m, 45s.
+func shortDuration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = s[:len(s)-2] // 1h0m0s is 1h0m
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = s[:len(s)-2] // and 1h0m is 1h
+	}
+	return s
+}
+
 // minLimit returns the stricter of two limits: a number beats not set, and a smaller number
 // beats a larger one. none does not lower anything, so it never wins over a number.
 func minLimit(a, b limit) limit {

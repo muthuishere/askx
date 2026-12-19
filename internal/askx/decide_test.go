@@ -15,7 +15,7 @@ import (
 	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-// Layer 2, askx decide (docs/SPEC-NEXT.md section 3). The classifier is a local server speaking
+// Layer 2, askx decide (docs/SPEC.md section 3). The classifier is a local server speaking
 // the System One wire, so what a real backend does with a question is the ToolNexus part, and what
 // askx does with its answer is tested here.
 

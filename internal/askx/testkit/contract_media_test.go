@@ -13,7 +13,7 @@ import (
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// Layer 1, media (docs/SPEC-NEXT.md section 3, "Media"). askx adds no provider
+// Layer 1, media (docs/SPEC.md section 3, "Media"). askx adds no provider
 // code: it maps a profile to a ToolNexus media client, writes the file to -o and
 // charges the budget. These tests pin the ToolNexus side of that, with a custom
 // client that returns a fixed file.

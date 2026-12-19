@@ -11,7 +11,7 @@ import (
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// Layer 1, budget (docs/SPEC-NEXT.md sections 8, 16.6 and 16.7). Each test pins one claim
+// Layer 1, budget (docs/SPEC.md sections 8, 16.6 and 16.7). Each test pins one claim
 // about ToolNexus v0.32.0 that the ledger, the estimates and the prices rest on.
 
 func budgetClient(h *harness, wire testkit.Wire, hooks *tn.Hooks, onMetric func(tn.MetricEvent)) *tn.Client {

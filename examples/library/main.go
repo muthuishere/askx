@@ -12,8 +12,9 @@ import (
 func main() {
 	ctx := context.Background()
 
-	// The client reads the same askx.yaml as the CLI (askx init writes it).
-	c, err := askx.New()
+	// The client reads the same askx.yaml as the command (askx init writes it). The budget, the
+	// policy and the audit log are the same too.
+	c, err := askx.New(askx.Budget(100_000))
 	if err != nil {
 		log.Fatal(err)
 	}

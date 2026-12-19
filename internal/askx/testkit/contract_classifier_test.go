@@ -12,7 +12,7 @@ import (
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// Layer 1, the classifier (docs/SPEC-NEXT.md sections 3 and 15). `askx decide`
+// Layer 1, the classifier (docs/SPEC.md sections 3 and 15). `askx decide`
 // is built on the ToolNexus classifier. These tests use its static mode, so no
 // network, key or model is involved, and pin what askx will rely on.
 

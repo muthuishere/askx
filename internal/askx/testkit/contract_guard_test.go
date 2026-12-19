@@ -10,7 +10,7 @@ import (
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// Layer 1, the tool guard (docs/SPEC-NEXT.md section 9, "Optional risk guard").
+// Layer 1, the tool guard (docs/SPEC.md section 9, "Optional risk guard").
 // The guard rates each tool call on a four-level rubric. The classifier here is
 // scripted, so these tests pin what ToolNexus does with a rating, not how a real
 // model rates.

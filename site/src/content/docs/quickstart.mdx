@@ -1,11 +1,13 @@
 ---
 title: Quick start
-description: Install askx v0.3.0, discover the agents and models you already have, and run a first task.
+description: Install askx, let it find the models you already have, and make a first call.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Checked on 2026-12-10 against askx v0.3.0 (release binary from `install.sh`). Model replies will differ from the ones shown.
+askx is `sh -c` for models: one call in, one result out, inside a budget, a policy and an audit trail. This page installs it, writes a first config and makes the calls you will use most.
+
+Everything after the install step was run on 2026-12-19 against a local mock server that speaks the OpenAI wire format, not against a live provider. The replies, token counts and ids shown are examples; yours will differ.
 
 ## 1. Install
 
@@ -14,110 +16,167 @@ Checked on 2026-12-10 against askx v0.3.0 (release binary from `install.sh`). Mo
 ```bash
 curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh
 ```
-Installs the latest release into `~/.local/bin` (set `ASKX_INSTALL_DIR` to change it, `ASKX_VERSION=v0.3.0` to pin it).
+Installs the latest release into `~/.local/bin` after checking its SHA-256 against `checksums.txt`. Set `ASKX_INSTALL_DIR` to install somewhere else and `ASKX_VERSION` to a release tag to pick one.
 </TabItem>
 <TabItem label="Windows (CMD)">
 ```bat
 curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd && install.cmd
 ```
-Windows binaries are built on every release but are **not tested by the author** yet.
+Installs the latest release into `%LOCALAPPDATA%\askx\bin`. askx builds for Windows (amd64), but it has not been run on Windows.
 </TabItem>
 <TabItem label="Go">
 ```bash
-go install github.com/muthuishere/askx/cmd/askx@v0.3.0
+go install github.com/muthuishere/askx/cmd/askx@main
 ```
-Needs Go 1.27+. A binary built this way reports a development version string in `askx version`; the release binaries report `0.3.0`.
+Needs Go 1.27.4 or later. A binary built this way reports a development string in `askx version`.
 </TabItem>
 <TabItem label="Binaries">
-Download an archive for macOS (arm64, amd64), Linux (amd64, arm64) or Windows (amd64) from the
-[v0.3.0 release](https://github.com/muthuishere/askx/releases/tag/v0.3.0), check it against `checksums.txt`, and put `askx` on your `PATH`.
+Download the archive for your system from the [Releases page](https://github.com/muthuishere/askx/releases/latest): macOS (arm64, amd64), Linux (amd64, arm64) or Windows (amd64). Check it against `checksums.txt` and put `askx` on your `PATH`.
 </TabItem>
 </Tabs>
 
-There is no npm package yet.
+These pages describe the current `main`. A binary from a release made before 2026-12-19 has other commands; `askx help` in the binary you installed shows which. To check that it runs:
 
 ```bash
 askx version
-# askx 0.3.0
 ```
 
-## 2. Discover what you already have
-
-`askx init` probes a local Ollama (`127.0.0.1:11434`), local OpenAI-compatible servers, installed agent CLIs (Devin, FreeHand, OpenCode, Claude, Copilot, Gemini, Codex, Grok) and standard API key environment variables. It writes `~/.config/askx/profiles.yaml` (mode `0600`) and stores **env var names** (`key_env`), not key values.
+## 2. Find what you already have
 
 ```bash
 askx init
-askx doctor          # checks every profile: binaries, endpoints, keys, MCP, skills
-askx profile list    # the names you pass to -p
+askx doctor
+askx profile list
 ```
 
-Which profiles you get depends on what is installed. On a machine with Claude Code and Codex installed, `profile list` includes `claude-cli` and `codex-cli`; the examples below use those names. Swap in any name from your own list.
+`askx init` looks for a local Ollama (`127.0.0.1:11434`), a local OpenAI-compatible server (`127.0.0.1:8080`), the agent CLIs on your `PATH` (Devin, FreeHand, OpenCode, Claude, Copilot, Gemini, Codex, Grok) and the key variables `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. It writes one profile for each into `~/.config/askx/askx.yaml` (mode 0600) and, when you have no default yet, sets `defaults.text` to the first one it found. It stores the *name* of a key variable, never a key, and it never overwrites a profile that is already there. With nothing found and no profiles yet it writes one starter profile, `local`, for a server at `127.0.0.1:8080`.
 
-Installed a new agent CLI later? `askx profile sync` adds it (and `--prune` removes auto-added profiles whose binary is gone; profiles you wrote are never touched).
+On the machine used for this page it found the mock as `ollama` and printed what it did (`config` is the path of your `askx.yaml`):
 
-## 3. Add a model (optional)
+```json
+{"added":["ollama"],"config":"~/.config/askx/askx.yaml","defaults":{"text":"ollama"},"kept":[],"status":"ok","total":1}
+```
+
+`askx doctor` checks every profile without calling a provider: the binary an agent CLI profile runs, whether a local endpoint answers, whether the key variable is set, and whether an `mcp` file or a `skills` directory exists. A profile with a problem is listed with a `fix`, and the exit code is 3. `askx profile list` shows the names you pass to `-p`.
+
+To add a profile yourself:
 
 ```bash
-# a free local model on llama.cpp or Ollama
-askx profile create qwen-local --style openai --base-url http://127.0.0.1:18180/v1 --model qwen3.6-35b-a3b
+# an OpenAI-compatible server: Ollama, llama.cpp, vLLM, a hosted API
+askx profile add local --does text --provider openai --url http://127.0.0.1:11434/v1 --model qwen3:4b
 
-# any OpenAI-compatible server: Ollama, vLLM, OpenRouter, OpenAI ...
-askx profile create local --style openai --base-url http://127.0.0.1:11434/v1 --model qwen3:4b
-
-# Anthropic Messages API; the key stays in the environment
-askx profile create claude-api --style anthropic --base-url https://api.anthropic.com \
-  --model YOUR_MODEL_ID --key-env ANTHROPIC_API_KEY
+# the Anthropic API; the key stays in the environment
+askx profile add claude --does text --provider anthropic --model MODEL_ID --key-env ANTHROPIC_API_KEY
 ```
 
-## 4. Run a task
+The fields, the providers and `profile test` are on [Profiles and providers](/askx/profiles/).
+
+## 3. Make a call
 
 ```bash
-askx -p claude-cli "Reply with exactly the word: ok"
-# ok
-
-git diff | askx -p codex-cli "write a one-line commit message"
-askx -p codex-cli "summarize in 3 bullets" -f README.md
+askx "Reply with exactly the word: ok"
 ```
 
-Output is plain text by default. Scripts use `--json` (one JSON line), `--full` (adds model, turns, token usage, cost, tool calls) or `--stream-json` (NDJSON events).
+```text
+ok
+```
+
+The plain output is the answer and nothing else. Errors go to stderr, and the exit code says what happened. Add a file with `-f`, which you can repeat, or pipe text in:
 
 ```bash
-askx -p claude-api --full --no-tools "Reply with exactly the word: ok"
-# {"status":"ok","answer":"ok","profile":"claude-api","model":"claude-haiku-5-5","turns":1,"duration_ms":917,"usage":{"promptTokens":93,"completionTokens":4,"totalTokens":97}}
+askx "Summarize these notes in one sentence" -f notes.md
+cat change.patch | askx "Write a one-line commit message for this diff"
 ```
 
-API and local-server profiles report token usage; agent CLI, ACP and native Devin profiles report `0`. Details, cost and budgets: [Tokens, timing and cost](../tokens/).
+```text
+The notes cover the release plan, two open risks and the owners for each.
+Fix off-by-one in pagination
+```
 
-## 5. Get validated JSON back
+`-p NAME` picks another profile for one call. By default a text call is offered tools (`--tools standard`) and uses one only when the task needs it. They run under the default policy (`approve: deny`): destructive commands are refused, and a call that needs a secure operation, such as a write outside the working directory, ends the run with exit 6. `--tools none` makes the call a plain completion. See [Tools and MCP](/askx/tools/) and [Policy and approval](/askx/policy/). Images and PDFs go through `-f` too: [Attachments](/askx/attachments/).
+
+## 4. Get the whole result
 
 ```bash
-askx -p claude-cli --json --no-tools \
-  --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' \
-  "Is 7 a prime number? Reply as JSON with key ok."
-# {"status":"ok","answer":"{\"ok\":true}","data":{"ok":true}}
+askx --json "Reply with exactly the word: ok"
 ```
 
-If the answer does not match the schema, askx asks the model to repair it (2 retries by default, `repairs:` per profile).
+```json
+{"status":"ok","answer":"ok","data":null,"files":[],"type":"text","agent":"","profile":"ollama","model":"mock-small","session":"","run_id":"3504d3e77fc7b56d","call_id":"06e4bd0408d98758","turns":1,"duration_ms":1,"usage":{"in":150,"out":1,"cached":0,"total":151,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[],"pending":null,"exit_code":0}
+```
 
-## 6. Pick a harness for the call
+`--json` prints one object: the answer, `data` (the parsed value when you set a [schema](/askx/structured-output/)), the profile and model used, token `usage`, `usd`, the tool calls and `exit_code`. The process exits with the same number.
+
+| Exit | Meaning |
+|---|---|
+| 0 | ok (for `askx decide`, yes) |
+| 1 | model, endpoint or tool failure |
+| 2 | bad flags or no input |
+| 3 | config or profile problem |
+| 4 | a limit stopped the run |
+| 5 | reading input or writing output failed |
+| 6 | policy denied a tool call |
+| 7 | needs approval |
+| 8, 9 | `askx decide`: no, unsure |
+
+More on the object and on `--stream`: [Output and streaming](/askx/output/) and [CLI and exit codes](/askx/reference/).
+
+## 5. Call an agent
+
+An agent is one markdown file: a type, a description and the instructions. `askx agent add` writes it to `~/.config/askx/agents/reviewer.md`, and `@reviewer` calls it.
 
 ```bash
-askx -p claude-cli --coretools freehand "Use bash to count the files in the current directory. Answer with just the number."
-askx -p claude-cli --coretools codemode "List the files here and say how many there are."
+askx agent add reviewer --does text --description "Review a diff for bugs" --tools none \
+  --body "You review diffs. Report only real defects."
+
+askx @reviewer "check this diff" -f change.patch
 ```
 
-See [Harness modes](../harness/) for what each mode gives the model and when to choose it.
+```text
+No defects found in this diff.
+```
 
-## 7. Continue on another agent
+Agents can carry a schema, a profile and a budget, and a repository can ship its own: [Agents](/askx/agents/). An agent that answers yes, no or unsure is called the same way: [Decide](/askx/decide/).
+
+## 6. Set a budget
+
+Every run has a token budget, 1m tokens by default, and it covers every call nested under the run.
 
 ```bash
-askx -p claude-cli --session demo "Remember the codeword pelican. Reply with ok."
-askx -p codex-cli  --session demo "What codeword did I give you? One word."
-# pelican
+askx --budget 200k "Summarize these notes in one sentence" -f notes.md
 ```
 
-See [Sessions](../sessions/).
+A run that spends its budget stops with exit 4, and the audit record keeps the usage so far. To see it, give a call a budget too small to finish:
 
-## Exit codes
+```bash
+askx --budget 100 "Summarize these notes in one sentence" -f notes.md
+echo $?
+```
 
-`0` ok · `1` model/endpoint/tool error · `2` usage · `3` config/profile · `4` stopped by a limit (max turns, budget) · `5` file I/O · `6` policy denied a tool call. Full list: [CLI & exit codes](../reference/).
+```text
+askx: token budget 100 used up: 212 tokens spent over 1 turn(s)
+4
+```
+
+A budget in dollars (`--budget '$0.50'`) needs a price for the profile, and askx ships none: without one the call is refused with exit 3 before anything is sent. See [Budget and cost](/askx/budget/).
+
+## 7. Where files live
+
+`$ASKX_HOME` is `~/.config/askx` unless you set it (`$XDG_CONFIG_HOME/askx` when that is set).
+
+| Path | What it holds |
+|---|---|
+| `askx.yaml` | profiles, defaults and settings, mode 0600 |
+| `agents/NAME.md` | global agents |
+| `audit/YYYY-MM-DD.jsonl` | one record per call, always written: [Audit](/askx/audit/) |
+| `runs/RUN_ID.ledger` | the budget ledger of one run |
+| `sessions/` | stored conversations, made by `--session`: [Sessions](/askx/sessions/) |
+| `media/RUN_ID/` | files a model generated during a run: [Images and video](/askx/media/) |
+| `.askx/agents/NAME.md` | project agents, in a repository rather than in `$ASKX_HOME` |
+
+## Next
+
+- [Profiles and providers](/askx/profiles/): every field of a profile and every provider.
+- [Agents](/askx/agents/), [Decide](/askx/decide/), [Structured output](/askx/structured-output/) and [Attachments](/askx/attachments/): the kinds of call.
+- [Policy and approval](/askx/policy/), [Budget and cost](/askx/budget/) and [Audit](/askx/audit/): what holds a call in.
+- [Go library](/askx/library/) and [Server and MCP](/askx/serve/): the same calls from a program.

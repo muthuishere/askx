@@ -1,132 +1,134 @@
 ---
-title: Providers and models
-description: Choose the LLM behind each askx call - OpenAI-compatible APIs, local servers (Ollama, llama.cpp, vLLM), the Anthropic API, native Devin, ACP agents and agent CLIs - and configure them in profiles.yaml.
+title: Profiles and providers
+description: A profile is one provider, one key, one model and one type. The askx.yaml fields, the providers for each type, and the profile and config commands.
 ---
 
-`askx` reads its configuration from `~/.config/askx/profiles.yaml` (override with `ASKX_HOME` or `--config`). The file is written with mode `0600`.
-
-`${VAR}` values expand in order from process environment → `$ASKX_HOME/.env` → `~/.env`. Common `wfnexus` aliases (`kind`, `endpoint`, `permissionMode`) are accepted alongside native keys.
-
-## Choosing a model or provider
-
-Every call names a profile with `-p NAME`. A profile is one of:
-
-| kind | examples | how askx talks to it |
-|---|---|---|
-| HTTP API | OpenAI, OpenRouter, Ollama, vLLM, any OpenAI-compatible server; Anthropic Messages API | `style: openai` / `style: anthropic` through ToolNexus; askx runs the tools |
-| Native Devin | `devin-cli-grpc` | Devin's own backend in-process, with the credentials `devin /login` stored |
-| ACP agent | `devin-cli-acp`, `opencode-acp`, `freehand-acp`, `grok-acp` | warm JSON-RPC session over stdio |
-| Agent CLI | `claude-cli`, `codex-cli` (`codex exec`), `copilot-cli`, `gemini-cli`, `devin-cli`, or your own command | one subprocess per call |
-| Jev endpoint | `type: jev` | only for `askx jev` ([JevX](../jevx/)) |
-
-`askx init` and `askx profile sync` create profiles for the agent CLIs they find (marked `managed: auto`; `sync --prune` removes only those). `askx models PROFILE` lists model IDs where the backend can report them.
-
-### Built-in style names
-
-`devin-grpc`, `devin-acp`, `devin-cli`, `claude-acp`, `claude-cli`, `copilot-acp`, `copilot-cli`, `opencode-acp`, `freehand-acp`, `codex-cli`, `gemini-cli`, `openai`, `anthropic`. The older spellings (`devin`, `acp` + `preset`, `cli` + `preset`) remain as aliases. Your own connection files go in `$ASKX_HOME/styles/*.yaml`.
-
-### Other per-profile settings
-
-- `coretools:` the default harness ([Harness modes](../harness/)).
-- `soul:` a markdown file used as the system prompt (`souls/reviewer.md`).
-- `key_env:` the name of the environment variable holding the key. `askx init` only ever writes names. (`token:` also accepts a raw value or a `${VAR}` reference; a raw value is stored in the `0600` file.)
-
-### A free local model
-
-Any OpenAI-compatible local server works: Ollama (`http://127.0.0.1:11434/v1`), llama.cpp `llama-server`, vLLM. Real run against llama.cpp:
-
-```bash
-llama-server -m Qwen3.6-35B-A3B-UD-Q4_K_M.gguf --alias qwen3.6-35b-a3b --port 18180 --jinja   # your model file
-askx profile create qwen-local --style openai --base-url http://127.0.0.1:18180/v1 --model qwen3.6-35b-a3b
-askx models qwen-local
-# {"count":1,"current":"qwen3.6-35b-a3b","models":[{"id":"qwen3.6-35b-a3b"}],"profile":"qwen-local","source":"http://127.0.0.1:18180/v1/models","status":"ok"}
-askx -p qwen-local "Reply with exactly the word: ok"
-# ok
-```
-
-### A hosted API
-
-```bash
-askx profile create claude-api --style anthropic --base-url https://api.anthropic.com \
-  --model YOUR_MODEL_ID --key-env ANTHROPIC_API_KEY      # base_url is required
-askx profile create openrouter --style openai --base-url https://openrouter.ai/api/v1 \
-  --model openai/gpt-4o-mini --key-env OPENROUTER_API_KEY
-```
-
-Keys stay in the environment; `askx profile show` never prints a raw token. Token usage per backend: [Tokens, timing and cost](../tokens/).
-
-### More examples
-
-```bash
-askx profile create local --style openai --base-url http://127.0.0.1:11434/v1 --model qwen3:4b
-askx profile create reviewer --style codex-cli --coretools freehand --soul souls/reviewer.md
-```
-
-## Example `profiles.yaml`
+A profile says where a call goes: one provider, one key, one model and one type. Profiles live in `askx.yaml` in `$ASKX_HOME` (default `~/.config/askx`, mode 0600). A key is never stored: a profile names the environment variable that holds it.
 
 ```yaml
-default_profile: ollama
+defaults:
+  text: claude
+  image: fal
+  decision: gate
 
 profiles:
-  ollama:
-    endpoint: http://127.0.0.1:11434/v1
-    style: openai
-    model: qwen3.5:4b
-    fallback: [claude-cli, devin-acp]
-    mcp_config: ~/mcp.json
-    skills_dirs: [~/skills]
-
-  log-triage:
-    endpoint: http://127.0.0.1:11434/v1
-    style: openai
-    model: qwen3.5:4b
-    category: ops
-    description: Triage build and test logs into root cause and fix
-    when_to_use: When a CI or test log exceeds 200 lines and needs quick root-cause extraction
-    tags: [logs, ci, cheap]
-
-  claude-cli:
-    style: cli
-    preset: claude               # claude | devin | opencode | copilot | gemini, or custom command + args
-    model: haiku
-    mcp_config: ~/mcp.json       # host-owned tools, MCP & skills still apply
-    skills_dirs: [~/skills]
-
-  devin-acp:
-    style: acp
-    preset: devin                # warm JSON-RPC stdio session via ToolNexus LoadACP
-    mode: bypass
-    skills_dirs: [~/skills]
-
-  hosted:
-    endpoint: https://api.openai.com/v1
-    style: openai
-    model: gpt-4o-mini
-    key_env: OPENAI_API_KEY      # env var NAME only; never store raw keys
-    max_tokens_budget: 50000
-    max_cost: 0.25
-    cost_per_1m_in: 0.15
-    cost_per_1m_out: 0.60
+  claude: {does: text, provider: anthropic, model: MODEL_ID, key_env: ANTHROPIC_API_KEY}
+  local:  {does: text, provider: openai, url: http://127.0.0.1:11434/v1, model: qwen3:4b}
+  codex:  {does: text, provider: codex-cli}
+  fal:    {does: image, provider: fal, model: MODEL_ID, key_env: FAL_API_KEY, price: {unit: 0.04}, cost: 5k}
+  gate:   {does: decision, provider: typesafe, url: https://classifier.example.com/v1, key_env: TYPESAFE_API_KEY}
 ```
 
-## Supported backend styles
+`MODEL_ID` stands for a model ID from your provider's documentation. `askx init` writes a first file for you, and `askx profile add` writes one profile at a time; both check what they write.
 
-| `style` | What it talks to | Notes |
+## The fields
+
+| Field | Value | Notes |
 |---|---|---|
-| `openai` | OpenAI, Ollama, vLLM, OpenRouter, LiteLLM, any OpenAI-compatible HTTP endpoint | Default style |
-| `anthropic` | Anthropic Messages API | Supports streaming, tools, multimodal |
-| `acp` | Agent Client Protocol (`devin acp`, `opencode acp`, or custom `command`) | Warm JSON-RPC stdio session via ToolNexus `LoadACP`; host tools/MCP/skills stay on the host |
-| `cli` | `claude`, `devin`, `opencode`, `copilot`, `gemini`, or any custom `command` + `args` | Subprocess adapter; supports host tools, MCP, skills, and `--schema` |
+| `does` | `text`, `image`, `video` or `decision` | Required. What the profile makes: text, a picture, a video file, or a yes, no or unsure answer. |
+| `provider` | a name from the table below | Required. |
+| `model` | string | Required for an `openai` or `anthropic` text profile. |
+| `url` | string | Base URL. An `openai` text profile needs one, such as `http://127.0.0.1:11434/v1`; so does a `custom` decision profile. |
+| `key_env` | env var name | The variable that holds the key. A value that looks like a key is refused. |
+| `mcp` | path | Text only. An MCP server config file, such as `~/mcp.json`. |
+| `skills` | list of paths | Text only. Skill directories. |
+| `tools` | `standard`, `none`, `freehand` or `code` | Text only. An agent or a `--tools` flag overrides it. |
+| `budget` | `{tokens, usd}` | May lower the budget of a run, never raise it. |
+| `price` | `{in, out, cached}` or `{unit}` | USD per 1M tokens, or per image or second of video. |
+| `cost` | size, such as `5k` | Image and video only: the tokens charged per image or per second. |
+| `fallback` | list of profile names | Only profiles with the same `does`. |
+| `timeout` | duration, such as `90s` | For image and video: how long to wait for a generation. |
+| `command`, `args`, `env` | | Only for `cli` and `acp` providers, to name the program. `env` is `K=V` pairs. |
+| `description` | string | Shown by `askx profile list`. |
 
-## Fallback chains
+An unknown key is exit 3 and the message names it. Where a setting can come from several places the order is: flag, then agent, then profile, then `askx.yaml`.
 
-Set `fallback: [backup1, backup2]` on any profile (or pass `--fallback a,b` on the CLI):
+## Providers
 
-- Retries the next profile on connection errors, timeouts, HTTP 429/5xx, or provider credit/quota failures.
-- **Never** fails over on policy denial (exit `6`) — a refused tool call hard-stops immediately.
-- Validates cycles and missing profiles up front (exit `3`).
-- Records `fallback_attempts` in JSON output and audit logs.
+| `does` | `provider` | What it is |
+|---|---|---|
+| `text` | `openai` | Any server that speaks the OpenAI chat API: Ollama, llama.cpp, vLLM, a hosted gateway. Needs `url` and `model`. |
+| `text` | `anthropic` | The Anthropic API. Needs `model`. |
+| `text` | `devin` | The native Devin wire. |
+| `text` | `claude-cli`, `codex-cli`, `gemini-cli`, `copilot-cli`, `devin-cli`, `opencode-cli`, `freehand-cli` | The agent's own CLI, run once per call. |
+| `text` | `cli` | Any program that answers a prompt. Needs `command`, and takes `args`. |
+| `text` | `devin-acp`, `opencode-acp`, `freehand-acp`, `grok-acp` | An agent started over ACP. |
+| `text` | `claude-acp`, `copilot-acp`, `acp` | ACP with a program you name. Need `command`, and take `args`. |
+| `image`, `video` | `openai`, `fal`, `a2e`, `grok-cli` | Generation APIs and a CLI. |
+| `image` | `openrouter`, `codex-cli`, `agy-cli` | Images only: a `does: video` profile with one of these is exit 3. |
+| `decision` | `typesafe`, `openrouter`, `cloudflare`, `vercel`, `openai`, `custom` | Classifier backends: typed questions, calibrated answers. See [Decide](/askx/decide/). |
+| `decision` | any text profile | Named in `defaults.decision` or with `-p`. The answers are not calibrated. See [Decide](/askx/decide/). |
 
-## Token & cost budgets
+A CLI or ACP agent may run tool turns of its own, which askx does not see. [Tools and MCP](/askx/tools/) says what askx still runs for a `cli` or `acp` profile, and [Policy and approval](/askx/policy/) how an ACP session is held. For images and video see [Images and video](/askx/media/).
 
-Set `max_tokens_budget`, `max_cost`, `cost_per_1m_in`, and `cost_per_1m_out` per profile, or override with `--max-tokens-budget` / `--max-cost`. Runs that exceed a budget stop cleanly with exit `4` while preserving partial `turns` and `usage` in the audit record.
+## Keys
+
+`key_env` is the name of a variable, such as `ANTHROPIC_API_KEY`; askx reads the key from it when the call is made and writes it nowhere.
+
+- A text profile looks in the process environment, then in `$ASKX_HOME/.env`, then in `~/.env`. These are plain `NAME=value` lines.
+- A decision profile reads the process environment only. A key that is only in a `.env` file is not found: the call is exit 3 and names the variable.
+- An image or video profile uses `key_env`, else the variable its provider reads: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `FAL_API_KEY` or `A2E_API_KEY`. It looks in the process environment, then in `$ASKX_HOME/.env`. `grok-cli`, `codex-cli` and `agy-cli` need no key.
+- A key that is not set is exit 3 and names the variable, before anything is sent. `askx doctor` reports it ahead of time.
+
+`env` on a `cli` or `acp` profile is stored as you give it, in a file that is mode 0600. Keep keys out of it and name them with `key_env`.
+
+## Choosing a profile
+
+- `defaults.text`, `defaults.image`, `defaults.video` and `defaults.decision` name the profile a call uses when it does not choose one. The first profile you add of a type becomes its default.
+- `-p NAME` picks a profile for one call, and `--model ID` replaces its model.
+- An [agent](/askx/agents/) names its profile with `profile:`, or uses the default for its type.
+- A call that writes a picture or a video is an image or video call; [Images and video](/askx/media/) says how its type is chosen.
+
+## Fallback
+
+```bash
+askx config set profiles.claude.fallback '[local]'
+```
+
+If the call to `claude` fails with a provider error (exit 1), askx tries `local`, then the next profile in the list. A denial, a limit or a configuration problem such as a missing key does not move on to the next profile. The audit record names the profiles that failed first. Under a USD budget every profile in the chain needs a price: [Budget and cost](/askx/budget/).
+
+## The profile commands
+
+```bash
+askx profile add local --does text --provider openai --url http://127.0.0.1:11434/v1 --model qwen3:4b
+askx profile add fal --does image --provider fal --model MODEL_ID --key-env FAL_API_KEY --price unit=0.04 --cost 5k
+askx profile add gate --does decision --provider typesafe --url https://classifier.example.com/v1 --key-env TYPESAFE_API_KEY
+askx profile list
+askx profile show claude
+askx profile test claude
+askx profile models local
+askx profile remove local
+```
+
+| Command | What it does |
+|---|---|
+| `profile add NAME` | Checks the profile, then writes it. One flag per field: `--does`, `--provider`, `--model`, `--url`, `--key-env`, `--mcp`, `--skills` (repeatable), `--tools`, `--budget` (repeatable: tokens, or USD with a leading `$`), `--price in=3,out=15,cached=0.3` or `--price unit=0.04`, `--cost`, `--fallback` (repeatable), `--timeout`, `--command`, `--arg` (repeatable), `--env K=V` (repeatable) and `--description`. A name that exists is exit 3; change it with `config set`. |
+| `profile list` | One row per profile: name, type, provider, model, endpoint, which defaults it is, its description and its fallback. |
+| `profile show NAME` | The profile as written, and the defaults it holds. A value in `env` whose name looks like a secret is shown as `[set, hidden]`. |
+| `profile test NAME` | Runs the checks of `askx doctor` for the profile, then makes one small live call. A decision profile is asked one yes or no question, and an answer of yes, no or unsure counts as working. An image or video profile makes no live call, because a generation is paid for: it prints the command that makes one. |
+| `profile models NAME` | Lists the models a text profile can use: what an `openai` endpoint offers at `GET {url}/models`, or what `devin models` prints for the Devin providers. Any other provider is exit 2: pass any model ID with `--model`. A model that is not listed still works. |
+| `profile remove NAME` | Refuses (exit 3) a profile that a default or another profile's `fallback` still names. |
+
+`askx doctor` runs the same checks over every profile without any live call. A `profile test` of a text profile prints, for the mock used to check this page, an object like this:
+
+```json
+{"checks":{"profile":"local","does":"text","provider":"openai","ok":true},"does":"text","live":{"duration_ms":43,"error":"","model":"mock-small","ok":true,"reply":"ok","usage":{"in":70,"out":1,"cached":0,"total":71,"estimated":false}},"name":"local","provider":"openai","status":"ok"}
+```
+
+## Reading and changing askx.yaml
+
+```bash
+askx config                               # the effective config, every default filled in, no secret value
+askx config get defaults.text
+askx config set defaults.text local
+askx config set budget.tokens 2m
+askx config set profiles.local.model qwen3:8b
+```
+
+`config get` prints a scalar bare and a mapping as YAML. `config set` reads the value as YAML (`10` is a number, `2m` a string, `[a, b]` a list), keeps the comments and the mode of the file, and writes nothing when the result would be invalid (exit 3). A key that does not exist is exit 2.
+
+Besides `defaults` and `profiles`, `askx.yaml` holds `budget`, `approve`, `approve_ttl`, `tools`, `depth`, `guard`, `deny_list`, `audit`, `price_hook`, `price_ttl`, `default_price` and `decide`. `askx config` prints them with their defaults, and each is described on the page of what it controls: [Budget and cost](/askx/budget/), [Policy and approval](/askx/policy/), [Audit](/askx/audit/) and [Decide](/askx/decide/).
+
+## What was checked
+
+The commands above were run on 2026-12-19 against a local mock server, not a live provider; the `profile test` reply is that mock's. The Go tests `TestS16_0_Profile_AddMapsEveryFlagToAField`, `TestS16_0_Profile_TestChecksThenMakesOneLiveCall`, `TestS16_0_Profile_ModelsListsWhatAnOpenAIEndpointOffers` and `TestS16_0_Config_ASetThatWouldBreakTheConfigChangesNothing` passed the same day.

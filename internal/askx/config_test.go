@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/muthuishere/askx/internal/askx/testkit"
 )
@@ -20,13 +21,22 @@ func TestS16_0_Config_PrintsTheEffectiveConfigWithDefaultsFilledInAndNoSecrets(t
 	if o.code != 0 {
 		t.Fatalf("%+v", o)
 	}
-	for _, want := range []string{"approve: deny", "tools: standard", "tokens: 1m", "depth: 3", "keep_days: 30", "deny_list: \"on\"", "PLAIN: visible"} {
+	for _, want := range []string{"approve: deny", "tools: standard", "tokens: 1m", "depth: 3", "keep_days: 30", "deny_list: \"on\"", "PLAIN: visible",
+		"approve_ttl: 1h\n", "price_ttl: 24h\n"} { // durations as askx.yaml writes them, not 1h0m0s
 		if !strings.Contains(o.stdout, want) && !strings.Contains(o.stdout, strings.Replace(want, `"on"`, "on", 1)) {
 			t.Errorf("%q missing from:\n%s", want, o.stdout)
 		}
 	}
 	if strings.Contains(o.stdout, "sk-live-do-not-print") || !strings.Contains(o.stdout, "[set, hidden]") {
 		t.Fatalf("a secret-looking env value is hidden:\n%s", o.stdout)
+	}
+}
+
+func TestS16_0_Config_ADurationIsWrittenAsItIsInAskxYaml(t *testing.T) {
+	for d, want := range map[time.Duration]string{time.Hour: "1h", 24 * time.Hour: "24h", 90 * time.Minute: "1h30m", 30 * time.Minute: "30m", 45 * time.Second: "45s", 0: "0s", 100 * time.Hour: "100h"} {
+		if got := shortDuration(d); got != want {
+			t.Errorf("%v is written %q, want %q", d, got, want)
+		}
 	}
 }
 

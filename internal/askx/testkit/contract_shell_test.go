@@ -12,7 +12,7 @@ import (
 	"github.com/muthuishere/toolnexus/golang/harness/freehand"
 )
 
-// Layer 1 for composition (docs/SPEC-NEXT.md section 7 and 16.5): what ToolNexus gives a
+// Layer 1 for composition (docs/SPEC.md section 7 and 16.5): what ToolNexus gives a
 // command run by its bash tool. askx hands a child askx the run it belongs to through the
 // environment, and these tests pin the three facts that design stands on, so a ToolNexus
 // upgrade that changes one fails here and not in a run.

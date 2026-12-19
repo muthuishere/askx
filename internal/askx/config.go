@@ -532,7 +532,7 @@ func (c *Config) effective() *Config {
 	e.Budget.Tokens = c.tokenBudget().tokens()
 	e.Budget.USD = c.usdBudget().String()
 	e.Approve = c.approveMode()
-	e.ApproveTTL = firstNonEmpty(c.ApproveTTL, defaultApproveTTL.String())
+	e.ApproveTTL = firstNonEmpty(c.ApproveTTL, shortDuration(defaultApproveTTL))
 	e.Tools = c.toolsMode()
 	d := c.maxDepth()
 	e.Depth = &d
@@ -540,7 +540,7 @@ func (c *Config) effective() *Config {
 	e.DenyList = firstNonEmpty(c.DenyList, "on")
 	ac, kd := c.auditContent(), c.auditKeepDays()
 	e.Audit = AuditSettings{Content: &ac, KeepDays: &kd}
-	e.PriceTTL = firstNonEmpty(c.PriceTTL, defaultPriceTTL.String())
+	e.PriceTTL = firstNonEmpty(c.PriceTTL, shortDuration(defaultPriceTTL))
 	zero := 0.0
 	if c.DefaultPrice == nil {
 		e.DefaultPrice = &Price{In: &zero, Out: &zero}

@@ -279,3 +279,23 @@ func TestS8_Estimate_TheSkillListIsPartOfTheSystemPromptTheEstimateCounts(t *tes
 		t.Fatalf("ceil(bytes/4) of messages, tools and the whole system prompt: got %d, want %d", r.Usage.In, want)
 	}
 }
+
+// The turn limit is ToolNexus's own, 10 turns, and askx sets none: a model that never stops
+// calling tools is stopped there, as a limit, with the calls it made kept (section 12).
+func TestS12_ExitCodes_AModelThatNeverStopsCallingToolsIsStoppedAtTheTurnLimit(t *testing.T) {
+	e := newEnv(t)
+	llm := e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn { return testkit.Turn{Calls: []testkit.Call{bashEcho}} })
+	r, o := e.ask("", "go")
+	if o.code != ExitIncomplete || r.Status != StatusIncomplete || r.ExitCode != ExitIncomplete {
+		t.Fatalf("a run that never answers is a limit: %+v %+v", r, o)
+	}
+	if !strings.Contains(r.Error, "maxTurns") {
+		t.Fatalf("the reason names the limit: %q", r.Error)
+	}
+	if llm.Hits() != 10 || r.Turns != 10 || len(r.ToolCalls) == 0 {
+		t.Fatalf("ten turns, and the calls made are kept: hits %d, turns %d, calls %d", llm.Hits(), r.Turns, len(r.ToolCalls))
+	}
+	if a := e.lastAudit(); a.Exit != ExitIncomplete || a.Status != StatusIncomplete {
+		t.Fatalf("the audit record says so too: %+v", a)
+	}
+}

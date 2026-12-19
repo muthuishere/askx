@@ -61,7 +61,7 @@ func TestS16_13_Library_OptionsReachTheCall(t *testing.T) {
 	c, home, work := newClient(t, llm)
 
 	// per-call options win over what the client was built with
-	if _, err := c.Ask(context.Background(), "hi", askx.Tools("none"), askx.System("You are terse."), askx.Model("other")); err != nil {
+	if _, err := c.Ask(context.Background(), "hi", askx.Tools("none"), askx.System("You are terse."), askx.ModelID("other")); err != nil {
 		t.Fatal(err)
 	}
 	req := llm.Last()
@@ -147,11 +147,11 @@ func TestS16_13_Library_AgentCallsAnAgentByName(t *testing.T) {
 	}
 }
 
-func TestS16_13_Library_AnInMemoryImageIsAttached(t *testing.T) {
+func TestS16_13_Library_AnInMemoryImageIsAttachedWithMedia(t *testing.T) {
 	llm := testkit.NewLLM(t, testkit.OpenAI, say("a pixel"))
 	c, _, _ := newClient(t, llm)
 	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\xff\xfe\x80")
-	res, err := c.Ask(context.Background(), "what is this?", askx.Attach(askx.MemMedia{Name: "px.png", Data: png}))
+	res, err := c.Ask(context.Background(), "what is this?", askx.Media(askx.MemMedia{Name: "px.png", Data: png}))
 	if err != nil || res.Answer != "a pixel" {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -167,7 +167,7 @@ func TestS16_13_Library_AnInMemoryImageIsAttached(t *testing.T) {
 }
 
 func TestS16_13_Library_AFailureComesWithTheResultAndTheSentinelOfItsExitCode(t *testing.T) {
-	denied := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{Calls: []testkit.Call{{Name: "bash", Args: map[string]any{"command": "sudo rm -rf /"}}}})
+	denied := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{Calls: []testkit.Call{{Name: "bash", Args: map[string]any{"command": "sudo -n true"}}}})
 	spend := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{
 		Calls: []testkit.Call{{Name: "bash", Args: map[string]any{"command": "echo hi"}}}, Usage: &testkit.Usage{In: 60, Out: 50}})
 	down := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{Status: 400, Error: "model down"})
@@ -298,5 +298,237 @@ func TestS16_13_Library_APolicyOptionCannotLoosenTheConfig(t *testing.T) {
 	}
 	if _, statErr := os.Stat("/tmp/askx-lib-outside.txt"); statErr == nil {
 		t.Fatal("the file was written outside the workdir")
+	}
+}
+
+// --- the surface of section 16.13 -------------------------------------------------------------
+
+// Every name 16.13 lists as an option exists, and is an option.
+var _ = []askx.Option{
+	askx.Home(""), askx.Workdir(""), askx.Agent(""), askx.Profile(""), askx.ModelID(""), askx.Tools(""),
+	askx.Budget(0), askx.BudgetUSD(0), askx.Approve(""), askx.Session(""), askx.Schema(""), askx.File(""),
+	askx.Attach(""), askx.Media(askx.MemMedia{}), askx.Out(""), askx.System(""), askx.OnEvent(nil),
+	askx.OnApproval(nil), askx.Price(nil), askx.Pick(), askx.Rank(), askx.Filter(),
+}
+
+// decideClient is a client with a text profile and a decision profile, the decision behind a
+// classifier server that answers as the function says.
+func decideClient(t *testing.T, answer func(testkit.ClassifierRequest) (map[string]testkit.Answer, int)) (*askx.Client, *testkit.LLM, string) {
+	t.Helper()
+	llm := testkit.NewLLM(t, testkit.OpenAI, say("never asked"))
+	srv := testkit.NewClassifierServer(t, answer)
+	home, work := t.TempDir(), t.TempDir()
+	cfg := fmt.Sprintf("defaults: {text: m, decision: g}\nprofiles:\n  m: {does: text, provider: openai, url: %s, model: mock-small}\n  g: {does: decision, provider: custom, url: %s, model: mock-classifier}\n", llm.URL(), srv.URL())
+	if err := os.WriteFile(filepath.Join(home, "askx.yaml"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := askx.New(askx.Home(home), askx.Workdir(work))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, llm, work
+}
+
+func answers(p float64) func(testkit.ClassifierRequest) (map[string]testkit.Answer, int) {
+	return func(testkit.ClassifierRequest) (map[string]testkit.Answer, int) {
+		return map[string]testkit.Answer{"answer": testkit.Noul(p)}, 0
+	}
+}
+
+func TestS16_13_Library_DecideAnswersYesNoAndUnsureAsResultsNotErrors(t *testing.T) {
+	for _, tc := range []struct {
+		p      float64
+		answer string
+		code   int
+	}{{0.95, "yes", askx.ExitOK}, {0.05, "no", askx.ExitNo}, {0.5, "unsure", askx.ExitUnsure}} {
+		t.Run(tc.answer, func(t *testing.T) {
+			c, _, _ := decideClient(t, answers(tc.p))
+			res, err := c.Decide(context.Background(), "does this log show a failure?")
+			if err != nil || res == nil || res.ExitCode != tc.code || res.Answer != tc.answer || res.Type != "decision" {
+				t.Fatalf("a no or an unsure is an answer, not an error: %+v %v", res, err)
+			}
+		})
+	}
+}
+
+func TestS16_13_Library_FilterKeepsTheLinesThatPass(t *testing.T) {
+	c, _, work := decideClient(t, func(req testkit.ClassifierRequest) (map[string]testkit.Answer, int) {
+		item, _ := req.State["item"].(string)
+		p := 0.05
+		if strings.HasPrefix(item, "keep") {
+			p = 0.95
+		}
+		return map[string]testkit.Answer{"keep": testkit.Noul(p)}, 0
+	})
+	items := filepath.Join(work, "items.txt")
+	if err := os.WriteFile(items, []byte("keep one\ndrop two\nkeep three\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Decide(context.Background(), "is it worth keeping?", askx.File(items), askx.Filter())
+	if err != nil || res.ExitCode != askx.ExitOK || res.Answer != "keep one\nkeep three" {
+		t.Fatalf("Filter reaches the call: %+v %v", res, err)
+	}
+}
+
+func TestS16_13_Library_PickRankAndFilterBelongToDecideAndDecideRefusesWhatItCannotUse(t *testing.T) {
+	c, llm, _ := decideClient(t, answers(0.9))
+	ctx := context.Background()
+	for name, o := range map[string]askx.Option{"Pick": askx.Pick("a", "b"), "Rank": askx.Rank("a", "b"), "Filter": askx.Filter()} {
+		if res, err := c.Ask(ctx, "x", o); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
+			t.Errorf("Ask with %s is a usage error: %+v %v", name, res, err)
+		}
+	}
+	for name, o := range map[string]askx.Option{
+		"Session": askx.Session("s"), "Schema": askx.Schema(`{"type":"object"}`), "System": askx.System("x"),
+		"Attach": askx.Attach("a.png"), "Media": askx.Media(askx.MemMedia{Name: "a.png", Data: []byte("x")}),
+	} {
+		if res, err := c.Decide(ctx, "x", o); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
+			t.Errorf("Decide with %s is a usage error: %+v %v", name, res, err)
+		}
+	}
+	if llm.Hits() != 0 {
+		t.Fatalf("a call that is refused sends nothing: %d requests", llm.Hits())
+	}
+}
+
+func TestS16_13_Library_AnImageCallNeedsOutAndRefusesWhatItCannotUse(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, say("never asked"))
+	c, home, work := newClient(t, llm)
+	agents := filepath.Join(home, "agents")
+	if err := os.MkdirAll(agents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agents, "diagram.md"), []byte("---\ndoes: image\ndescription: Draws a diagram\n---\nDraw it plainly.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if res, err := c.Ask(ctx, "draw the auth flow", askx.Agent("diagram")); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
+		t.Fatalf("an image call needs Out: %+v %v", res, err)
+	}
+	png := filepath.Join(work, "flow.png")
+	for name, o := range map[string]askx.Option{
+		"Session": askx.Session("s"), "Schema": askx.Schema(`{"type":"object"}`), "System": askx.System("x"),
+		"Attach": askx.Attach("a.png"), "Media": askx.Media(askx.MemMedia{Name: "a.png", Data: []byte("x")}),
+	} {
+		if res, err := c.Ask(ctx, "draw it", askx.Out(png), o); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
+			t.Errorf("an image call with %s is a usage error: %+v %v", name, res, err)
+		}
+	}
+	if _, err := os.Stat(png); err == nil || llm.Hits() != 0 {
+		t.Fatal("nothing was made and nothing was sent")
+	}
+}
+
+// outsideFile makes a file in a directory the working directory does not contain: the file tool
+// that edits it needs an approval under approve: ask, and nothing else does.
+func outsideFile(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "o.txt")
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func editCall(id, path, from, to string) testkit.Turn {
+	return testkit.Turn{Calls: []testkit.Call{{ID: id, Name: "edit", Args: map[string]any{"path": path, "oldString": from, "newString": to}}}}
+}
+
+func contents(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestS16_13_Library_ApproveAndDeclineContinueARunThatStopped(t *testing.T) {
+	out := outsideFile(t, "before")
+	llm := testkit.NewLLM(t, testkit.OpenAI,
+		editCall("c1", out, "before", "after"), say("done"),
+		editCall("c2", out, "after", "again"), say("it was declined"))
+	c, _, _ := newClient(t, llm)
+	ctx := context.Background()
+
+	res, err := c.Ask(ctx, "change it", askx.Approve("ask"), askx.Session("build"))
+	if !errors.Is(err, askx.ErrPending) || res.ExitCode != askx.ExitPending || res.Pending == nil || res.Pending.Kind != "approval" || res.Pending.ID == "" {
+		t.Fatalf("a run that needs an approval stops, and says what for: %+v %v", res, err)
+	}
+	if res.Pending.Data["tool"] != "edit" || contents(t, out) != "before" {
+		t.Fatalf("the request names the tool, and the tool has not run: %+v", res.Pending)
+	}
+	if res, err = c.Approve(ctx, "build", res.Pending.ID); err != nil || res.Answer != "done" || contents(t, out) != "after" {
+		t.Fatalf("an approval runs the tool and carries on: %+v %v", res, err)
+	}
+
+	res, err = c.Ask(ctx, "change it again", askx.Approve("ask"), askx.Session("build"))
+	if !errors.Is(err, askx.ErrPending) || res.Pending == nil {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if res, err = c.Decline(ctx, "build", res.Pending.ID, "not now"); err != nil || res.Answer != "it was declined" || contents(t, out) != "after" {
+		t.Fatalf("a decline leaves the file as it was and carries on: %+v %v", res, err)
+	}
+}
+
+func TestS16_13_Library_OnApprovalAnswersARequestAsItIsRaisedAndTheRunNeverStops(t *testing.T) {
+	out := outsideFile(t, "before")
+	llm := testkit.NewLLM(t, testkit.OpenAI,
+		editCall("c1", out, "before", "after"), say("edited"),
+		editCall("c2", out, "after", "again"), say("not edited"))
+	c, _, _ := newClient(t, llm)
+	ctx := context.Background()
+
+	var seen []askx.PendingRequest
+	answer, why := true, ""
+	opts := []askx.Option{askx.Approve("ask"), askx.Session("s"), askx.OnApproval(func(p askx.PendingRequest) (bool, string) {
+		seen = append(seen, p)
+		return answer, why
+	})}
+	res, err := c.Ask(ctx, "change it", opts...)
+	if err != nil || res.ExitCode != askx.ExitOK || res.Answer != "edited" || contents(t, out) != "after" {
+		t.Fatalf("a yes runs the tool inline: %+v %v", res, err)
+	}
+	answer, why = false, "not this file"
+	res, err = c.Ask(ctx, "change it again", opts...)
+	if err != nil || res.ExitCode != askx.ExitOK || res.Pending != nil || res.Answer != "not edited" || contents(t, out) != "after" {
+		t.Fatalf("a no leaves it, and the run goes on and does not stop: %+v %v", res, err)
+	}
+	if len(seen) != 2 || seen[0].Kind != "approval" || seen[0].ID == "" || seen[0].Data["tool"] != "edit" || seen[0].Prompt == "" {
+		t.Fatalf("the resolver was given each request, with the tool: %+v", seen)
+	}
+}
+
+func TestS16_13_Library_PriceGivesTheRatesInPlaceOfTheHookAndFallsThroughWhenItCannot(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{Text: "one", Usage: &testkit.Usage{In: 1000, Out: 500}}, testkit.Turn{Text: "two", Usage: &testkit.Usage{In: 1000, Out: 500}})
+	c, _, _ := newClient(t, llm, "default_price: {in: 1, out: 2}")
+	var got askx.Model
+	res, err := c.Ask(context.Background(), "hi", askx.Price(func(m askx.Model) (askx.Rates, bool) {
+		got = m
+		return askx.Rates{In: 2, Out: 10}, true
+	}))
+	want := askx.Model{Provider: "openai", Model: "mock-small", Does: "text", Profile: "m", URL: llm.URL()}
+	if err != nil || got != want || res.USDSource != "hook" || res.USD < 0.0069999 || res.USD > 0.0070001 {
+		t.Fatalf("the function prices the call (usd %v from %q) and is given the model %+v: %+v %v", res.USD, res.USDSource, got, res, err)
+	}
+	// the answer is cached as the hook's is (per provider, model and type), so a model it has not
+	// been asked about is the one that shows what happens when it cannot price
+	res, err = c.Ask(context.Background(), "hi again", askx.ModelID("another-model"), askx.Price(func(askx.Model) (askx.Rates, bool) { return askx.Rates{}, false }))
+	if err != nil || res.USDSource != "default" || res.USD < 0.0019999 || res.USD > 0.0020001 {
+		t.Fatalf("a model it cannot price falls through to the next step: %+v %v", res, err)
+	}
+}
+
+func TestS16_13_Library_AFileGivenToAttachIsTheSameAsAFileGivenToFile(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, say("a pixel"))
+	c, _, work := newClient(t, llm)
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\xff\xfe\x80")
+	path := filepath.Join(work, "px.png")
+	if err := os.WriteFile(path, png, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Ask(context.Background(), "what is this?", askx.Attach(path))
+	if err != nil || res.Answer != "a pixel" || !strings.Contains(fmt.Sprint(llm.Last().Messages()), "data:image/png;base64,") {
+		t.Fatalf("%+v %v", res, err)
 	}
 }

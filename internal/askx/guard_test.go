@@ -10,7 +10,7 @@ import (
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// Layer 2, the optional risk guard (docs/SPEC-NEXT.md section 9). The classifier is a local server
+// Layer 2, the optional risk guard (docs/SPEC.md section 9). The classifier is a local server
 // speaking the System One wire, so what a real backend does with a rating is the ToolNexus part,
 // and what askx does with it is tested here.
 

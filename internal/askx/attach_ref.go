@@ -8,7 +8,7 @@ import (
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// withAttach appends --attach sources after the -f files, in the order given.
+// withAttach appends Attach sources after the -f files, in the order given.
 func withAttach(files, attach []string) []string {
 	out := append([]string{}, files...)
 	for _, a := range attach {
@@ -17,7 +17,7 @@ func withAttach(files, attach []string) []string {
 	return out
 }
 
-// resolveRef resolves an --attach or in-memory reference from the files list.
+// resolveRef resolves an Attach or in-memory reference from the files list.
 func resolveRef(ref string, o IO) (tn.ContentPart, string, error) {
 	if strings.HasPrefix(ref, attachPrefix) {
 		return resolveAttachment(strings.TrimPrefix(ref, attachPrefix), o)

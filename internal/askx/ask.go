@@ -320,6 +320,9 @@ func (r *run) exec(ctx context.Context) {
 		case o.system != "":
 			r.fail(ExitUsage, "a decision has no system prompt to replace: --system is for text calls (the body of a decision agent is its role)")
 			return
+		case len(o.attach) > 0 || len(o.media) > 0:
+			r.fail(ExitUsage, "a decision reads text: an image or a PDF cannot be attached")
+			return
 		}
 	}
 	if r.media != "" {
@@ -333,6 +336,9 @@ func (r *run) exec(ctx context.Context) {
 			return
 		case o.system != "":
 			r.fail(ExitUsage, "%s has no system prompt to replace: --system is for text calls (the body of %s %s agent goes in front of the prompt)", article(r.media)+" "+r.media+" call", article(r.media), r.media)
+			return
+		case len(o.attach) > 0 || len(o.media) > 0:
+			r.fail(ExitUsage, "%s reads text: an image or a PDF cannot be attached", article(r.media)+" "+r.media+" call")
 			return
 		}
 		if err := checkMediaOut(r.media, r.expand(o.out)); err != nil {

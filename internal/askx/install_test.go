@@ -57,3 +57,14 @@ func TestS16_0_Help_TopicsExist(t *testing.T) {
 		t.Error("unknown topic accepted")
 	}
 }
+
+// The embedded help is read by people and by models, so it names no flag, command or file that was
+// removed (the check of milestone M9 in section 18, with the removed surface of section 2).
+func TestS18_M9_HelpMentionsNothingThatWasRemoved(t *testing.T) {
+	help := strings.ToLower(helpText)
+	for _, gone := range removedNames {
+		if strings.Contains(help, gone) {
+			t.Errorf("the help still mentions %q", gone)
+		}
+	}
+}

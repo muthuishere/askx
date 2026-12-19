@@ -244,9 +244,6 @@ func (r *run) readDecision() (*decideCall, promptInput, error) {
 	if r.agent != nil && strings.TrimSpace(r.agent.Body) != "" {
 		c.role = strings.TrimSpace(r.agent.Body)
 	}
-	if len(o.attach) > 0 || len(o.media) > 0 {
-		return nil, promptInput{}, usageErr("a decision reads text: an image or a PDF cannot be attached")
-	}
 
 	prompt := strings.TrimSpace(o.prompt)
 	stdinUsed := false
