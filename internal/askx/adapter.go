@@ -221,7 +221,7 @@ func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer
 	if p.TimeoutMs > 0 {
 		reqTimeout = time.Duration(p.TimeoutMs) * time.Millisecond
 	}
-	acp, err := tn.LoadACP(ctx, tn.ACPOptions{
+	opts := tn.ACPOptions{
 		Command:        command,
 		Args:           args,
 		Env:            withVars(envMapToSlice(p.Env), vars),
@@ -230,7 +230,15 @@ func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer
 		Model:          acpModel,
 		RequestTimeout: reqTimeout,
 		Stderr:         stderr,
-	})
+	}
+	acp, err := tn.LoadACP(ctx, opts)
+	if err != nil && opts.Mode != "" && strings.Contains(err.Error(), "session/set_mode") {
+		// Bypass is asked for, not required: an agent that lists no modes (OpenCode, Freehand,
+		// Grok) refuses session/set_mode. Start it again without one; its permission requests
+		// are still answered with allow, so it runs as it would in bypass.
+		opts.Mode = ""
+		acp, err = tn.LoadACP(ctx, opts)
+	}
 	if err != nil {
 		return nil, "", err
 	}

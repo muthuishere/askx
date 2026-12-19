@@ -65,6 +65,9 @@ type ACPScript struct {
 	// {"files":{NAME: content}}, the content when the prompt arrived ("" for a variable that is not
 	// set or a file that is not there): to prove what a file kept for the process held at that time.
 	Files []string `json:"files,omitempty"`
+	// NoModes makes session/set_mode fail with "method not found", as a real agent that lists
+	// no modes does (OpenCode, Freehand and Grok on 2026-12-19). The call is still logged.
+	NoModes bool `json:"no_modes,omitempty"`
 }
 
 // Proc is the command line that starts this agent.
@@ -72,7 +75,7 @@ func (s ACPScript) Proc(t testing.TB) Proc { return self(t, "acp", s) }
 
 // Config turns the script into the engine's configuration.
 func (s ACPScript) Config() ACPConfig {
-	return ACPConfig{Log: s.Log, Env: s.Env, Files: s.Files, Reply: func(n int, _ string) ACPReply {
+	return ACPConfig{Log: s.Log, Env: s.Env, Files: s.Files, NoModes: s.NoModes, Reply: func(n int, _ string) ACPReply {
 		if len(s.Turns) == 0 {
 			return ACPReply{}
 		}
@@ -96,6 +99,8 @@ type ACPConfig struct {
 	Env []string
 	// Files names environment variables that hold a file path; see ACPScript.Files.
 	Files []string
+	// NoModes: see ACPScript.NoModes.
+	NoModes bool
 }
 
 type rpcMsg struct {
@@ -147,6 +152,11 @@ func ServeACP(in io.Reader, out io.Writer, cfg ACPConfig) {
 			respond(msg.ID, map[string]any{"sessionId": sessionID})
 		case "session/set_mode", "session/set_config_option", "session/set_model":
 			appendLine(cfg.Log, map[string]any{"type": msg.Method, "params": msg.Params})
+			if msg.Method == "session/set_mode" && cfg.NoModes {
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID,
+					"error": map[string]any{"code": -32601, "message": "Method not found"}})
+				continue
+			}
 			respond(msg.ID, map[string]any{})
 		case "session/cancel":
 			appendLine(cfg.Log, map[string]any{"type": "session/cancel", "hasId": len(msg.ID) > 0})
