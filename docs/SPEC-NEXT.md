@@ -66,8 +66,24 @@ askx decide "order by urgency" --rank bug1,bug2,bug3
 cat items.txt | askx decide "is this about billing?" --filter
 ```
 
-Uses `defaults.decision`: a Jev endpoint, or any text profile (askx then enforces the answer
-shape with a schema), so it works with no extra setup.
+Built on the ToolNexus classifier (see section 13). Mapping:
+
+| askx | ToolNexus question | Answer |
+|---|---|---|
+| yes or no | noul | a probability that it is true |
+| `--pick` | choice | one option, with probabilities |
+| `--rank` | score per item, then sorted | an ordering |
+| `--filter` | noul per item, batched | the items that pass |
+
+A yes-or-no answer has three outcomes, not two. ToolNexus bands a probability as yes at 0.8
+or above, no at 0.2 or below, and **unsure** in between. `askx decide` exits 0 for yes, 1 for
+no, and a separate code for unsure, so a script never mistakes "not sure" for "no". The bands
+are configurable.
+
+A `does: decision` profile names a classifier backend: `typesafe`, `openrouter`,
+`cloudflare`, `vercel`, `openai` or `custom`. `defaults.decision` may also point at a text
+profile; askx then gets the answer shape through a schema. That path is uncalibrated (the
+probabilities are not real), and the result says so with `calibrated: false`.
 
 ### Media
 
@@ -265,12 +281,43 @@ Rules:
 - Secure operations: destructive shell commands, writes outside the workdir, and paid
   generation.
 
-How `ask` reaches a person, falling back to deny when no channel exists:
+`ask` is one mechanism, the ToolNexus suspension protocol (section 13), with three ways to
+answer it:
 
-1. a terminal prompt,
-2. an `OnApproval` callback in the library and an `approval_request` event in `--stream`,
-3. stop and resume: exit with a "needs approval" code and an ID, then rerun with
-   `--approve ID` on the same session.
+1. **Terminal:** askx answers the suspension by prompting on the TTY.
+2. **Library and stream:** the caller supplies the resolver (`askx.OnApproval`); `--stream`
+   emits a `pending` event carrying the request before waiting.
+3. **Stop and resume:** with no resolver the run halts with status `pending`. askx exits with
+   a "needs approval" code and prints the request ID; `askx --session S --approve ID` resumes.
+
+With no terminal, no resolver and no session, `ask` behaves as `deny`.
+
+The request and answer use the ToolNexus shapes unchanged
+(`{id, kind, prompt, url, data, expiresAt}` and `{id, ok, data, reason}`), so MCP elicitation
+and ACP permission requests go through the same `approve` setting instead of being
+auto-allowed.
+
+**Resume re-runs work.** ToolNexus re-executes the suspended tool on resume, and a durable
+resume replays the whole turn, so every tool in that turn runs again. askx asks *before* the
+tool runs, which keeps the asked-about call safe, but sibling calls in the same turn can
+repeat. The spec must either run secure calls alone in their turn or accept and document it.
+
+### Optional risk guard
+
+```yaml
+guard: off        # off | on; uses defaults.decision
+```
+
+ToolNexus ships a ToolGuard that rates each tool call on a four-level rubric (harmless,
+reversible, consequential, destructive) and returns allow, ask or deny. When `guard` is on:
+
+- it runs after the fixed rules and can only **raise** a decision (allow to ask, ask to deny),
+  never lower one;
+- a classifier error counts as deny;
+- each check is a decision call charged to the budget and written to the audit record.
+
+ToolNexus is explicit that a classifier interprets and never authorises. The fixed rules
+(deny list, workdir, paid generation) remain the control; the guard is an extra net.
 
 askx is an accident guard, not a sandbox. Isolation is the container's job.
 
@@ -317,4 +364,27 @@ One client holds config, budget, policy and the price function, so nested calls 
 - **Sessions:** whether a follow-up continues the last session by default or only with
   `--session`.
 - **Exit codes:** the code for "needs approval", and the full table.
-- **ToolNexus asks and classifier:** not yet read; the approval design should build on them.
+- **Resume and repeated tool calls:** see section 9.
+- **Resume API:** ToolNexus halts cleanly with status `pending`; the exact call askx uses to
+  resume a stored conversation with an answer has not been traced yet.
+- **Routing:** ToolNexus has agent-router, model-router and is-complete roles. They could pick
+  an agent or the cheapest capable model automatically. Not in scope yet.
+
+## 13. What ToolNexus already provides (read 2026-12-19, v0.32.0, source only, not run)
+
+**Suspension (asks).** Any tool or before-tool hook can return a result carrying a pending
+`Request` of kind `authorization`, `approval` or `input`. The client calls the host's
+`WaitFor` resolver; on an ok `Answer` it re-executes the tool once with the answer attached.
+With no resolver the run halts with status `pending` and the request, instead of hanging.
+Streams emit a `pending` event first. MCP elicitation is bridged to the same two types. ACP
+permission requests have their own `OnPermission` hook and are otherwise auto-allowed.
+
+**Classifier.** A judgment call with typed questions (noul, choice, score) and calibrated
+answers, no free text. Backends: TypeSafe, OpenRouter, Cloudflare, Vercel, OpenAI Decisions,
+custom. Also: a custom function, a static recorded corpus for CI, a record-and-replay tape, an
+answer cache, and batching. An older mode that emulates it over a chat model is deprecated.
+
+**On top of the classifier.** `Ask` (banded answers), `Gate` and `Policy` (rules over answers;
+an uncertain answer escalates as an `input` request rather than deciding), and ready-made
+checks: tool guard, tool and skill relevance, tool-result filter, is-complete, plus role
+prompts for agent routing, model routing and content screening.
