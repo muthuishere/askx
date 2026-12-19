@@ -66,7 +66,7 @@ askx decide "order by urgency" --rank bug1,bug2,bug3
 cat items.txt | askx decide "is this about billing?" --filter
 ```
 
-Built on the ToolNexus classifier (see section 14). Mapping:
+Built on the ToolNexus classifier (see section 15). Mapping:
 
 | askx | ToolNexus question | Answer |
 |---|---|---|
@@ -181,7 +181,7 @@ Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `s
 | `code` | writes JavaScript that calls the tools |
 
 Image, video and decision calls ignore `tools`. Whether a `native` mode (an external CLI
-running its own agent, outside askx policy) survives is open; see section 13.
+running its own agent, outside askx policy) survives is open; see section 14.
 
 ## 7. Composition
 
@@ -287,7 +287,7 @@ not loosen it unless the caller is the user at the top of the run.
 
 ### How `ask` works
 
-`ask` is the ToolNexus suspension protocol (section 14). askx's before-tool hook already
+`ask` is the ToolNexus suspension protocol (section 15). askx's before-tool hook already
 decides allow or deny for every tool call; under `ask` it returns a pending `approval`
 request instead of a denial. The tool has not run at that point. There are two ways it is
 answered.
@@ -316,7 +316,7 @@ askx session approve build REQUEST_ID          # or: askx session decline build 
 - The request ID must match the one stored, so a stale or misrouted approval cannot be
   applied to a different call.
 
-What askx must do to resume correctly, because of how ToolNexus resumes (section 14):
+What askx must do to resume correctly, because of how ToolNexus resumes (section 15):
 
 - ToolNexus does **not** run the tool on a stored-transcript resume. The host supplies the
   output. So on `session approve`, askx runs the approved call itself, under the same workdir and
@@ -335,10 +335,20 @@ What askx must do to resume correctly, because of how ToolNexus resumes (section
 Nothing is executed twice on this path.
 
 MCP elicitation uses the same request and answer types, so it follows the same two paths.
-ACP agents are different: ToolNexus answers their permission requests inline through an
-`OnPermission` hook and auto-allows when none is set. askx sets that hook from `approve`.
-An ACP permission request cannot be stopped and resumed across processes, so with no
-resolver it is denied.
+
+### ACP agents
+
+ACP profiles do not take part in suspend and resume. An ACP session is always started in
+bypass mode and its permission requests are answered with allow, as today. This is a
+deliberate limit for now: an ACP agent keeps its own context, so stopping it in one process
+and resuming it in another is hard to get right.
+
+- The tools askx itself runs for an ACP profile still go through the deny list, workdir
+  rules and audit.
+- `approve: ask` has no effect on what the ACP agent does inside its own session. The audit
+  record marks such runs `approval: bypass (acp)` so this is visible.
+- Under `approve: deny`, an ACP profile still runs. A user who wants strict approval should
+  use an API profile.
 
 ### Optional risk guard
 
@@ -412,20 +422,96 @@ One client holds config, budget, policy and the price function, so nested calls 
 0 to 6 are unchanged from today. `if askx decide ...; then` is true only for yes; no, unsure
 and errors all fall to the else branch, and the code says which.
 
-## 13. Open
+## 13. Tests
+
+The design leans on ToolNexus behaviour that was read from source and not run. Before and
+during the build, a test suite with mock backends pins that behaviour down, so nothing has to
+be rediscovered or redone. No test needs a network, a key or an installed CLI.
+
+### Mocks
+
+| Mock | What it is | Used for |
+|---|---|---|
+| Mock LLM | a local HTTP server that speaks the OpenAI and Anthropic wire formats and replays a script of turns (text, tool calls, usage numbers) | every loop, budget, approval and schema test |
+| Mock ACP | a child process speaking ACP JSON-RPC over stdio, scripted the same way, able to send permission requests | ACP bypass, estimates, warm sessions |
+| Mock CLI | a small executable that prints a scripted answer | unmetered estimates, child-process inheritance |
+| Mock classifier | ToolNexus's static recorded-answers mode | `decide`, the risk guard |
+| Mock media | a ToolNexus custom media client that returns a fixed file and optional usage | image and video, per-unit cost |
+| Mock price hook | a script that returns fixed rates and counts its calls | price order and cache |
+
+askx already has a fake ACP agent and scripted HTTP servers in its tests; these extend them
+into one shared test kit rather than starting over.
+
+### Layer 1: ToolNexus contract tests
+
+These test ToolNexus only. They confirm each claim in section 15 and fail loudly when a
+ToolNexus upgrade changes one.
+
+- A before-tool hook returning a pending request halts the run with status `pending`, the
+  request and the transcript, when no resolver is set.
+- With a resolver and a yes, the tool runs exactly once and the hook is not consulted again.
+- With a resolver and a no, the model receives a declined result and the run continues.
+- `RunWithAnswer` refuses an answer whose ID does not match.
+- `RunWithAnswer` does not run the tool; a yes with no output is an error.
+- A single output lands on the first call of the turn, not the halted one.
+- Results supplied per call ID land on the right calls; a missing one becomes an error result.
+- Sibling calls in the halted turn have already run by the time the run halts.
+- A plain decline marks every call of the turn as declined.
+- Two approval-needing calls in one turn halt one at a time.
+- The same halt and resume work on the Anthropic wire format.
+- An ACP permission request is auto-allowed when no handler is set.
+- Classifier: a yes-or-no answer bands to yes, no and unsure at the documented thresholds;
+  choice and score answers decode; the static mode needs no network.
+- Tool guard: each rubric level maps to allow, ask or deny; a classifier error is deny when
+  set to fail closed.
+- Media: a custom client's file comes back through the typed call and through the
+  `generate_image` tool; reported usage is passed through; "unavailable" falls to the next
+  client.
+
+### Layer 2: askx behaviour tests
+
+One group per spec section, written against the new surface as it is built.
+
+- **Config and profiles (4):** precedence of flag, agent, profile, global; `config get/set`;
+  a project agent cannot define a provider, key, hook or policy.
+- **Agents (5):** `@name` resolution, project over global, `does:` picking the default
+  profile, schema returned in `data`.
+- **Tools (6):** each of `standard`, `none`, `freehand`, `code` gives the model the expected
+  tool list.
+- **Composition (7):** a child process shares the parent's ledger; a child cannot loosen
+  policy; depth past the limit is refused; a shell call to `askx` cannot escape the budget.
+- **Budget (8):** token limit stops at exit 4 with partial usage kept; unmetered backends are
+  estimated and marked; media charges per unit; USD order is reported, hook, profile, default;
+  the hook is cached for `price_ttl` and survives a hook failure; nothing is priced as free.
+- **Approval (9):** deny exits 6; terminal and callback approve inline; stop exits 7 and
+  `session approve` resumes with the tool run once and sibling results intact; decline affects
+  only the declined call; an expired or mismatched ID is refused; ACP runs in bypass and is
+  marked so in the audit record.
+- **Decide (3):** exit 0, 8 and 9; `--pick`, `--rank`, `--filter`; `calibrated: false` on the
+  text-profile fallback.
+- **Audit (10):** the run tree with parent IDs; every decision recorded; keys and base64 never
+  written; an agent cannot disable it.
+- **Server (11):** loopback and token by default; a request can lower but not raise budget and
+  policy; agents listed as MCP tools.
+
+### Rules
+
+- Layer 1 is written first, before any askx code changes. If a test contradicts the spec, the
+  spec is corrected, not the test.
+- Every spec statement about behaviour gets at least one test, named after the section.
+- The suite runs in the existing local gate (`task check`).
+
+## 14. Open
 
 - **Daemon:** whether `askx serve` gets a background mode, or that stays with systemd,
   launchd or a container.
 - **Native mode:** keep an external CLI's own agent as a fifth `tools` value, or drop it.
 - **Sessions:** whether a follow-up continues the last session by default or only with
   `--session`.
-- **Resume on ACP and warm backends:** stop and resume replays a stored transcript. That is
-  checked in the ToolNexus source for API profiles. Whether an ACP agent, which keeps its own
-  context, continues correctly from a replayed transcript in a new process is not verified.
 - **Routing:** ToolNexus has agent-router, model-router and is-complete roles. They could pick
   an agent or the cheapest capable model automatically. Not in scope yet.
 
-## 14. What ToolNexus already provides (read 2026-12-19, v0.32.0, source only, not run)
+## 15. What ToolNexus already provides (read 2026-12-19, v0.32.0, source only, not run)
 
 **Suspension.** Any tool or before-tool hook can return a result carrying a pending `Request`
 (`{id, kind, prompt, url, data, expiresAt}`; kind is `authorization`, `approval`, `input` or
@@ -454,8 +540,8 @@ Details of the stored-transcript path that shape section 9:
 - The run then continues from the transcript with no new user message.
 
 All askx backends, including agent CLIs, ACP and native Devin, run through this same client
-loop, so the hook-raised halt applies to all of them. ACP permission requests are separate:
-an inline `OnPermission` hook, auto-allowed when unset.
+loop. ACP permission requests are separate: an inline `OnPermission` hook, auto-allowed when
+unset. askx leaves ACP in bypass (section 9).
 
 **Classifier.** A judgment call with typed questions (noul, choice, score) and calibrated
 answers, no free text. Backends: TypeSafe, OpenRouter, Cloudflare, Vercel, OpenAI Decisions,
