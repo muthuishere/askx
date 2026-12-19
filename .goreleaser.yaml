@@ -15,17 +15,6 @@ builds:
         goarch: arm64
     ldflags:
       - -s -w -X github.com/muthuishere/askx/internal/askx.Version={{.Version}}
-  - id: jevx
-    main: ./cmd/jevx
-    binary: jevx
-    env: [CGO_ENABLED=0]
-    goos: [darwin, linux, windows]
-    goarch: [amd64, arm64]
-    ignore:
-      - goos: windows
-        goarch: arm64
-    ldflags:
-      - -s -w -X main.version={{.Version}}
 
 archives:
   - formats: [tar.gz]
@@ -52,6 +41,6 @@ homebrew_casks:
       name: homebrew-tap
     url:
       template: "https://example.invalid/askx/{{ .Tag }}/{{ .ArtifactName }}"
-    description: One completion request in, one JSON line out. Built on ToolNexus.
+    description: sh -c for models. One call in, one result out, inside a budget, a policy and an audit trail. Built on ToolNexus.
     caveats: |
       Install the agent skill with: askx install

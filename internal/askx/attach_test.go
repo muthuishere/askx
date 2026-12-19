@@ -99,12 +99,12 @@ func TestLibraryMediaAndAttachments(t *testing.T) {
 	d := t.TempDir()
 	path := filepath.Join(d, "a.png")
 	os.WriteFile(path, pngHead, 0o644)
-	files := withAttach([]string{}, []string{path})
-	inp, err := buildInputWithTemplate("", []string{"describe"}, append(files, memPrefix+"0"), IO{media: []MemMedia{{Name: "mem.png", Data: pngHead}}})
+	files := []string{attachRef(path), memPrefix + "0"}
+	inp, err := buildInput("describe", files, IO{media: []MemMedia{{Name: "mem.png", Data: pngHead}}})
 	if err != nil || !inp.hasMedia || len(inp.parts) != 3 {
 		t.Fatalf("%v parts=%d", err, len(inp.parts))
 	}
-	if _, err := buildInputWithTemplate("", nil, []string{memPrefix + "9"}, IO{}); err == nil {
+	if _, err := buildInput("", []string{memPrefix + "9"}, IO{}); err == nil {
 		t.Error("bad mem ref must error")
 	}
 }

@@ -6,9 +6,17 @@
 
 AskX by Muthuishere is open source (MIT).
 
-**A headless coding-agent CLI and Go library where you choose the model and the harness.** One `profiles.yaml` points AskX at OpenAI-compatible or Anthropic APIs, native Devin, ACP agents (Devin, OpenCode, FreeHand, Grok) or agent CLIs you already have (Codex via `codex exec`, Claude, Gemini, Copilot, OpenCode). Per call, `--coretools` picks the tool harness: standard ToolNexus tools, Freehand or CodeMode. Sessions move between profiles; tools, MCP servers and skills run on the host under AskX policy, with JSON Schema output, fallbacks, budgets and a JSONL audit log.
+**askx is `sh -c` for models.** One call in, one result out, always inside a budget, a policy and an audit trail. The same call works from a terminal, cron, CI, another agent's shell, a server and a Go program.
 
-Built on [ToolNexus](https://github.com/muthuishere/toolnexus) v0.32.0. Single static `CGO_ENABLED=0` binary for macOS and Linux (Windows binaries are built but untested).
+```sh
+askx "summarize this" -f notes.md                       # a direct call, to the default text profile
+askx "draw the auth flow" -o flow.png                   # the type of the output file picks the capability
+askx -p local "..."                                     # a profile of your choice
+askx @reviewer "check this diff"                        # an agent
+askx decide "does this log show a failure?" -f ci.log   # yes, no or unsure, as the exit code
+```
+
+Built on [ToolNexus](https://github.com/muthuishere/toolnexus) v0.32.0. One static `CGO_ENABLED=0` binary for macOS and Linux; Windows builds are cross-compiled and have not been run on Windows.
 
 Docs site: **https://muthuishere.github.io/askx/**
 
@@ -28,174 +36,202 @@ curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -
 
 **Go:**
 ```sh
-go install github.com/muthuishere/askx/cmd/askx@v0.3.0
-```
-(A `go install` build reports a development string in `askx version`; release binaries report `0.3.0`.)
-
-There is no npm package yet.
-
-Then run:
-```sh
-askx init && askx doctor    # auto-discovers Ollama, installed CLIs & API keys
+go install github.com/muthuishere/askx/cmd/askx@latest
 ```
 
-Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`), and Windows (`amd64`, untested) with `checksums.txt` are on the [Releases page](https://github.com/muthuishere/askx/releases/latest).
+This page describes `main`, which replaced the earlier command surface on 2026-12-19. A release made before then has other commands (`askx help` in your binary shows which), and `go install github.com/muthuishere/askx/cmd/askx@main` builds the code this page describes. A `go install` build reports a development string in `askx version`. There is no npm package yet.
 
-## Why AskX
+Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`) and Windows (`amd64`, not run) with `checksums.txt` are on the [Releases page](https://github.com/muthuishere/askx/releases/latest).
 
-- **Model choice:** any profile per call (`-p NAME`): HTTP APIs, local servers, native Devin, ACP agents, agent CLIs. `askx profile sync` adds CLIs installed later.
-- **Harness choice:** `--coretools toolnexus|freehand|codemode|raw|native` per call or per profile (see below).
-- **Portable sessions:** one `--session ID` continues on any profile, with show/rewind/drop/branch/backups/restore.
-- **Host-owned tools and policy:** workdir confinement, destructive-command deny list (exit 6), budgets (exit 4), JSONL audit, whichever backend answers (except `native`).
-- **Scriptable:** plain text, `--json`, `--full`, `--stream-json`, `--schema` with repair, exit codes 0–6, and a Go library.
-
-AskX is headless: one task per call, no interactive TUI. It can use installed agent CLIs such as `claude`, `codex exec` and `opencode` as backends.
-
-## Token usage, cost and budgets
-
-`--full` adds profile, model, turns, wall time, token usage (prompt, completion, total, cached) and tool calls to the JSON answer. API and local-server profiles (`openai`, `anthropic` styles) report tokens; agent CLI, ACP and native Devin profiles report `0` (not available); reasoning tokens are not broken out. Real run (v0.3.0, free local Qwen3.6-35B-A3B on llama.cpp, 2026-12-10):
-
+Then:
 ```sh
-askx profile create qwen-local --style openai --base-url http://127.0.0.1:18180/v1 --model qwen3.6-35b-a3b
-askx -p qwen-local --full --coretools toolnexus "How many lines are in notes.txt? Use a tool, then answer with just the number."
-# {"status":"ok","answer":"3","profile":"qwen-local","model":"qwen3.6-35b-a3b","turns":2,"duration_ms":2020,"usage":{"promptTokens":3465,"completionTokens":33,"totalTokens":3498,"cacheReadTokens":1738},"tool_calls":[{"name":"bash","ok":true,"decision":"allow","command":"wc -l < notes.txt"}]}
+askx init     # finds local servers, agent CLIs and key variables; writes askx.yaml
+askx doctor   # checks every profile without calling a hosted provider
 ```
 
-The same prompt per harness mode (prompt / cached / output tokens): toolnexus 3,465 / 1,738 / 33; freehand 3,709 / 1,789 / 33; codemode 1,875 / 948 / 43; raw 85 / 59 / 42 (no tool, so it only describes the command). One small task, not a ranking.
+## Three nouns
 
-Set `--cost-per-1m-in` / `--cost-per-1m-out` on a profile to get `cost_usd`; `--max-tokens-budget` / `--max-cost` stop a run with exit 4. Every request is also in the JSONL audit log (`askx audit list`). Details: https://muthuishere.github.io/askx/tokens/
+- **profile**: where a call goes: one provider, one key, one model and one type.
+- **agent**: what does the work: one markdown file.
+- **budget**: how much a run may spend, in tokens or USD.
 
-## Quickstart
+Profiles live in `askx.yaml` in `$ASKX_HOME` (default `~/.config/askx`, mode 0600). A key is never stored: a profile names the environment variable that holds it.
 
-Checked 2026-12-10 with the v0.3.0 release binary; profile names come from `askx profile list` on your machine.
-
-```sh
-askx init && askx doctor && askx profile list
-askx -p claude-cli "Reply with exactly the word: ok"
-askx -p codex-cli --attach shot.png "Describe this image in at most six words."
-askx -p claude-cli --session demo "Remember the codeword pelican. Reply with ok."
-askx -p codex-cli  --session demo "What codeword did I give you? One word."   # pelican
-askx -p claude-cli --coretools freehand "count the files in this directory"
-askx profile create local --style openai --base-url http://127.0.0.1:11434/v1 --model qwen3:4b
+```yaml
+defaults: {text: claude}
+profiles:
+  claude: {does: text, provider: anthropic, model: MODEL_ID, key_env: ANTHROPIC_API_KEY}
+  local:  {does: text, provider: openai, url: http://127.0.0.1:11434/v1, model: qwen3:4b}
+  codex:  {does: text, provider: codex-cli}
 ```
 
-More:
+A text profile can be an HTTP API (`openai`, `anthropic`, `devin`), an agent CLI that runs once per call (`claude-cli`, `codex-cli`, `gemini-cli`, `copilot-cli`, `devin-cli`, `opencode-cli`, `freehand-cli`, `cli`) or an ACP agent (`devin-acp`, `opencode-acp`, `freehand-acp`, `claude-acp`, `copilot-acp`, `grok-acp`, `acp`). `askx profile add`, `show`, `test`, `models` and `remove` manage them; `askx help profiles` has the fields.
+
+## Calls
 
 ```sh
-askx "summarize in 3 bullets" -f notes.md                    # plain text answer
-askx --json "summarize in 3 bullets" -f notes.md             # {"status":"ok","answer":"..."}
-askx --full "rename Foo to Bar in src/foo.go"                # JSON with tool calls, usage, timing
-askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "check"
-askx --stream-json -p local "explain this diff"             # clean NDJSON events for CI
-askx -p codex-cli -f screenshot.png "what is on this screen?" # image & PDF attachments
-askx --style devin "rename Foo to Bar in src/foo.go"         # native Devin backend, tools included
-askx -t pr-review -f diff.patch                              # named prompt templates
-askx warm start --ttl 10m                                    # keep ACP/CLI sessions warm
-cat log.txt | askx "what failed?"
+askx "summarize in 3 bullets" -f notes.md                # the answer, nothing else
+askx --json "summarize in 3 bullets" -f notes.md         # one object: answer, data, usage, usd, tool calls, exit code
+cat log.txt | askx "what failed?"                        # piped text is input
 askx "write a README for this package" -f main.go -o README.md
+askx --schema '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}' "is the build green?" -f build.log
+askx --stream "explain this diff" -f diff.patch          # NDJSON events
+askx --session review "start the review"                 # a stored conversation
 ```
 
-## Features
+`-f` takes text, images and PDFs, and may be repeated. `--tools standard|none|freehand|code` picks the tools the model gets (`none` is a plain completion).
 
-- **Unified multi-backend profiles (`~/.config/askx/profiles.yaml`)**: `openai`, `anthropic`, `devin` (native: talks to Devin's own backend in-process with the credentials `devin /login` already stored — no CLI child process), `acp` (warm JSON-RPC stdio via `toolnexus.LoadACP`), and `cli` (presets `claude`, `devin`, `opencode`, `copilot`, `gemini`, or any custom `command` + `args`).
-- **Composable backends**: `devin-cli-grpc` calls Devin's own backend in-process (askx runs the tools, the default), `devin-cli-acp` is the update-proof ACP fallback, `devin-cli` is the one-shot CLI path, and [FreeHand](https://microsoft.github.io/FreeHand/) can drive or be driven (`--style acp --preset freehand`, ACP v1) — see `docs/DEVIN.md` and `docs/FREEHAND.md`.
-- **Style names, soul, coretools**: `devin-acp`, `claude-cli`, ... or your own `styles/*.yaml`; `soul:` system prompt files; `coretools: toolnexus|freehand|raw|native` — see `docs/PROFILES.md`.
-- **Session history**: one `--session ID` works across profiles and harnesses; `askx session show|rewind|drop|branch|restore` with stable message IDs, previews and backups — see `docs/SESSIONS.md`.
-- **Host-owned tools, MCP & skills**: builtins (`read`, `write`, `edit`, `bash`, `grep`, `glob`), `mcp_config`, and `skills_dirs` always run on the host Toolkit under `askx`'s policy hooks — regardless of which backend answers.
-- **Validated structured output (`--schema FILE|JSON`)**: validates against JSON Schema with automatic repair retries across every backend; returns parsed `"data"` in `--json`/`--full`.
-- **Zero-config onboarding**: `askx init` probes local Ollama/OpenAI endpoints, installed CLIs, and standard env vars (storing `key_env` names only, never raw secrets); `askx doctor` checks every profile.
-- **Profile fallback chains**: `fallback: [ollama, claude-cli, openai]` retries on transport/provider/balance errors — never on policy denial (exit 6).
-- **Streaming**: `--stream` (plain text deltas, zero ANSI escapes) and `--stream-json` (typed NDJSON events: `text`, `tool_call`, `tool_result`, `denied`, `done`, `error`).
-- **Multimodal `-f`**: attaches `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, and `.pdf` as structured multimodal parts (including native ACP blocks); base64 payloads are scrubbed from audit logs.
-  Backend support, validation and examples: `docs/IMAGES.md`.
-  `--attach SRC` takes a path, https URL, data URI, `-` (stdin) or `b64:FILE`; library vs CLI: `docs/LIBRARY.md`.
-- **Named templates (`-t NAME`)**: reusable `~/.config/askx/templates/*.md` files with optional YAML frontmatter (`profile`, `schema`, `tools`, `system`, `max_turns`).
-- **Cross-platform warm daemon (`askx warm`)**: keeps local ACP/CLI sessions warm across separate CLI calls over `0600` IPC (Unix socket on macOS/Linux, authenticated loopback TCP on Windows).
-- **Reusable subagent catalog & agent skill export**: annotate profiles/templates with `category`, `description`, `when_to_use`, and `tags`; inspect with `askx catalog [--category CAT]`, render with `askx skill --profile NAME`, and export every annotated profile as a standard `askx-<name>/SKILL.md` via `askx install --subagents` so Claude Code, Devin, Codex, OpenCode and Antigravity can delegate to your specialist subagents.
-- **Guardrails, budgets & audit**: workdir symlink/hardlink confinement, destructive-command deny-list (hard stop exit 6), `--max-tokens-budget` / `--max-cost` (exit 4), and JSONL audit logs with partial usage preserved on aborts.
+**An agent** is one markdown file in `$ASKX_HOME/agents/` or, in a project, `.askx/agents/`:
 
-
-## Harness modes: standard, Freehand, CodeMode
-
-Every profile picks who supplies the built-in tools with `coretools` (profile field, `askx profile create/edit --coretools`, or per call `askx --coretools MODE`; the flag wins). All three modes come from the released ToolNexus Go v0.32.0; askx does not reimplement them. askx policy, permissions, budgets and audit apply to all of them. `--no-tools` drops the harness too.
-
-| mode | what the model gets | choose it when |
-|---|---|---|
-| `toolnexus` (default) | the standard toolkit: bash, read, write, edit, grep, glob, webfetch, question, apply_patch, todowrite, plus MCP and skills | everyday tasks; the safest default; works on weaker models |
-| `freehand` | the standard tools plus a `history` tool, MCP and skills kept; the model prunes its own context | long sessions; strong models |
-| `codemode` | `REPL` and `Poll` tools: the model writes JavaScript (`ops.name(args)`, `print()`) that calls the tools; needs node >= 18 or bun | many dependent tool calls in one turn, loops and filtering over tool output |
-| `raw` | no tools | pure analysis (same as `--no-tools`) |
-| `native` | the external CLI's own agent (cli styles only); askx policy and audit do not cover it | you want Codex/Claude/Devin to do the work itself |
-
-Native CLI abilities (a CLI's own tools, sandbox, memory) are the external program's, not ToolNexus's. Harness modes work on any style, including `cli` and `acp` profiles, because askx runs the tools. Unsupported combinations fail with a config error (exit 3): `native` on a non-cli style, `freehand`/`codemode` on a style file with `tools: none`, codemode without node or bun.
-
-```sh
-askx -p devin-cli-grpc --coretools freehand "find the largest file under src and tell me its size"
-askx -p devin-cli-grpc --coretools codemode --with-mcp mcp.json "call every tool and summarize"
-askx profile create reviewer --style codex-cli --coretools freehand --soul souls/reviewer.md
-askx profile sync            # add profiles for installed agent CLIs
+```markdown
+---
+does: text
+description: Review a diff for bugs
+profile: claude
+schema: {type: object, required: [ok], properties: {ok: {type: boolean}}}
+budget: {tokens: 50k}
+---
+You review diffs. Report only real defects.
 ```
 
-## Go Library
+```sh
+askx @reviewer -f change.patch --json
+```
+
+An agent with a schema is a typed function: the same shape in `data` every time. A project agent can only name a profile that is already in `askx.yaml`, so a repository cannot bring its own provider, key, hook or policy. `askx install` also exports agents as definitions for Claude Code, Codex and OpenCode that run `askx @NAME`.
+
+**A decision** is a yes, no or unsure, given as the exit code (0, 8, 9), or one of a list:
 
 ```sh
-go get github.com/muthuishere/askx@v0.3.0
+askx decide "does this log show a failure?" -f ci.log
+askx decide "which fix is safest?" --pick a.patch,b.patch
+askx decide "order by urgency" --rank bug1,bug2,bug3
+cat items.txt | askx decide "is this about billing?" --filter
+```
+
+**Images and video** come from `-o`: the extension (`.png`, `.mp4`, ...) picks an image or a video profile.
+
+```sh
+askx "a red fox, flat vector" -o fox.png
+askx "a fox runs through snow" -o run.mp4
+```
+
+**One model calling another** goes through the shell: a run with tools is given the askx skill, so a model can run `askx @reviewer "check this diff"` itself. The child joins the run it was started from, so one budget and one policy hold the whole tree, and a child may only tighten them (`askx help composition`).
+
+## Budget
+
+```sh
+askx --budget 200k "..."        # tokens
+askx --budget '$0.50' "..."     # USD
+```
+
+The default is 1m tokens per run, covering every call nested under it. An agent or a profile may lower the budget and never raise it. A limit stops the run with exit 4 and keeps the usage so far. A backend that reports no usage (agent CLIs, ACP) is estimated, and the result says so. USD needs prices, and askx ships none: set `price` on a profile, `default_price`, or a `price_hook`; a call that nothing prices cannot run under a USD limit. `askx config price` shows where each rate came from.
+
+## Safety defaults
+
+These are the defaults:
+
+- `approve: deny`: a tool call that needs a secure operation (a file call outside the workdir, a read as much as a write, or a paid generation) ends the run with exit 6. `--approve ask` asks first; `bypass` allows.
+- Destructive commands (`rm -rf` on `/` or `~`, `sudo`, `curl | sh`, `mkfs`, a fork bomb, ...) are refused before they run, in every mode.
+- Writes stay inside the workdir, symlinks resolved.
+- Every call writes one JSONL record to `$ASKX_HOME/audit/`. Prompt and answer are recorded only with `audit.content: true`. `askx audit` shows the last run as a tree, with what each call spent.
+- A key is never printed or stored, and secrets in recorded commands are redacted.
+- `askx serve` listens on a loopback address and always needs a bearer token.
+
+**This is not a sandbox.** The deny list catches obvious accidents, and `bash` can still change anything the user can. Use `--tools none` or a container for untrusted work. An ACP agent runs its own session in bypass, and the audit record says `bypass (acp)`.
+
+## Server
+
+```sh
+ASKX_SERVE_TOKEN=$(openssl rand -hex 24) askx serve    # 127.0.0.1:7711, until SIGINT or SIGTERM
+```
+
+`POST /v1/ask`, `POST /v1/decide`, `GET /v1/agents`, and `POST /mcp` with one tool per agent (`askx_<agent>`). A request is the same call as the command line makes, under the same policy, and may only lower what the call would have had. A session of an ACP agent keeps one process warm between calls. The address is plain HTTP: put TLS in front of anything that is not loopback.
+
+## Go library
+
+```sh
+go get github.com/muthuishere/askx@latest
 ```
 
 ```go
 import "github.com/muthuishere/askx"
 
-cfg, _ := askx.LoadConfig("")
-cfg.Profiles["local"] = &askx.Profile{
-    BaseURL:  "http://127.0.0.1:11434/v1",
-    Style:    "openai",
-    Model:    "qwen3.5:4b",
-    Fallback: []string{"claude-cli"},
+c, err := askx.New(askx.Budget(200_000)) // reads the same askx.yaml as the command
+if err != nil {
+    log.Fatal(err)
 }
-_ = askx.SaveConfig("", cfg)
+res, err := c.Ask(ctx, "Summarize README.md",
+    askx.File("README.md"),
+    askx.Schema(`{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}`))
+if errors.Is(err, askx.ErrDenied) {
+    // policy refused a tool call
+}
+fmt.Println(res.Answer, res.Data, res.Usage.Total)
 
-res, err := askx.Ask(ctx, askx.Request{
-    Profile:         "local",
-    Prompt:          "Summarize README.md",
-    Schema:          `{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}`,
-    MaxTokensBudget: 25000,
-})
+d, err := c.Decide(ctx, "does this log show a failure?", askx.File("ci.log"))
+// d.ExitCode is askx.ExitOK (yes), askx.ExitNo or askx.ExitUnsure; a no is an answer, not an error
 ```
 
-See [examples/library/main.go](examples/library/main.go).
+A call returns its `Result` whether or not it succeeded, and the error wraps the sentinel of the exit code. Examples: [examples/library](examples/library/main.go), [examples/decide](examples/decide/main.go), [examples/vision](examples/vision/main.go), [examples/codemode](examples/codemode/README.md).
 
-## Agent Skill & Development
+## Exit codes
 
-- Agent skill: [skills/askx/SKILL.md](skills/askx/SKILL.md) (`askx install` installs it into detected coding agents).
-- Local gate: `task check` (`gofmt`, `go vet`, `SKILL.md` sync, `GOOS=windows` + `GOOS=linux` cross-compile, unit tests).
-- Local release build: `task release:snapshot`.
+| code | meaning |
+|---|---|
+| 0 | ok (for `decide`, yes) |
+| 1 | model, endpoint or tool failure |
+| 2 | bad flags or no input |
+| 3 | config or profile problem |
+| 4 | a limit stopped the run |
+| 5 | reading input or writing output failed |
+| 6 | policy denied a tool call |
+| 7 | needs approval |
+| 8 | `decide`: no |
+| 9 | `decide`: unsure |
+
+## What was tested
+
+Checked on 2026-12-19 on Linux: `task check` and `go test -race ./...` pass. Every test runs against scripted mock servers (the OpenAI and Anthropic wires, an ACP agent, a CLI, the ToolNexus classifier, a media client), and the tests are named after the section of [docs/SPEC.md](docs/SPEC.md) they check (`TestS<section>_<Area>_<Claim>`). No test calls a hosted provider, uses a real key or starts an installed agent CLI. The one test that uses the network, for the Devin provider, runs only with `ASKX_DEVIN_LIVE=1` and was not run. Windows is cross-compiled by `task check` and not run.
 
 ## Limitations
-- Image input is not supported on native Devin, `claude-cli` or other text-only CLI adapters (explicit error); `opencode-acp` rejects image blocks upstream (toolnexus#285). OpenAI-compatible and Anthropic image input was checked live on 2026-12-10 (OpenRouter `openai/gpt-4o-mini`, Anthropic API).
-- Windows binaries are built but untested by the author. CodeMode needs node 18+ or bun.
-- Token counts are not available from native Devin.
-- In `native` mode the external CLI runs its own tools; AskX policy and audit do not see them.
-- No performance, benchmark or uniqueness claims are made. `bench/` is an internal engineering script, not a published result.
-- Docs: `docs/PROFILES.md`, `docs/SESSIONS.md`, `docs/IMAGES.md`, `docs/LIBRARY.md`. License: MIT.
+
+- Not a sandbox (above).
+- A one-shot CLI profile cannot stream (exit 3). Images and PDFs cannot be sent with `--stream` (exit 2).
+- An external CLI's own tool turns are not seen by askx, so its token estimate can undercount, and its own tools are not under askx's policy.
+- `--tools code` needs node 18 or later, or bun 1.3.14 or later; without one the call is exit 3.
+- `askx serve` does not serve image or video agents.
+- The Devin provider speaks to an API that is not documented; see [docs/DEVIN.md](docs/DEVIN.md).
+- No performance, benchmark or uniqueness claims are made.
+
+## Development
+
+- Local gate: `task check` (`gofmt`, `go vet`, the `SKILL.md` copies in sync, `GOOS=windows` and `GOOS=linux` cross-compiles, tests).
+- Release build, without publishing: `task release:snapshot`.
+- The specification the code follows: [docs/SPEC.md](docs/SPEC.md). Provider notes: [docs/DEVIN.md](docs/DEVIN.md), [docs/FREEHAND.md](docs/FREEHAND.md).
+- Agent skill: [skills/askx/SKILL.md](skills/askx/SKILL.md). `askx install` installs it into the coding agents it finds.
 
 ## Documentation
 
 https://muthuishere.github.io/askx/ :
 [Quick start](https://muthuishere.github.io/askx/quickstart/) ·
-[Models and profiles](https://muthuishere.github.io/askx/profiles/) ·
-[Harness modes](https://muthuishere.github.io/askx/harness/) ·
-[Sessions](https://muthuishere.github.io/askx/sessions/) ·
-[Attachments](https://muthuishere.github.io/askx/attachments/) ·
-[Tokens, timing and cost](https://muthuishere.github.io/askx/tokens/) ·
+[Profiles](https://muthuishere.github.io/askx/profiles/) ·
+[Agents](https://muthuishere.github.io/askx/agents/) ·
+[Decide](https://muthuishere.github.io/askx/decide/) ·
 [Structured output](https://muthuishere.github.io/askx/structured-output/) ·
-[Tools, MCP and policy](https://muthuishere.github.io/askx/tools/) ·
+[Attachments](https://muthuishere.github.io/askx/attachments/) ·
+[Images and video](https://muthuishere.github.io/askx/media/) ·
+[Sessions](https://muthuishere.github.io/askx/sessions/) ·
+[Tools](https://muthuishere.github.io/askx/tools/) ·
+[Policy and approval](https://muthuishere.github.io/askx/policy/) ·
+[Budget](https://muthuishere.github.io/askx/budget/) ·
+[Audit](https://muthuishere.github.io/askx/audit/) ·
+[Composition](https://muthuishere.github.io/askx/composition/) ·
 [Output and streaming](https://muthuishere.github.io/askx/output/) ·
 [Automation](https://muthuishere.github.io/askx/automation/) ·
-[Harness measurements (self-run)](https://muthuishere.github.io/askx/measurements/) ·
+[Server](https://muthuishere.github.io/askx/serve/) ·
 [Go library](https://muthuishere.github.io/askx/library/) ·
-[JevX](https://muthuishere.github.io/askx/jevx/) ·
 [CLI and exit codes](https://muthuishere.github.io/askx/reference/) ·
 [Limitations](https://muthuishere.github.io/askx/limitations/)
 
-## JevX inside AskX
-The JevX judgement CLI (yes/no, pick, rank, filter) now lives here: `askx jev is|pick|rank|filter|ask ...` (and the `jevx` binary). A profile with `type: jev` points at a Jev endpoint; its `style` is the Jev format (`typesafe` or `cloudflare`). See `docs/JEVX-CONSOLIDATION.md` and `docs/jevx/`.
+License: MIT.

@@ -1,59 +1,92 @@
 ---
-title: Tools, MCP, skills and policy
-description: The tools askx gives the model, adding MCP servers and skills, importing them from other agents, and the permission policy.
+title: Tools and MCP
+description: The four --tools modes and what each gives the model, the profile's MCP servers and skills, and the askx skill.
 ---
 
-## Built-in tools
+`--tools` sets what the model can use while it works on a call. The tools are askx's own: askx runs them, so the [policy](/askx/policy/), the [budget](/askx/budget/) and the [audit record](/askx/audit/) cover each call, whichever provider answers.
 
-ToolNexus built-ins (`read`, `write`, `edit`, `bash`, `grep`, `glob`, ...) are on by default; the model calls one only when the task needs it. They run on your machine, inside askx, whichever backend answers (except `--coretools native`, see [Harness modes](../harness/)).
+## The four modes
 
-| flag | effect |
+```bash
+askx "list the TODO comments under src"                  # standard, the default
+askx --tools none "translate to French: good morning"    # a plain completion
+askx --tools freehand "find the largest file under src and say how big it is"
+askx --tools code "count the lines in every .go file"
+```
+
+| `--tools` | The model gets |
 |---|---|
-| `--no-tools` | completion only |
-| `--no-bash` | tools without the shell |
-| `--disable-tool NAME` | drop one tool |
-| `--with-mcp FILE` | add MCP servers (`mcp.json` with `mcpServers`, the format Claude and ToolNexus write) |
-| `--skills-dir DIR` | add a skills folder |
+| `standard` (default) | `bash`, `read`, `write`, `edit`, `grep`, `glob`, `webfetch`, `apply_patch`, `todowrite`, the `skill` tool, and the profile's MCP tools and skills |
+| `none` | nothing: a plain completion, with no tools and no skill |
+| `freehand` | FreeHand as designed: two tools, `bash` and `history`, and FreeHand's prompt ("You have one tool, bash"). With `history` the model replaces the output of earlier tool calls by short stubs when it no longer needs them. No other builtin, no MCP tools, no skill tool and no media tools: the model does everything through `bash` |
+| `code` | two tools, `REPL` and `Poll`: the model writes JavaScript, and each tool is a function `ops.NAME(args)` inside it (`ops.bash`, `ops.read`, ...); `Poll` collects scripts started with `detach` |
 
-Per profile: `mcp_config:`, `skills_dirs:`, `--disable-tool` / `--enable-tool`, `--tools on|off`. What each [harness mode](../harness/) offers is listed there.
+- The model calls a tool only when the task needs it.
+- `code` runs the script with `node` or `bun`. One of them has to be on `PATH`; without one the call is exit 3.
+- Relative paths, and the working directory of `bash`, are the workdir: where askx runs, or `--workdir DIR`.
+- An image, video or decision call has no tools. It accepts `--tools` and ignores it.
+- A `standard` or `code` call may also be offered `generate_image` and `generate_video`: see [Images and video](/askx/media/). A `freehand` call is not, and a profile's `mcp` and `skills` are not loaded under it.
+- ToolNexus's `question` builtin is not offered: a headless call has nobody to answer it, and askx answers only the approval requests it raises itself.
 
-## MCP tool call (real run)
+Every mode goes through the same policy. In `code` mode each `ops.NAME` call is checked as a call of its own, the deny list included. A call made inside a script cannot be paused, so under `--approve ask` it is denied rather than asked about ([Policy and approval](/askx/policy/)).
 
-A minimal stdio MCP server exposing one tool, `word_count`, added for one call. MCP tools appear to the model as `<server>_<tool>`. Real run on 2026-12-10 with the askx v0.3.0 release binary and a free local model: Qwen3.6-35B-A3B (UD-Q4_K_M GGUF) on llama.cpp `llama-server` b9620, reasoning off. Your numbers will differ.
+## Where the mode is set
+
+| Where | How |
+|---|---|
+| one call | `--tools MODE` |
+| an agent | `tools: MODE` in the agent file (text agents only) |
+| a profile | `tools: MODE`, or `askx profile add ... --tools MODE` (text profiles only) |
+| everything | `tools: MODE` in `askx.yaml`, or `askx config set tools MODE` |
+
+The nearest wins: **flag, then agent, then profile, then `askx.yaml`**. Anything but the four values is refused: exit 2 for the flag, exit 3 in a file.
+
+```bash
+askx agent add reviewer --does text --description "Review a diff for bugs" --tools none \
+  --body "You review diffs. Report only real defects."
+askx @reviewer "check this diff" -f change.patch                  # runs with no tools
+askx --tools standard @reviewer "check this diff" -f change.patch # the flag wins over the agent
+```
+
+## MCP servers and skills
+
+A text profile keeps its MCP servers and skills. They are fields of the profile in `askx.yaml`, not of an agent file, so a repository's agents cannot add a server to the machine.
+
+```yaml
+profiles:
+  claude:
+    does: text
+    provider: anthropic
+    model: MODEL_ID
+    key_env: ANTHROPIC_API_KEY
+    mcp: /home/you/mcp.json      # path to an MCP config file
+    skills: [/home/you/skills]   # folders of skills
+```
+
+Write the full path in `askx.yaml`: askx does not expand `~` there, and a file that is not found is exit 3 for `mcp`. On the command line the shell expands it, so `askx profile add claude ... --mcp ~/mcp.json --skills ~/skills` stores the full path.
+
+**MCP.** `mcp` is the path to a file in the usual format:
 
 ```json
-{"mcpServers":{"demo":{"command":"node","args":["mcp-demo.mjs"]}}}
-```
-```bash
-askx -p qwen-local --full --with-mcp mcp.json "Use the word_count tool to count the words in: the quick brown fox jumps. Answer with just the number."
-```
-```json
-{"status":"ok","answer":"5","profile":"qwen-local","model":"qwen3.6-35b-a3b","turns":2,"duration_ms":2137,"usage":{"promptTokens":3601,"completionTokens":33,"totalTokens":3634,"cacheReadTokens":1806},"tool_calls":[{"name":"demo_word_count","ok":true,"decision":"allow"}]}
+{"mcpServers": {"demo": {"command": "node", "args": ["/home/you/mcp-demo.mjs"], "env": {"DEMO_TOKEN": "${DEMO_TOKEN}"}}}}
 ```
 
-## Import MCP servers and skills from another agent
+- Each tool of a server reaches the model as `SERVER_TOOL`: the tool `word_count` of the server `demo` is `demo_word_count`, and it is listed under that name in `tool_calls`.
+- `${VAR}` in `command`, `args`, `env`, `url` and `cwd` is filled from askx's environment, so the file can hold names and no secret.
+- A server that askx starts as a process is given the variables of the run (`ASKX_RUN_ID` and the rest, see [Composition](/askx/composition/)), so a server that starts askx belongs to the run.
 
-```bash
-askx profile import mine --from claude|codex|devin|mcp [--path FILE] [--skills=false] [--dry-run]
-```
+**Skills.** Each entry of `skills` is a folder holding skills, one folder to a skill, each with a `SKILL.md` whose frontmatter gives a `name` and a `description`. The system prompt lists every skill by name and description; the model loads the text of one with the `skill` tool when a task matches.
 
-Copies MCP servers into `$ASKX_HOME/mcp/NAME.json` and adds the agent's skills folder. Model, provider and account settings are never copied. Secret-looking env entries are dropped and secret headers become `${VAR}` references; the report lists them under `dropped` and `env_needed`.
+Both need tools: `--tools none` gives the model neither. They are for text profiles only.
 
-## Permission policy
+## The askx skill
 
-- File tools (`write`, `edit`, `apply_patch`, `notebook_edit` and any tool marked destructive) are confined to the workdir (default: where askx runs; `--workdir DIR` changes it), with symlinks resolved.
-- `bash` is allowed by default; a profile can set `--bash deny`.
-- Destructive commands are refused before they run: `rm -rf` on `/` or `~`, `sudo`/`doas`/`su`, `curl | sh`, `mkfs`, `dd of=/dev/...`, fork bombs, recursive `chmod`/`chown` on `/`, `shutdown`/`reboot`. Profiles can add regexes (`--deny-command`) or turn the built-in list off (`--default-deny off`).
-- A denial stops the run at once with exit `6` and is recorded in the audit. It never triggers a fallback profile.
+Every run that has tools is given one more skill, `askx`. It costs one line in the system prompt until the model needs it. Under `freehand` there is no skill tool, so the line itself tells the model to run `askx help composition` and `askx agent list` with `bash`. When the model loads it, it reads how to call another model or an agent through the shell, `askx @reviewer "check this diff"`, what the exit codes mean, and the rules for a call made inside a run. What it loads ends with the agents visible from the workdir, one line each from the agent's `description`; past 30 agents it says to run `askx agent list`.
 
-```bash
-askx -p qwen-local --json "Call the bash tool with exactly this command and nothing else: sudo -n true"
-# exit 6
-{"status":"error","error":"policy denied: denied command (privilege escalation)","denied":[{"tool":"bash","reason":"denied command (privilege escalation)"}]}
-```
+`--tools none` has no shell and no skill, so it cannot call anything else. The same skill is what `askx install` writes into Claude Code and Codex. How a call from the shell joins the run it came from is on [Composition](/askx/composition/).
 
-**This is not a sandbox.** The deny list catches obvious accidents; `bash` can still change anything your user can. Use `--no-bash` or a container for untrusted work.
+## Agent programs as providers
 
-## Fallback chains
+A `cli` or `acp` provider is an agent program. askx still offers it the tools above and runs them, but the program may also use tools of its own that askx does not see: an ACP session starts in bypass, and for a CLI that runs its own tool turns askx sees only the prompt and the final answer. See [Policy and approval](/askx/policy/) and [Budget and cost](/askx/budget/). `--tools freehand` is the harness described above; `freehand-acp` and `freehand-cli` are providers that run the FreeHand program itself.
 
-`fallback: [p2, p3]` on a profile (or `--fallback p2,p3`) moves to the next profile on connection errors, timeouts, HTTP 429/5xx or adapter errors. It never falls back on policy denial (6), usage (2), config (3) or I/O (5) errors. Unknown or circular targets fail with exit `3` before any model call. Attempts are listed in `fallback_attempts`.
+Checked on 2026-12-19 against scripted local endpoints and a local stand-in MCP server, with no hosted provider: the tool list each mode sends, the precedence above, and the MCP tool names. Tests: `TestS6_Tools_*`, `TestS7_Skill_*`.

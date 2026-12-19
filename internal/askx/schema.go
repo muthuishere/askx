@@ -8,19 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
-	tn "github.com/muthuishere/toolnexus/golang"
 )
-
-func addUsage(a any, b tn.Usage) tn.Usage {
-	cur, _ := a.(tn.Usage)
-	return tn.Usage{
-		PromptTokens:     cur.PromptTokens + b.PromptTokens,
-		CompletionTokens: cur.CompletionTokens + b.CompletionTokens,
-		TotalTokens:      cur.TotalTokens + b.TotalTokens,
-		CacheReadTokens:  cur.CacheReadTokens + b.CacheReadTokens,
-		CacheWriteTokens: cur.CacheWriteTokens + b.CacheWriteTokens,
-	}
-}
 
 type loadedSchema struct {
 	raw      string

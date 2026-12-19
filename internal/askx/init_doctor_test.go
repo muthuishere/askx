@@ -9,27 +9,31 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
-func TestInitDiscoveryPreservesExistingAndNeverStoresSecrets(t *testing.T) {
-	// Mock Ollama /v1/models server
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// ioFor is an IO that captures output and reads variables from a map.
+func ioFor(vars map[string]string) (IO, *bytes.Buffer, *bytes.Buffer) {
+	var so, se bytes.Buffer
+	return IO{Stdin: strings.NewReader(""), Stdout: &so, Stderr: &se, Env: func(k string) string { return vars[k] }}, &so, &se
+}
+
+func TestS16_0_Init_FindsWhatIsOnTheMachineAndNeverStoresASecret(t *testing.T) {
+	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {
-			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `{"object":"list","data":[{"id":"qwen3.5:4b"}]}`)
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
 	}))
-	defer srv.Close()
+	defer ollama.Close()
 
-	homeDir := t.TempDir()
-	envMap := map[string]string{
-		"ASKX_HOME":      homeDir,
-		"OPENAI_API_KEY": "sk-super-secret-value-never-write",
-	}
+	home := t.TempDir()
+	vars := map[string]string{"ASKX_HOME": home, "OPENAI_API_KEY": "sk-super-secret-value-never-write"}
 	deps := initDeps{
 		lookPath: func(bin string) (string, error) {
 			if bin == "claude" || bin == "devin" {
@@ -38,95 +42,125 @@ func TestInitDiscoveryPreservesExistingAndNeverStoresSecrets(t *testing.T) {
 			return "", fmt.Errorf("not found")
 		},
 		probeModels: probeOpenAIModels,
+		ollamaURL:   ollama.URL + "/v1",
+		localURL:    "http://127.0.0.1:1/v1",
+	}
+	o, so, se := ioFor(vars)
+	if code := runInit(o, deps); code != ExitOK {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, so, se)
 	}
 
-	var outBuf, errBuf bytes.Buffer
-	code := runInit([]string{"--ollama-url", srv.URL + "/v1", "--local-url", "http://127.0.0.1:1/v1"}, IO{
-		Stdout: &outBuf,
-		Stderr: &errBuf,
-		Env:    func(k string) string { return envMap[k] },
-	}, deps)
-	if code != ExitOK {
-		t.Fatalf("runInit failed: code=%d stdout=%q stderr=%q", code, outBuf.String(), errBuf.String())
-	}
-
-	// Verify profiles.yaml was created and contains NO secret value
-	raw, err := os.ReadFile(filepath.Join(homeDir, "profiles.yaml"))
-	if err != nil {
-		t.Fatalf("read profiles.yaml: %v", err)
-	}
-	if strings.Contains(string(raw), "sk-super-secret-value-never-write") {
-		t.Fatalf("raw API key leaked into profiles.yaml: %s", string(raw))
-	}
-	if !strings.Contains(string(raw), "key_env: OPENAI_API_KEY") {
-		t.Fatalf("expected key_env: OPENAI_API_KEY in profiles.yaml: %s", string(raw))
-	}
-
-	cfg, err := loadConfig(homeDir)
+	raw, err := os.ReadFile(configPath(home))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DefaultProfile != "ollama" {
-		t.Fatalf("expected default ollama, got %q", cfg.DefaultProfile)
+	if strings.Contains(string(raw), "sk-super-secret-value-never-write") || !strings.Contains(string(raw), "key_env: OPENAI_API_KEY") {
+		t.Fatalf("only the variable's name is stored:\n%s", raw)
 	}
-	for _, want := range []string{"ollama", "devin-cli", "devin-cli-acp", "devin-cli-grpc", "claude-cli", "openai"} {
-		if cfg.Profiles[want] == nil {
-			t.Fatalf("missing discovered profile %q in %v", want, cfg.names())
+	if runtime.GOOS != "windows" {
+		if st, _ := os.Stat(configPath(home)); st.Mode().Perm() != 0o600 {
+			t.Fatalf("askx.yaml mode = %v, want 0600", st.Mode().Perm())
 		}
 	}
-
-	// Customize ollama model and re-run init without --force: must preserve customization
-	cfg.Profiles["ollama"].Model = "custom-model"
-	if err := saveConfig(homeDir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	outBuf.Reset()
-	code = runInit([]string{"--ollama-url", srv.URL + "/v1", "--local-url", "http://127.0.0.1:1/v1"}, IO{
-		Stdout: &outBuf,
-		Stderr: &errBuf,
-		Env:    func(k string) string { return envMap[k] },
-	}, deps)
-	if code != ExitOK {
-		t.Fatalf("re-run init failed: code=%d", code)
-	}
-	cfg2, err := loadConfig(homeDir)
+	cfg, err := loadConfig(home)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if cfg.Defaults.Text != "ollama" {
+		t.Fatalf("the first thing found is the default text profile, got %q", cfg.Defaults.Text)
+	}
+	for _, want := range []string{"ollama", "devin", "devin-acp", "devin-cli", "claude-cli", "openai"} {
+		if cfg.Profiles[want] == nil {
+			t.Fatalf("profile %q was not found: have %v", want, cfg.names())
+		}
+	}
+	if p := cfg.Profiles["ollama"]; p.Provider != "openai" || p.URL != ollama.URL+"/v1" || p.Model != "qwen3.5:4b" {
+		t.Fatalf("ollama = %+v", p)
+	}
+
+	// init is additive: a second run never overwrites what the user changed
+	if err := editConfig(home, func(root *yaml.Node) error {
+		ps, _ := ensureMap(root, "profiles")
+		ol := mapGet(ps, "ollama")
+		mapSet(ol, "model", yamlValue("custom-model"))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	o2, _, _ := ioFor(vars)
+	if code := runInit(o2, deps); code != ExitOK {
+		t.Fatalf("second init: %d", code)
+	}
+	cfg2, _ := loadConfig(home)
 	if cfg2.Profiles["ollama"].Model != "custom-model" {
-		t.Fatalf("init overwrote existing profile without --force: got %q", cfg2.Profiles["ollama"].Model)
+		t.Fatalf("init overwrote a profile: %q", cfg2.Profiles["ollama"].Model)
 	}
 }
 
-func TestDoctorHealthyAndFailingChecks(t *testing.T) {
+func TestS16_0_Init_WithNothingFoundWritesOneStarterProfile(t *testing.T) {
+	home := t.TempDir()
+	deps := initDeps{
+		lookPath:    func(string) (string, error) { return "", fmt.Errorf("not found") },
+		probeModels: func(context.Context, string) ([]string, error) { return nil, fmt.Errorf("refused") },
+		ollamaURL:   "http://127.0.0.1:1/v1", localURL: "http://127.0.0.1:1/v1",
+	}
+	o, so, _ := ioFor(map[string]string{"ASKX_HOME": home})
+	if code := runInit(o, deps); code != ExitOK {
+		t.Fatalf("%d %s", code, so)
+	}
+	cfg, err := loadConfig(home)
+	if err != nil || len(cfg.Profiles) != 1 || cfg.Defaults.Text != "local" {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+}
+
+func TestS16_1_Init_WritesAskxYamlAndLeavesAnOldProfilesYamlAlone(t *testing.T) {
+	home := t.TempDir()
+	old := filepath.Join(home, "profiles.yaml")
+	os.WriteFile(old, []byte("profiles: {}\n"), 0o600)
+	deps := initDeps{
+		lookPath:    func(string) (string, error) { return "", fmt.Errorf("not found") },
+		probeModels: func(context.Context, string) ([]string, error) { return nil, fmt.Errorf("refused") },
+	}
+	o, so, _ := ioFor(map[string]string{"ASKX_HOME": home})
+	if code := runInit(o, deps); code != ExitOK {
+		t.Fatalf("%d %s", code, so)
+	}
+	if b, _ := os.ReadFile(old); string(b) != "profiles: {}\n" {
+		t.Fatalf("profiles.yaml is not migrated or edited: %q", b)
+	}
+	if _, err := os.Stat(configPath(home)); err != nil {
+		t.Fatal("askx.yaml was not written")
+	}
+}
+
+func TestS16_0_Init_TakesNoArguments(t *testing.T) {
+	e := newEnv(t)
+	if o := e.run("", "init", "--force"); o.code != ExitUsage {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestS16_0_Doctor_ChecksEveryProfileWithoutCallingAProvider(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"object":"list","data":[{"id":"local-m"}]}`)
 	}))
 	defer srv.Close()
 
-	homeDir := t.TempDir()
-	mcpFile := filepath.Join(homeDir, "mcp.json")
-	if err := os.WriteFile(mcpFile, []byte(`{"mcpServers":{}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	skillsDir := filepath.Join(homeDir, "skills")
-	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	home := t.TempDir()
+	mcp := filepath.Join(home, "mcp.json")
+	os.WriteFile(mcp, []byte(`{"mcpServers":{}}`), 0o600)
+	skills := filepath.Join(home, "skills")
+	os.MkdirAll(skills, 0o755)
+	cfg := fmt.Sprintf(`defaults: {text: local}
+profiles:
+  local: {does: text, provider: openai, url: %s/v1, model: local-m, mcp: %q, skills: [%q]}
+  claude-cli: {does: text, provider: claude-cli}
+  openai: {does: text, provider: openai, url: https://api.openai.com/v1, model: gpt-4o-mini, key_env: OPENAI_API_KEY}
+`, srv.URL, mcp, skills)
+	os.WriteFile(configPath(home), []byte(cfg), 0o600)
 
-	// 1. All healthy
-	cfg := &Config{
-		DefaultProfile: "local",
-		Profiles: map[string]*Profile{
-			"local":      {BaseURL: srv.URL + "/v1", Style: "openai", Model: "local-m", McpConfig: mcpFile, SkillsDirs: []string{skillsDir}},
-			"claude-cli": {Style: "cli", Preset: "claude"},
-			"openai":     {BaseURL: "https://api.openai.com/v1", Style: "openai", Model: "gpt-4o-mini", KeyEnv: "OPENAI_API_KEY"},
-		},
-	}
-	if err := saveConfig(homeDir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	deps := initDeps{
+	healthy := initDeps{
 		lookPath: func(bin string) (string, error) {
 			if bin == "claude" {
 				return "/usr/local/bin/claude", nil
@@ -135,69 +169,47 @@ func TestDoctorHealthyAndFailingChecks(t *testing.T) {
 		},
 		probeModels: probeOpenAIModels,
 	}
-	var outBuf, errBuf bytes.Buffer
-	code := runDoctor(nil, IO{
-		Stdout: &outBuf,
-		Stderr: &errBuf,
-		Env: func(k string) string {
-			if k == "ASKX_HOME" {
-				return homeDir
-			}
-			if k == "OPENAI_API_KEY" {
-				return "set"
-			}
-			return ""
-		},
-	}, deps)
-	if code != ExitOK {
-		t.Fatalf("expected healthy doctor ExitOK, got %d stdout=%s", code, outBuf.String())
+	o, so, se := ioFor(map[string]string{"ASKX_HOME": home, "OPENAI_API_KEY": "set"})
+	if code := runDoctor(o, healthy); code != ExitOK {
+		t.Fatalf("a healthy setup is exit 0: %d %s %s", code, so, se)
 	}
 
-	// 2. Failing checks: unreachable local server, missing binary, unset key_env, missing mcp_config
-	cfgBad := &Config{
-		DefaultProfile: "bad-local",
-		Profiles: map[string]*Profile{
-			"bad-local":  {BaseURL: "http://127.0.0.1:1/v1", Style: "openai", Model: "m"},
-			"bad-acp":    {Style: "acp", Preset: "devin"},
-			"bad-hosted": {BaseURL: "https://api.openai.com/v1", Style: "openai", Model: "gpt-4o-mini", KeyEnv: "UNSET_KEY_XYZ", McpConfig: filepath.Join(homeDir, "nope.json")},
-		},
+	bad := fmt.Sprintf(`defaults: {text: bad-local}
+profiles:
+  bad-local: {does: text, provider: openai, url: "http://127.0.0.1:1/v1", model: m}
+  bad-acp: {does: text, provider: devin-acp}
+  bad-hosted: {does: text, provider: openai, url: https://api.openai.com/v1, model: gpt-4o-mini, key_env: UNSET_KEY_XYZ, mcp: %q}
+`, filepath.Join(home, "nope.json"))
+	os.WriteFile(configPath(home), []byte(bad), 0o600)
+	failing := initDeps{
+		lookPath:    func(string) (string, error) { return "", fmt.Errorf("not found") },
+		probeModels: func(context.Context, string) ([]string, error) { return nil, fmt.Errorf("connection refused") },
 	}
-	if err := saveConfig(homeDir, cfgBad); err != nil {
-		t.Fatal(err)
-	}
-	outBuf.Reset()
-	depsFail := initDeps{
-		lookPath: func(string) (string, error) { return "", fmt.Errorf("not found") },
-		probeModels: func(context.Context, string) ([]string, error) {
-			return nil, fmt.Errorf("connection refused")
-		},
-	}
-	code = runDoctor(nil, IO{
-		Stdout: &outBuf,
-		Stderr: &errBuf,
-		Env: func(k string) string {
-			if k == "ASKX_HOME" {
-				return homeDir
-			}
-			return ""
-		},
-	}, depsFail)
-	if code != ExitConfig {
-		t.Fatalf("expected failing doctor ExitConfig, got %d stdout=%s", code, outBuf.String())
+	o2, so2, _ := ioFor(map[string]string{"ASKX_HOME": home})
+	if code := runDoctor(o2, failing); code != ExitConfig {
+		t.Fatalf("a problem is exit 3: %d %s", code, so2)
 	}
 	var rep struct {
 		Healthy bool          `json:"healthy"`
 		Checks  []doctorCheck `json:"checks"`
 	}
-	if err := json.Unmarshal(outBuf.Bytes(), &rep); err != nil {
-		t.Fatalf("unmarshal doctor output: %v (%s)", err, outBuf.String())
-	}
-	if rep.Healthy || len(rep.Checks) != 3 {
-		t.Fatalf("unexpected doctor report: %#v", rep)
+	if err := json.Unmarshal(so2.Bytes(), &rep); err != nil || rep.Healthy || len(rep.Checks) != 3 {
+		t.Fatalf("%v %+v", err, rep)
 	}
 	for _, c := range rep.Checks {
 		if c.OK || len(c.Problems) == 0 || c.Fix == "" {
-			t.Fatalf("expected failed check with problem + fix hint, got %#v", c)
+			t.Fatalf("each failed check names the problem and a fix: %+v", c)
 		}
+	}
+}
+
+func TestS16_0_Doctor_NoProfilesIsExit3AndSaysAskxInit(t *testing.T) {
+	e := newEnv(t)
+	o := e.run("", "doctor")
+	if o.code != ExitConfig || !strings.Contains(o.stdout+o.stderr, "askx init") {
+		t.Fatalf("%+v", o)
+	}
+	if o := e.run("", "doctor", "extra"); o.code != ExitUsage {
+		t.Fatalf("%+v", o)
 	}
 }

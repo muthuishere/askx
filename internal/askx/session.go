@@ -21,10 +21,15 @@ func sessionCmd(args []string, o IO) int {
 	if err != nil {
 		return fail(o, ExitConfig, "session store: %v", err)
 	}
+	if len(args) > 1 && isPendingID(args[1]) && args[0] != "approve" && args[0] != "decline" {
+		return fail(o, ExitUsage, "%q is not a session: %v", args[1], checkSessionName(args[1]))
+	}
 	if code, ok := sessionHistCmd(args, o); ok {
 		return code
 	}
 	switch args[0] {
+	case "approve", "decline":
+		return sessionAnswerCmd(args[0], args[1:], o)
 	case "path":
 		return out(o, map[string]any{"status": "ok", "dir": sessionDir(h)})
 	case "list":
@@ -45,6 +50,9 @@ func sessionCmd(args []string, o IO) int {
 		}
 		var outList []sess
 		for _, it := range items {
+			if isPendingID(it.ID) { // the request of a stopped run, not a conversation
+				continue
+			}
 			s := sess{ID: it.ID, UpdatedAt: it.UpdatedAt.UTC().Format(time.RFC3339)}
 			if long {
 				msgs, err := st.Get(it.ID)
@@ -63,10 +71,11 @@ func sessionCmd(args []string, o IO) int {
 		if len(args) < 2 {
 			return fail(o, ExitUsage, "usage: askx session delete SESSION_ID")
 		}
+		deletePending(h, args[1]) // a request that was waiting in it goes with it
 		if err := st.Delete(args[1]); err != nil {
 			return fail(o, ExitIO, "delete session: %v", err)
 		}
 		return out(o, map[string]any{"status": "ok", "deleted": args[1]})
 	}
-	return fail(o, ExitUsage, "unknown: askx session %s (list|show|rewind|drop|branch|backups|restore|delete|path)", args[0])
+	return fail(o, ExitUsage, "unknown: askx session %s (list|show|messages|rewind|drop|branch|backups|restore|delete|remove|approve|decline|path)", args[0])
 }

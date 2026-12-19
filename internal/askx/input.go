@@ -72,15 +72,11 @@ func (p promptInput) auditPrompt() string {
 	return strings.Join(sections, "\n\n")
 }
 
-// buildInput assembles positional prompt words, -f FILE attachments (both text
-// and multimodal images/PDFs in exact input order), and optional piped stdin.
-func buildInput(pos []string, files []string, o IO) (promptInput, error) {
-	return buildInputWithTemplate("", pos, files, o)
-}
-
-// buildInputWithTemplate prepends an optional template body before positional
-// prompt words, -f FILE attachments (text + multimodal), and piped stdin.
-func buildInputWithTemplate(tplBody string, pos []string, files []string, o IO) (promptInput, error) {
+// buildInput assembles the prompt, the -f files (text and multimodal, in the order given) and
+// piped stdin into one input. A file named - is stdin: media when its bytes are an image or a
+// PDF (or a data: URI), text otherwise. Stdin that no -f - consumed is the prompt when there is
+// none, and a <stdin> section when there is one.
+func buildInput(prompt string, files []string, o IO) (promptInput, error) {
 	var inp promptInput
 	var buf strings.Builder
 
@@ -92,19 +88,49 @@ func buildInputWithTemplate(tplBody string, pos []string, files []string, o IO) 
 		buf.Reset()
 	}
 
-	tplBody = strings.TrimSpace(tplBody)
-	userPos := strings.TrimSpace(strings.Join(pos, " "))
-	if tplBody != "" {
-		buf.WriteString(tplBody)
-		if userPos != "" {
-			buf.WriteString("\n\n")
-			buf.WriteString(userPos)
+	if prompt = strings.TrimSpace(prompt); prompt != "" {
+		buf.WriteString(prompt)
+	}
+
+	stdinUsed := false
+	readStdin := func() ([]byte, error) {
+		stdinUsed = true
+		if o.Stdin == nil {
+			return nil, fmt.Errorf("-f -: no stdin available")
 		}
-	} else if joined := strings.Join(pos, " "); joined != "" {
-		buf.WriteString(joined)
+		b, err := io.ReadAll(io.LimitReader(o.Stdin, 2*maxMediaBytes()+1))
+		if err != nil {
+			return nil, fmt.Errorf("read stdin: %v", err)
+		}
+		return b, nil
 	}
 
 	for _, p := range files {
+		if p == "-" {
+			if stdinUsed {
+				return promptInput{}, fmt.Errorf("-f - can be given once")
+			}
+			data, err := readStdin()
+			if err != nil {
+				return promptInput{}, err
+			}
+			if len(data) == 0 {
+				return promptInput{}, fmt.Errorf("read stdin: empty")
+			}
+			if sniffMIME(data[:min(len(data), 16)]) != "" || strings.HasPrefix(strings.TrimSpace(string(data[:min(len(data), 8)])), "data:") {
+				part, err := decodeInlineMedia(data, "stdin")
+				if err != nil {
+					return promptInput{}, err
+				}
+				flushText()
+				inp.parts = append(inp.parts, part)
+				inp.partLabels = append(inp.partLabels, "stdin")
+				inp.hasMedia = true
+				continue
+			}
+			fmt.Fprintf(&buf, "\n\n<stdin>\n%s\n</stdin>", strings.TrimSpace(string(data)))
+			continue
+		}
 		if strings.HasPrefix(p, attachPrefix) || strings.HasPrefix(p, memPrefix) {
 			part, label, err := resolveRef(p, o)
 			if err != nil {
@@ -134,7 +160,7 @@ func buildInputWithTemplate(tplBody string, pos []string, files []string, o IO) 
 		fmt.Fprintf(&buf, "\n\n<file path=%q>\n%s\n</file>", p, data)
 	}
 
-	if o.StdinPiped && o.Stdin != nil {
+	if o.StdinPiped && o.Stdin != nil && !stdinUsed {
 		data, err := io.ReadAll(o.Stdin)
 		if err != nil {
 			return promptInput{}, fmt.Errorf("read stdin: %v", err)

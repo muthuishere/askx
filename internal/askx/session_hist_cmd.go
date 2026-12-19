@@ -11,11 +11,11 @@ func sessionHistCmd(args []string, o IO) (int, bool) {
 	verb := args[0]
 	fs := flag.NewFlagSet("session "+verb, flag.ContinueOnError)
 	fs.SetOutput(o.Stderr)
-	var yes, full bool
+	var yes, whole bool
 	var turn, to, backup string
 	var ids multi
 	fs.BoolVar(&yes, "yes", false, "apply the edit (without it the command only previews)")
-	fs.BoolVar(&full, "full", false, "show whole message text")
+	fs.BoolVar(&whole, "whole", false, "show whole message text (default: the first 200 characters of each)")
 	fs.StringVar(&turn, "turn", "", "turn number or message ID")
 	fs.StringVar(&to, "to", "", "branch: copy only turns up to this turn or message ID")
 	fs.StringVar(&backup, "backup", "", "restore: backup name (default newest)")
@@ -47,7 +47,7 @@ func sessionHistCmd(args []string, o IO) (int, bool) {
 		if err != nil {
 			return fail2(err)
 		}
-		if !full {
+		if !whole {
 			for i := range msgs {
 				if r := []rune(msgs[i].Text); len(r) > 200 {
 					msgs[i].Text = string(r[:200]) + "..."

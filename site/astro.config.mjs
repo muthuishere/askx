@@ -15,7 +15,7 @@ export default defineConfig({
 		starlight({
 			title: 'askx',
 			description:
-				'Headless coding-agent CLI and Go library: choose the model or agent per call (OpenAI-compatible and Anthropic APIs, Devin, ACP agents, Codex, Claude, OpenCode and other CLIs) and the tool harness (standard, Freehand, CodeMode).',
+				'Go CLI and library for calling models: one call in, one result out, inside a budget, a policy and an audit trail. A call can be direct, run an agent defined in a markdown file, decide yes, no or unsure, or write an image or a video.',
 			head: [
 				{
 					tag: 'script',
@@ -30,7 +30,7 @@ export default defineConfig({
 				starlightLlmsTxt({
 					projectName: 'askx',
 					description:
-						'AskX (MIT): a headless coding-agent CLI and Go library on ToolNexus. One profiles.yaml for OpenAI-compatible and Anthropic APIs, native Devin, ACP agents and agent CLIs; per-call harness modes (toolnexus, freehand, codemode, raw, native); portable sessions; image/PDF attachments; JSON Schema output; fallbacks, budgets, policy and audit. Token usage and cost in --full output for API profiles.',
+						'askx (MIT) is a Go CLI and library built on ToolNexus: one call in, one result out, inside a token or USD budget, an approval policy and an always-on audit log. Profiles in one askx.yaml name the provider, key variable and model for text, image, video and decision calls; agents are markdown files called as askx @name; askx serve answers over HTTP and MCP.',
 				}),
 			],
 			customCss: [
@@ -50,38 +50,43 @@ export default defineConfig({
 					label: 'Start',
 					items: [
 						{ label: 'Quick start', slug: 'quickstart' },
-						{ label: 'Providers and models', slug: 'profiles' },
+						{ label: 'Profiles and providers', slug: 'profiles' },
 					],
 				},
 				{
-					label: 'LLM capabilities',
+					label: 'Calls',
 					items: [
-						{ label: 'Harness modes', slug: 'harness' },
-						{ label: 'Tokens, timing and cost', slug: 'tokens' },
+						{ label: 'Agents', slug: 'agents' },
+						{ label: 'Decide', slug: 'decide' },
 						{ label: 'Structured output', slug: 'structured-output' },
-						{ label: 'Tools, MCP and policy', slug: 'tools' },
-						{ label: 'Output, streaming and audit', slug: 'output' },
+						{ label: 'Attachments', slug: 'attachments' },
+						{ label: 'Images and video', slug: 'media' },
+						{ label: 'Sessions', slug: 'sessions' },
+					],
+				},
+				{
+					label: 'Safety',
+					items: [
+						{ label: 'Tools and MCP', slug: 'tools' },
+						{ label: 'Policy and approval', slug: 'policy' },
+						{ label: 'Budget and cost', slug: 'budget' },
+						{ label: 'Audit', slug: 'audit' },
 					],
 				},
 				{
 					label: 'Working with askx',
 					items: [
-						{ label: 'Sessions', slug: 'sessions' },
-						{ label: 'Attachments', slug: 'attachments' },
+						{ label: 'Composition', slug: 'composition' },
+						{ label: 'Output and streaming', slug: 'output' },
 						{ label: 'Automation and scripting', slug: 'automation' },
+						{ label: 'Server and MCP', slug: 'serve' },
 						{ label: 'Go library', slug: 'library' },
-						{ label: 'JevX judgements', slug: 'jevx' },
-						{ label: 'Reusable subagent skills', slug: 'subagents' },
 					],
-				},
-				{
-					label: 'Measurements',
-					items: [{ label: 'Harness measurements (self-run)', slug: 'measurements' }],
 				},
 				{
 					label: 'Reference',
 					items: [
-						{ label: 'CLI & exit codes', slug: 'reference' },
+						{ label: 'CLI and exit codes', slug: 'reference' },
 						{ label: 'Limitations', slug: 'limitations' },
 					],
 				},

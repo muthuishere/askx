@@ -298,7 +298,7 @@ api_server_url = "https://example.test"
 		t.Fatalf("key=%q host=%q", key, host)
 	}
 
-	d, err := newDevinClient(Profile{Style: "devin"})
+	d, err := newDevinClient(backend{Style: "devin"})
 	if err != nil {
 		t.Fatalf("newDevinClient: %v", err)
 	}
@@ -312,10 +312,11 @@ api_server_url = "https://example.test"
 
 func TestDevinProfileValidation(t *testing.T) {
 	if !isAdapterStyle("devin") {
-		t.Fatal("devin must be an adapter style (no base_url/model requirement)")
+		t.Fatal("devin must be an adapter style (no url or model requirement)")
 	}
-	if err := validateAdapterProfile("d", Profile{Style: "devin"}); err != nil {
-		t.Fatalf("devin profile must validate without presets: %v", err)
+	p := &Profile{Does: DoesText, Provider: "devin"}
+	if err := checkProvider("d", p); err != nil {
+		t.Fatalf("a devin profile must validate with no url, model or command: %v", err)
 	}
 }
 
@@ -325,7 +326,7 @@ func TestDevinLive(t *testing.T) {
 	if os.Getenv("ASKX_DEVIN_LIVE") != "1" {
 		t.Skip("set ASKX_DEVIN_LIVE=1 to run the live Devin backend test")
 	}
-	d, err := newDevinClient(Profile{Style: "devin"})
+	d, err := newDevinClient(backend{Style: "devin"})
 	if err != nil {
 		t.Fatalf("newDevinClient: %v", err)
 	}

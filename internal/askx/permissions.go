@@ -1,21 +1,11 @@
 package askx
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 )
-
-// Permissions is the profile's tool policy. Zero value = bash allowed, workdir = cwd,
-// built-in deny-list on.
-type Permissions struct {
-	Bash          string   `json:"bash,omitempty" yaml:"bash,omitempty"`
-	Workdir       string   `json:"workdir,omitempty" yaml:"workdir,omitempty"`
-	DenyCommands  []string `json:"deny_commands,omitempty" yaml:"deny_commands,omitempty"`
-	NoDefaultDeny bool     `json:"no_default_deny,omitempty" yaml:"no_default_deny,omitempty"`
-}
 
 // defaultDeny are obviously destructive shell patterns, refused before bash runs.
 // They are matched against the raw command and against an unquoted, unescaped copy,
@@ -127,51 +117,37 @@ type compiledRule struct {
 	why string
 }
 
+// absWorkdir is the directory a call works in: empty means cwd, and a relative path is
+// relative to cwd.
+func absWorkdir(workdir, cwd string) string {
+	if workdir == "" {
+		return cwd
+	}
+	if !filepath.IsAbs(workdir) {
+		workdir = filepath.Join(cwd, workdir)
+	}
+	return filepath.Clean(workdir)
+}
+
 type policy struct {
-	bash       bool
 	workdir    string
 	rules      []compiledRule
-	outside    bool
+	outside    bool // file tools may write outside the workdir (approve: bypass)
 	structural bool // the rm/find checks, part of the default deny-list
 }
 
-func buildPolicy(p Profile, cwd string, noBash bool) (*policy, error) {
-	pol := &policy{bash: true, workdir: cwd, outside: p.AllowOutside}
-	perm := Permissions{}
-	if p.Permissions != nil {
-		perm = *p.Permissions
-	}
-	switch strings.ToLower(perm.Bash) {
-	case "", "allow":
-	case "deny":
-		pol.bash = false
-	default:
-		return nil, fmt.Errorf("permissions.bash must be allow or deny, got %q", perm.Bash)
-	}
-	if noBash {
-		pol.bash = false
-	}
-	if perm.Workdir != "" {
-		w := perm.Workdir
-		if !filepath.IsAbs(w) {
-			w = filepath.Join(cwd, w)
-		}
-		pol.workdir = filepath.Clean(w)
-	}
-	if !perm.NoDefaultDeny {
+// buildPolicy builds the tool policy of one call. denyList turns the destructive-command list
+// on (spec section 9); outside lets file tools write beyond the workdir. workdir may be
+// relative to cwd; empty means cwd.
+func buildPolicy(denyList bool, workdir, cwd string, outside bool) *policy {
+	pol := &policy{workdir: absWorkdir(workdir, cwd), outside: outside}
+	if denyList {
 		pol.structural = true
 		for _, d := range defaultDeny {
 			pol.rules = append(pol.rules, compiledRule{regexp.MustCompile(d.re), d.why})
 		}
 	}
-	for _, s := range perm.DenyCommands {
-		re, err := regexp.Compile(s)
-		if err != nil {
-			return nil, fmt.Errorf("permissions.deny_commands %q: %v", s, err)
-		}
-		pol.rules = append(pol.rules, compiledRule{re, "profile deny_commands"})
-	}
-	return pol, nil
+	return pol
 }
 
 // checkCommand returns a denial reason, or "".

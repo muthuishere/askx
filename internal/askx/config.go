@@ -1,109 +1,216 @@
 package askx
 
 import (
-	"encoding/json"
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
-// Profile is one named completion setup. token may hold a raw value or a
-// ${VAR} reference; key_env names an env var. Never both required.
-// Style may be "openai" (default), "anthropic", "devin" (native Devin backend), "acp" (ToolNexus ACP child
-// process), or "cli" (one-shot custom CLI adapter).
-type Profile struct {
-	BaseURL         string            `json:"base_url,omitempty" yaml:"base_url,omitempty"`
-	Style           string            `json:"style,omitempty" yaml:"style,omitempty"` // openai (default) | anthropic | acp | cli
-	Type            string            `json:"type,omitempty" yaml:"type,omitempty"`   // "" (completion profile) | jev (judgement endpoint: use askx jev)
-	Model           string            `json:"model,omitempty" yaml:"model,omitempty"`
-	Token           string            `json:"token,omitempty" yaml:"token,omitempty"`     // raw or ${VAR}; redacted in output
-	KeyEnv          string            `json:"key_env,omitempty" yaml:"key_env,omitempty"` // NAME of the env var holding the key
-	Preset          string            `json:"preset,omitempty" yaml:"preset,omitempty"`   // acp: devin|opencode|freehand; cli: claude|devin|opencode|copilot|gemini|freehand
-	Command         string            `json:"command,omitempty" yaml:"command,omitempty"` // custom executable (overrides preset binary)
-	Args            []string          `json:"args,omitempty" yaml:"args,omitempty"`       // argv template ({{file}}, {{prompt}}) or extra args
-	Mode            string            `json:"mode,omitempty" yaml:"mode,omitempty"`       // acp session mode (e.g. bypass) or cli permission mode
-	Repairs         int               `json:"repairs,omitempty" yaml:"repairs,omitempty"` // cli adapter repair budget (0 = 2, <0 = off)
-	Stdin           *bool             `json:"stdin,omitempty" yaml:"stdin,omitempty"`     // cli adapter: feed prompt on stdin
-	Env             map[string]string `json:"env,omitempty" yaml:"env,omitempty"`         // extra env vars for acp/cli child process
-	SystemPrompt    string            `json:"system_prompt,omitempty" yaml:"system_prompt,omitempty"`
-	MaxTurns        int               `json:"max_turns,omitempty" yaml:"max_turns,omitempty"`
-	MaxTokens       int               `json:"max_tokens,omitempty" yaml:"max_tokens,omitempty"`
-	MaxTokensBudget int               `json:"max_tokens_budget,omitempty" yaml:"max_tokens_budget,omitempty"`
-	MaxCost         float64           `json:"max_cost,omitempty" yaml:"max_cost,omitempty"`
-	CostPer1MIn     float64           `json:"cost_per_1m_in,omitempty" yaml:"cost_per_1m_in,omitempty"`
-	CostPer1MOut    float64           `json:"cost_per_1m_out,omitempty" yaml:"cost_per_1m_out,omitempty"`
-	TimeoutMs       int               `json:"timeout_ms,omitempty" yaml:"timeout_ms,omitempty"`
-	Managed         string            `json:"managed,omitempty" yaml:"managed,omitempty"`                     // "auto": created by init or profile sync; sync may prune it
-	Soul            string            `json:"soul,omitempty" yaml:"soul,omitempty"`                           // path to a markdown system prompt (relative to askx home)
-	CoreTools       string            `json:"coretools,omitempty" yaml:"coretools,omitempty"`                 // toolnexus (default) | freehand | codemode | raw | native
-	Tools           *bool             `json:"tools,omitempty" yaml:"tools,omitempty"`                         // nil = on
-	DisableTools    []string          `json:"disable_tools,omitempty" yaml:"disable_tools,omitempty"`         // final tool names to drop
-	AllowOutside    bool              `json:"allow_outside_cwd,omitempty" yaml:"allow_outside_cwd,omitempty"` // write/edit outside cwd
-	McpConfig       string            `json:"mcp_config,omitempty" yaml:"mcp_config,omitempty"`               // path to a ToolNexus/agent mcp.json
-	SkillsDirs      []string          `json:"skills_dirs,omitempty" yaml:"skills_dirs,omitempty"`
-	Audit           *Audit            `json:"audit,omitempty" yaml:"audit,omitempty"`
-	Permissions     *Permissions      `json:"permissions,omitempty" yaml:"permissions,omitempty"`
-	Fallback        []string          `json:"fallback,omitempty" yaml:"fallback,omitempty"` // ordered fallback profile names
-	Description     string            `json:"description,omitempty" yaml:"description,omitempty"`
-	WhenToUse       string            `json:"when_to_use,omitempty" yaml:"when_to_use,omitempty"`
-	Category        string            `json:"category,omitempty" yaml:"category,omitempty"`
-	Tags            []string          `json:"tags,omitempty" yaml:"tags,omitempty"`
-	Note            string            `json:"note,omitempty" yaml:"note,omitempty"`
-}
+// configFile is the one config file (spec section 16.1). It holds the global settings, the
+// default profile for each type and every profile.
+const configFile = "askx.yaml"
 
-// Audit holds the auditor settings of a profile.
-type Audit struct {
-	Disabled      bool `json:"disabled,omitempty" yaml:"disabled,omitempty"`
-	LogContent    bool `json:"log_content,omitempty" yaml:"log_content,omitempty"`
-	RetentionDays int  `json:"retention_days,omitempty" yaml:"retention_days,omitempty"`
-}
-
-func (p Profile) toolsOn() bool {
-	if c := normCore(p); c == CoreRaw || c == CoreNative {
-		return false
-	}
-	return p.Tools == nil || *p.Tools
-}
-
-// Permissions is copied from policy.go; yaml tags live on the type there.
-
-// Config is the whole askx config file.
+// Config is askx.yaml (spec section 16.2). Every field is optional; the accessors below give
+// the value in force, defaults included.
 type Config struct {
-	DefaultProfile string              `json:"default_profile" yaml:"default_profile"`
-	Profiles       map[string]*Profile `json:"profiles" yaml:"profiles"`
+	Budget       BudgetLimits        `yaml:"budget,omitempty"`
+	Approve      string              `yaml:"approve,omitempty"`
+	ApproveTTL   string              `yaml:"approve_ttl,omitempty"`
+	Tools        string              `yaml:"tools,omitempty"`
+	Depth        *int                `yaml:"depth,omitempty"`
+	Guard        string              `yaml:"guard,omitempty"`
+	DenyList     string              `yaml:"deny_list,omitempty"`
+	Audit        AuditSettings       `yaml:"audit,omitempty"`
+	PriceHook    string              `yaml:"price_hook,omitempty"`
+	PriceTTL     string              `yaml:"price_ttl,omitempty"`
+	DefaultPrice *Price              `yaml:"default_price,omitempty"`
+	Decide       DecideBands         `yaml:"decide,omitempty"`
+	Defaults     Defaults            `yaml:"defaults,omitempty"`
+	Profiles     map[string]*Profile `yaml:"profiles,omitempty"`
 }
 
-// endpointAlias lets profiles.yaml accept endpoint: (for base_url:),
-// kind: (for style:), and permission_mode:/permissionMode: (for mode:).
-type endpointAlias Profile
+// BudgetLimits is a budget as config, profiles and agents write it: tokens (200k, 1m or none)
+// and USD (a number or none). Both are text here so the file keeps the spelling the user chose.
+type BudgetLimits struct {
+	Tokens string `yaml:"tokens,omitempty" json:"tokens,omitempty"`
+	USD    string `yaml:"usd,omitempty" json:"usd,omitempty"`
+}
 
-func (p *Profile) UnmarshalYAML(unmarshal func(any) error) error {
-	var a struct {
-		endpointAlias  `yaml:",inline"`
-		Endpoint       string `yaml:"endpoint"`
-		Kind           string `yaml:"kind"`
-		PermissionMode string `yaml:"permission_mode"`
-		PermModeCamel  string `yaml:"permissionMode"`
+// AuditSettings is the audit block of the config.
+type AuditSettings struct {
+	Content  *bool `yaml:"content,omitempty"`
+	KeepDays *int  `yaml:"keep_days,omitempty"`
+}
+
+// Price is a USD rate: per 1M tokens (in, out, cached) or per image or second (unit).
+type Price struct {
+	In     *float64 `yaml:"in,omitempty" json:"in,omitempty"`
+	Out    *float64 `yaml:"out,omitempty" json:"out,omitempty"`
+	Cached *float64 `yaml:"cached,omitempty" json:"cached,omitempty"`
+	Unit   *float64 `yaml:"unit,omitempty" json:"unit,omitempty"`
+}
+
+// DecideBands are the probabilities at or above which a decision is yes, and at or below which
+// it is no (spec section 3). Both ends are inclusive.
+type DecideBands struct {
+	Yes *float64 `yaml:"yes,omitempty"`
+	No  *float64 `yaml:"no,omitempty"`
+}
+
+// Defaults names the profile used for each type when no profile is given.
+type Defaults struct {
+	Text     string `yaml:"text,omitempty" json:"text,omitempty"`
+	Image    string `yaml:"image,omitempty" json:"image,omitempty"`
+	Video    string `yaml:"video,omitempty" json:"video,omitempty"`
+	Decision string `yaml:"decision,omitempty" json:"decision,omitempty"`
+}
+
+// Profile is one place a call can go: one provider, one key, one model, one type.
+type Profile struct {
+	Does        string            `yaml:"does" json:"does"`
+	Provider    string            `yaml:"provider" json:"provider"`
+	Model       string            `yaml:"model,omitempty" json:"model,omitempty"`
+	URL         string            `yaml:"url,omitempty" json:"url,omitempty"`
+	KeyEnv      string            `yaml:"key_env,omitempty" json:"key_env,omitempty"`
+	MCP         string            `yaml:"mcp,omitempty" json:"mcp,omitempty"`
+	Skills      []string          `yaml:"skills,omitempty" json:"skills,omitempty"`
+	Tools       string            `yaml:"tools,omitempty" json:"tools,omitempty"`
+	Budget      *BudgetLimits     `yaml:"budget,omitempty" json:"budget,omitempty"`
+	Price       *Price            `yaml:"price,omitempty" json:"price,omitempty"`
+	Cost        string            `yaml:"cost,omitempty" json:"cost,omitempty"`
+	Fallback    []string          `yaml:"fallback,omitempty" json:"fallback,omitempty"`
+	Timeout     string            `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	Command     string            `yaml:"command,omitempty" json:"command,omitempty"`
+	Args        []string          `yaml:"args,omitempty" json:"args,omitempty"`
+	Env         map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
+	Description string            `yaml:"description,omitempty" json:"description,omitempty"`
+}
+
+// Values in force when the file leaves a setting out.
+const (
+	defaultTokenBudget = "1m"
+	defaultApprove     = "deny"
+	defaultTools       = "standard"
+	defaultDepth       = 3
+	defaultKeepDays    = 30
+	defaultApproveTTL  = time.Hour
+	defaultPriceTTL    = 24 * time.Hour
+	defaultYesBand     = 0.8
+	defaultNoBand      = 0.2
+)
+
+// Tool modes (spec section 6).
+const (
+	ToolsStandard = "standard"
+	ToolsNone     = "none"
+	ToolsFreehand = "freehand"
+	ToolsCode     = "code"
+)
+
+var toolModes = []string{ToolsStandard, ToolsNone, ToolsFreehand, ToolsCode}
+
+// Approval modes (spec section 9).
+const (
+	ApproveDeny   = "deny"
+	ApproveAsk    = "ask"
+	ApproveBypass = "bypass"
+)
+
+var approveModes = []string{ApproveDeny, ApproveAsk, ApproveBypass}
+
+func oneOf(s string, set []string) bool {
+	for _, v := range set {
+		if s == v {
+			return true
+		}
 	}
-	a.endpointAlias = endpointAlias(*p)
-	if err := unmarshal(&a); err != nil {
-		return err
+	return false
+}
+
+func (c *Config) approveMode() string { return firstNonEmpty(c.Approve, defaultApprove) }
+func (c *Config) toolsMode() string   { return firstNonEmpty(c.Tools, defaultTools) }
+func (c *Config) guardOn() bool       { return c.Guard == "on" }
+func (c *Config) denyListOn() bool    { return c.DenyList != "off" }
+func (c *Config) auditContent() bool  { return c.Audit.Content != nil && *c.Audit.Content }
+func (c *Config) maxDepth() int       { return intOr(c.Depth, defaultDepth) }
+func (c *Config) auditKeepDays() int  { return intOr(c.Audit.KeepDays, defaultKeepDays) }
+func (c *Config) yesBand() float64    { return floatOr(c.Decide.Yes, defaultYesBand) }
+func (c *Config) noBand() float64     { return floatOr(c.Decide.No, defaultNoBand) }
+func (c *Config) approveTTL() time.Duration {
+	d, _ := parseDuration(c.ApproveTTL)
+	if d <= 0 {
+		return defaultApproveTTL
 	}
-	if a.Endpoint != "" && a.BaseURL == "" {
-		a.BaseURL = a.Endpoint
+	return d
+}
+func (c *Config) priceTTL() time.Duration {
+	d, _ := parseDuration(c.PriceTTL)
+	if d <= 0 {
+		return defaultPriceTTL
 	}
-	if a.Kind != "" && a.Style == "" {
-		a.Style = a.Kind
+	return d
+}
+
+// tokenBudget is the global token limit: the configured one, or the default of 1m.
+func (c *Config) tokenBudget() limit {
+	l, _ := parseTokenLimit(firstNonEmpty(c.Budget.Tokens, defaultTokenBudget))
+	return l
+}
+
+// usdBudget is the global USD limit; not set means none.
+func (c *Config) usdBudget() limit {
+	l, _ := parseUSDLimit(c.Budget.USD)
+	if !l.set {
+		return limit{set: true, none: true}
 	}
-	if a.Mode == "" {
-		a.Mode = firstNonEmpty(a.PermissionMode, a.PermModeCamel)
+	return l
+}
+
+func intOr(p *int, def int) int {
+	if p == nil {
+		return def
 	}
-	*p = Profile(a.endpointAlias)
-	return nil
+	return *p
+}
+
+func floatOr(p *float64, def float64) float64 {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+// defaultFor returns the profile name configured for a type, or "".
+func (c *Config) defaultFor(does string) string {
+	switch does {
+	case DoesText:
+		return c.Defaults.Text
+	case DoesImage:
+		return c.Defaults.Image
+	case DoesVideo:
+		return c.Defaults.Video
+	case DoesDecision:
+		return c.Defaults.Decision
+	}
+	return ""
+}
+
+func (c *Config) names() []string {
+	var n []string
+	for k := range c.Profiles {
+		n = append(n, k)
+	}
+	sort.Strings(n)
+	return n
 }
 
 func home(env func(string) string) string {
@@ -117,81 +224,418 @@ func home(env func(string) string) string {
 	return filepath.Join(h, ".config", "askx")
 }
 
-func seedConfig() *Config {
-	return &Config{DefaultProfile: "default", Profiles: map[string]*Profile{
-		"default": {BaseURL: "http://127.0.0.1:8080/v1", Style: "openai", Model: "local",
-			Note: "local OpenAI-compatible server (llama.cpp / vLLM / ollama). Edit with: askx profile edit default --base-url ... --model ..."},
-		"devin-cli-grpc": {Style: "devin", Model: "swe-2-1-medium", Fallback: []string{"devin-cli-acp"},
-			Note: "Devin native wire (Connect RPC, no CLI process); askx owns tools. Falls back to devin-cli-acp. List models: askx models devin-cli-grpc"},
-		"devin-cli-acp": {Style: "acp", Preset: "devin", Mode: "bypass",
-			Note: "Devin CLI over ACP; askx keeps MCP/skills/policy. List models: askx models devin-cli-acp"},
-		"devin-cli": {Style: "cli", Preset: "devin", Fallback: []string{"devin-cli-acp"},
-			Note: "Devin CLI one-shot (devin runs its own tools); falls back to devin-cli-acp. List models: askx models devin-cli"},
-	}}
-}
+func configPath(h string) string { return filepath.Join(h, configFile) }
 
-func loadConfig(dir string) (*Config, error) {
-	y := filepath.Join(dir, "profiles.yaml")
-	if _, err := os.Stat(y); err == nil {
-		b, err := os.ReadFile(y)
-		if err != nil {
-			return nil, err
-		}
-		var c Config
-		if err := yaml.Unmarshal(b, &c); err != nil {
-			return nil, fmt.Errorf("config %s: %w", y, err)
-		}
-		if c.Profiles == nil {
-			c.Profiles = map[string]*Profile{}
-		}
-		return &c, nil
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return seedConfig(), nil
-	}
-	if err != nil {
-		return nil, err
-	}
+var profileNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+// parseConfig reads askx.yaml text. Unknown keys are an error that names the key.
+func parseConfig(b []byte) (*Config, error) {
 	var c Config
-	if err := json.Unmarshal(b, &c); err != nil {
-		return nil, fmt.Errorf("config %s: %w", filepath.Join(dir, "config.json"), err)
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(&c); err != nil && !errors.Is(err, io.EOF) {
+		return nil, yamlProblem(err)
 	}
 	if c.Profiles == nil {
 		c.Profiles = map[string]*Profile{}
 	}
+	for n, p := range c.Profiles {
+		if p == nil {
+			return nil, fmt.Errorf("profile %q is empty", n)
+		}
+	}
+	if err := c.validate(); err != nil {
+		return nil, err
+	}
 	return &c, nil
 }
 
-func saveConfig(dir string, c *Config) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+var (
+	unknownKeyRe  = regexp.MustCompile(`line (\d+): field (\S+) not found in type \S+`)
+	yamlLineErrRe = regexp.MustCompile(`^yaml: line (\d+): (.*)$`)
+)
+
+// yamlProblem turns a YAML decoding error into one that names the key and line.
+func yamlProblem(err error) error {
+	var te *yaml.TypeError
+	if errors.As(err, &te) {
+		var msgs []string
+		for _, e := range te.Errors {
+			if m := unknownKeyRe.FindStringSubmatch(e); m != nil {
+				msgs = append(msgs, fmt.Sprintf("line %s: unknown key %q", m[1], m[2]))
+				continue
+			}
+			msgs = append(msgs, e)
+		}
+		return errors.New(strings.Join(msgs, "; "))
 	}
-	b, err := yaml.Marshal(c)
+	if m := yamlLineErrRe.FindStringSubmatch(err.Error()); m != nil {
+		return fmt.Errorf("line %s: %s", m[1], m[2])
+	}
+	return err
+}
+
+// loadConfig reads $ASKX_HOME/askx.yaml. A missing file is an empty config, so init and the
+// config commands work on a fresh machine; a leftover profiles.yaml is refused (no migration).
+func loadConfig(h string) (*Config, error) {
+	b, err := os.ReadFile(configPath(h))
+	if errors.Is(err, os.ErrNotExist) {
+		if _, perr := os.Stat(filepath.Join(h, "profiles.yaml")); perr == nil {
+			return nil, fmt.Errorf("%s has no %s and profiles.yaml is no longer read; run: askx init", h, configFile)
+		}
+		return &Config{Profiles: map[string]*Profile{}}, nil
+	}
 	if err != nil {
+		return nil, err
+	}
+	c, err := parseConfig(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %v", configPath(h), err)
+	}
+	return c, nil
+}
+
+// validate checks every value and every profile. The first problem found is returned, with
+// the key path in it.
+func (c *Config) validate() error {
+	if c.Approve != "" && !oneOf(c.Approve, approveModes) {
+		return fmt.Errorf("approve: %q is not one of %s", c.Approve, strings.Join(approveModes, ", "))
+	}
+	if c.Tools != "" && !oneOf(c.Tools, toolModes) {
+		return fmt.Errorf("tools: %q is not one of %s", c.Tools, strings.Join(toolModes, ", "))
+	}
+	if c.Guard != "" && !oneOf(c.Guard, []string{"on", "off"}) {
+		return fmt.Errorf("guard: %q is not on or off", c.Guard)
+	}
+	if c.guardOn() && c.Defaults.Decision == "" {
+		return fmt.Errorf("guard: on needs defaults.decision, the profile that rates each tool call (askx config set defaults.decision NAME)")
+	}
+	if c.DenyList != "" && !oneOf(c.DenyList, []string{"on", "off"}) {
+		return fmt.Errorf("deny_list: %q is not on or off", c.DenyList)
+	}
+	if _, err := parseTokenLimit(c.Budget.Tokens); err != nil {
+		return fmt.Errorf("budget.tokens: %v", err)
+	}
+	if _, err := parseUSDLimit(c.Budget.USD); err != nil {
+		return fmt.Errorf("budget.usd: %v", err)
+	}
+	if _, err := parseDuration(c.ApproveTTL); err != nil {
+		return fmt.Errorf("approve_ttl: %v", err)
+	}
+	if _, err := parseDuration(c.PriceTTL); err != nil {
+		return fmt.Errorf("price_ttl: %v", err)
+	}
+	if c.PriceHook != "" && !hookPathOK(c.PriceHook) {
+		return fmt.Errorf("price_hook: %q must be an absolute path or start with ~/ (the hook is run as given, never looked up on PATH)", c.PriceHook)
+	}
+	if c.Depth != nil && *c.Depth < 0 {
+		return fmt.Errorf("depth: must be 0 or more")
+	}
+	if c.Audit.KeepDays != nil && *c.Audit.KeepDays < 0 {
+		return fmt.Errorf("audit.keep_days: must be 0 or more")
+	}
+	if err := checkPrice("default_price", c.DefaultPrice, false); err != nil {
 		return err
 	}
-	y := filepath.Join(dir, "profiles.yaml")
-	tmp := filepath.Join(dir, "profiles.yaml.tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
+	yes, no := c.yesBand(), c.noBand()
+	if yes > 1 || no < 0 || no >= yes {
+		return fmt.Errorf("decide: need 0 <= no < yes <= 1 (got no %v, yes %v)", no, yes)
 	}
-	if err := os.Rename(tmp, y); err != nil {
-		return err
+	for _, n := range c.names() {
+		if err := c.validateProfile(n, c.Profiles[n]); err != nil {
+			return err
+		}
 	}
-	// profiles.yaml is now the store of record; retire the old json file.
-	old := filepath.Join(dir, "config.json")
-	if _, err := os.Stat(old); err == nil {
-		os.Rename(old, old+".migrated")
+	for _, n := range c.names() {
+		if _, err := resolveFallbackChain(c, n); err != nil {
+			return fmt.Errorf("profiles.%s.fallback: %v", n, err)
+		}
+	}
+	for _, d := range []struct{ key, name, does string }{
+		{"defaults.text", c.Defaults.Text, DoesText},
+		{"defaults.image", c.Defaults.Image, DoesImage},
+		{"defaults.video", c.Defaults.Video, DoesVideo},
+		{"defaults.decision", c.Defaults.Decision, DoesDecision},
+	} {
+		if d.name == "" {
+			continue
+		}
+		p, ok := c.Profiles[d.name]
+		if !ok {
+			return fmt.Errorf("%s: no profile %q", d.key, d.name)
+		}
+		// A decision default may be a text profile: the schema fallback of section 3.
+		if p.Does != d.does && !(d.does == DoesDecision && p.Does == DoesText) {
+			return fmt.Errorf("%s: profile %q does %s, not %s", d.key, d.name, p.Does, d.does)
+		}
 	}
 	return nil
 }
 
-func (c *Config) names() []string {
-	var n []string
-	for k := range c.Profiles {
-		n = append(n, k)
+func checkPrice(key string, p *Price, allowUnit bool) error {
+	if p == nil {
+		return nil
 	}
-	sort.Strings(n)
-	return n
+	for _, f := range []struct {
+		name string
+		v    *float64
+	}{{"in", p.In}, {"out", p.Out}, {"cached", p.Cached}, {"unit", p.Unit}} {
+		if f.v != nil && *f.v < 0 {
+			return fmt.Errorf("%s.%s: must be 0 or more", key, f.name)
+		}
+	}
+	if p.Unit != nil && (p.In != nil || p.Out != nil || p.Cached != nil) {
+		return fmt.Errorf("%s: give in, out and cached (per 1M tokens) or unit (per image or second), not both", key)
+	}
+	if !allowUnit && p.Unit != nil {
+		return fmt.Errorf("%s.unit: only a media profile has a unit price", key)
+	}
+	return nil
+}
+
+func (c *Config) validateProfile(name string, p *Profile) error {
+	key := "profiles." + name
+	if !profileNameRe.MatchString(name) {
+		return fmt.Errorf("%s: a profile name is letters, digits, dot, dash and underscore", key)
+	}
+	if p.Does == "" {
+		return fmt.Errorf("%s.does: required (%s)", key, strings.Join(doesValues, ", "))
+	}
+	if !validDoes(p.Does) {
+		return fmt.Errorf("%s.does: %q is not one of %s", key, p.Does, strings.Join(doesValues, ", "))
+	}
+	if p.Provider == "" {
+		return fmt.Errorf("%s.provider: required for does: %s (%s)", key, p.Does, strings.Join(providerNames(p.Does), ", "))
+	}
+	if err := checkProvider(name, p); err != nil {
+		return fmt.Errorf("%s.provider: %v", key, err)
+	}
+	if p.Does == DoesDecision && p.Provider == "custom" && strings.TrimSpace(p.URL) == "" {
+		return fmt.Errorf("%s.url: required for the custom decision provider, which has no endpoint of its own", key)
+	}
+	if looksLikeSecret(p.KeyEnv) {
+		return fmt.Errorf("%s.key_env: must be an env var NAME, not a key (value not shown)", key)
+	}
+	if p.Does != DoesText {
+		switch {
+		case p.MCP != "":
+			return fmt.Errorf("%s.mcp: only a text profile has tools", key)
+		case len(p.Skills) > 0:
+			return fmt.Errorf("%s.skills: only a text profile has tools", key)
+		case p.Tools != "":
+			return fmt.Errorf("%s.tools: only a text profile has tools", key)
+		}
+	}
+	if p.Tools != "" && !oneOf(p.Tools, toolModes) {
+		return fmt.Errorf("%s.tools: %q is not one of %s", key, p.Tools, strings.Join(toolModes, ", "))
+	}
+	if !usesCommand(p) && (p.Command != "" || len(p.Args) > 0 || len(p.Env) > 0) {
+		return fmt.Errorf("%s: command, args and env are only for the cli and acp providers", key)
+	}
+	if p.Budget != nil {
+		if _, err := parseTokenLimit(p.Budget.Tokens); err != nil {
+			return fmt.Errorf("%s.budget.tokens: %v", key, err)
+		}
+		if _, err := parseUSDLimit(p.Budget.USD); err != nil {
+			return fmt.Errorf("%s.budget.usd: %v", key, err)
+		}
+	}
+	if err := checkPrice(key+".price", p.Price, p.Does == DoesImage || p.Does == DoesVideo); err != nil {
+		return err
+	}
+	if p.Cost != "" {
+		if p.Does != DoesImage && p.Does != DoesVideo {
+			return fmt.Errorf("%s.cost: only an image or video profile has a cost per unit", key)
+		}
+		if _, err := parseSize(p.Cost); err != nil {
+			return fmt.Errorf("%s.cost: %v", key, err)
+		}
+	}
+	if _, err := parseDuration(p.Timeout); err != nil {
+		return fmt.Errorf("%s.timeout: %v", key, err)
+	}
+	for _, fb := range p.Fallback {
+		o, ok := c.Profiles[strings.TrimSpace(fb)]
+		if !ok || o == nil {
+			return fmt.Errorf("%s.fallback: no profile %q", key, fb)
+		}
+		if o.Does != p.Does {
+			return fmt.Errorf("%s.fallback: %q does %s, but this profile does %s", key, fb, o.Does, p.Does)
+		}
+	}
+	return nil
+}
+
+// expandConfigPath expands ${VAR} and then a leading ~ (alone, or before a slash) in a path a
+// profile keeps (mcp, skills), the way price_hook expands it.
+func expandConfigPath(s string, lookup func(string) string) string {
+	if lookup == nil {
+		lookup = os.Getenv
+	}
+	expandVal(&s, lookup)
+	return expandHookPath(s, lookup)
+}
+
+// looksLikeSecret reports whether a key_env value is a key itself rather than an env var name.
+func looksLikeSecret(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if !(r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
+			return true
+		}
+	}
+	return strings.HasPrefix(s, "sk-") || len(s) > 64
+}
+
+// --- editing the file ------------------------------------------------------------------
+
+// editConfig reads askx.yaml as a YAML tree, lets fn change it, checks that the result is
+// still a valid config and writes it back (mode 0600, atomically). Comments and the order of
+// keys the user wrote are kept, and nothing but what fn changes is touched.
+func editConfig(h string, fn func(root *yaml.Node) error) error {
+	path := configPath(h)
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var doc yaml.Node
+	if len(bytes.TrimSpace(b)) > 0 {
+		if err := yaml.Unmarshal(b, &doc); err != nil {
+			return fmt.Errorf("%s: %v", path, yamlProblem(err))
+		}
+	}
+	if doc.Kind == 0 {
+		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return fmt.Errorf("%s: the top level must be a mapping", path)
+	}
+	if err := fn(root); err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return err
+	}
+	enc.Close()
+	if _, err := parseConfig(buf.Bytes()); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(h, 0o700); err != nil {
+		return fmt.Errorf("%w: %v", ErrIO, err)
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+		return fmt.Errorf("%w: %v", ErrIO, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("%w: %v", ErrIO, err)
+	}
+	return nil
+}
+
+// effective returns the config with every default filled in, as the commands show it.
+func (c *Config) effective() *Config {
+	e := *c
+	e.Budget.Tokens = c.tokenBudget().tokens()
+	e.Budget.USD = c.usdBudget().String()
+	e.Approve = c.approveMode()
+	e.ApproveTTL = firstNonEmpty(c.ApproveTTL, shortDuration(defaultApproveTTL))
+	e.Tools = c.toolsMode()
+	d := c.maxDepth()
+	e.Depth = &d
+	e.Guard = firstNonEmpty(c.Guard, "off")
+	e.DenyList = firstNonEmpty(c.DenyList, "on")
+	ac, kd := c.auditContent(), c.auditKeepDays()
+	e.Audit = AuditSettings{Content: &ac, KeepDays: &kd}
+	e.PriceTTL = firstNonEmpty(c.PriceTTL, shortDuration(defaultPriceTTL))
+	zero := 0.0
+	if c.DefaultPrice == nil {
+		e.DefaultPrice = &Price{In: &zero, Out: &zero}
+	}
+	y, n := c.yesBand(), c.noBand()
+	e.Decide = DecideBands{Yes: &y, No: &n}
+	return &e
+}
+
+func mapGet(m *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func mapSet(m *yaml.Node, key string, v *yaml.Node) {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			if old := m.Content[i+1]; old != v { // the comments written next to the old value stay
+				if v.LineComment == "" {
+					v.LineComment = old.LineComment
+				}
+				if v.HeadComment == "" {
+					v.HeadComment = old.HeadComment
+				}
+				if v.FootComment == "" {
+					v.FootComment = old.FootComment
+				}
+			}
+			m.Content[i+1] = v
+			return
+		}
+	}
+	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, v)
+}
+
+func mapDel(m *yaml.Node, key string) bool {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			m.Content = append(m.Content[:i], m.Content[i+2:]...)
+			return true
+		}
+	}
+	return false
+}
+
+func ensureMap(m *yaml.Node, key string) (*yaml.Node, error) {
+	if n := mapGet(m, key); n != nil {
+		if n.Kind == yaml.ScalarNode && (n.Tag == "!!null" || n.Value == "") {
+			n.Kind, n.Tag, n.Value, n.Content = yaml.MappingNode, "!!map", "", nil
+		}
+		if n.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("%s is not a mapping", key)
+		}
+		return n, nil
+	}
+	n := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	mapSet(m, key, n)
+	return n, nil
+}
+
+// yamlValue reads a value typed on the command line as a YAML fragment, so 10 is a number,
+// 2m a string and [a, b] a list.
+func yamlValue(s string) *yaml.Node {
+	var n yaml.Node
+	if err := yaml.Unmarshal([]byte(s), &n); err == nil && n.Kind == yaml.DocumentNode && len(n.Content) == 1 {
+		v := n.Content[0]
+		if v.Kind == yaml.ScalarNode || v.Kind == yaml.SequenceNode || v.Kind == yaml.MappingNode {
+			return v
+		}
+	}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}
+}
+
+// profileNode encodes a profile into a YAML node.
+func profileNode(p *Profile) (*yaml.Node, error) {
+	var n yaml.Node
+	if err := n.Encode(p); err != nil {
+		return nil, err
+	}
+	return &n, nil
 }

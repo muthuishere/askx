@@ -1,21 +1,20 @@
 package askx
 
 import (
-	"encoding/json"
+	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
-func out(o IO, v any) int {
-	b, _ := json.Marshal(v)
-	fmt.Fprintln(o.Stdout, string(b))
-	return ExitOK
-}
-
-// profileCmd: list | show [NAME] | create NAME [flags] | edit NAME [flags] | remove NAME | use NAME
+// profileCmd is askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME.
 func profileCmd(args []string, o IO) int {
 	h := home(o.Env)
 	cfg, err := loadConfig(h)
@@ -26,354 +25,296 @@ func profileCmd(args []string, o IO) int {
 		args = []string{"list"}
 	}
 	verb, rest := args[0], args[1:]
-	name := ""
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		name, rest = rest[0], rest[1:]
-	}
 	switch verb {
-	case "sync":
-		prune := false
-		for _, a := range rest {
-			if a == "--prune" {
-				prune = true
-			}
-		}
-		added, removed := syncProfiles(cfg, nil, prune)
-		if len(added)+len(removed) > 0 {
-			if err := saveConfig(h, cfg); err != nil {
-				return fail(o, ExitIO, "%v", err)
-			}
-		}
-		return out(o, map[string]any{"status": "ok", "added": added, "removed": removed, "total": len(cfg.Profiles)})
-	case "list", "ls":
+	case "list":
 		type row struct {
 			Name        string   `json:"name"`
-			Default     bool     `json:"default"`
-			Style       string   `json:"style,omitempty"`
+			Does        string   `json:"does"`
+			Provider    string   `json:"provider"`
 			Model       string   `json:"model"`
-			BaseURL     string   `json:"base_url"`
-			Category    string   `json:"category,omitempty"`
+			Endpoint    string   `json:"endpoint"`
+			DefaultFor  []string `json:"default_for"`
 			Description string   `json:"description,omitempty"`
 			Fallback    []string `json:"fallback,omitempty"`
 		}
 		rows := []row{}
 		for _, n := range cfg.names() {
 			p := cfg.Profiles[n]
-			base := p.BaseURL
-			if base == "" && isAdapterStyle(p.Style) {
-				base = adapterEndpointLabel(*p)
-			}
-			rows = append(rows, row{n, n == cfg.DefaultProfile, p.Style, p.Model, base, p.Category, p.Description, p.Fallback})
+			rows = append(rows, row{n, p.Does, p.Provider, p.Model, endpointOf(p), cfg.defaultsOf(n), p.Description, p.Fallback})
 		}
 		return out(o, map[string]any{"status": "ok", "profiles": rows})
-	case "show", "current":
-		if name == "" {
-			name = firstNonEmpty(o.Env("ASKX_PROFILE"), cfg.DefaultProfile)
+	case "add":
+		return profileAdd(h, cfg, rest, o)
+	case "show", "remove", "test", "models":
+		if len(rest) != 1 {
+			return fail(o, ExitUsage, "usage: askx profile %s NAME", verb)
 		}
+		name := rest[0]
 		p, ok := cfg.Profiles[name]
 		if !ok {
-			return fail(o, ExitConfig, "no profile %q", name)
+			return fail(o, ExitConfig, "no profile %q (askx profile list)", name)
 		}
-		return out(o, map[string]any{"status": "ok", "name": name, "default": name == cfg.DefaultProfile, "profile": redactProfile(p), "config": h})
-	case "create", "add", "edit", "set":
-		if name == "" {
-			return fail(o, ExitUsage, "usage: askx profile %s NAME [--base-url U] [--model M] ...", verb)
-		}
-		p, exists := cfg.Profiles[name]
-		creating := verb == "create" || verb == "add"
-		if creating && exists {
-			return fail(o, ExitConfig, "profile %q exists; use: askx profile edit %s", name, name)
-		}
-		if !creating && !exists {
-			return fail(o, ExitConfig, "no profile %q; use: askx profile create %s", name, name)
-		}
-		if p == nil {
-			p = &Profile{Style: "openai"}
-		}
-		if code := applyProfileFlags(p, rest, o); code != ExitOK {
-			return code
-		}
-		if p.Type == typeJev {
-			if err := validateJevProfile(name, *p); err != nil {
-				return fail(o, ExitConfig, "%v", err)
+		switch verb {
+		case "show":
+			return out(o, map[string]any{"status": "ok", "name": name, "default_for": cfg.defaultsOf(name), "profile": redactProfile(p), "config": configPath(h)})
+		case "remove":
+			if refs := cfg.references(name); len(refs) > 0 {
+				return fail(o, ExitConfig, "profile %q is still used by %s; change those first", name, strings.Join(refs, ", "))
 			}
+			err := editConfig(h, func(root *yaml.Node) error {
+				if ps := mapGet(root, "profiles"); ps != nil {
+					mapDel(ps, name)
+				}
+				return nil
+			})
+			if err != nil {
+				return failEdit(o, err)
+			}
+			return out(o, map[string]any{"status": "ok", "removed": name})
+		case "test":
+			return profileTest(h, cfg, name, o)
+		default:
+			return modelsCmd(name, p, o)
 		}
-		cfg.Profiles[name] = p
-		if len(cfg.Profiles) == 1 || cfg.DefaultProfile == "" {
-			cfg.DefaultProfile = name
-		}
-		if err := saveConfig(h, cfg); err != nil {
-			return fail(o, ExitIO, "%v", err)
-		}
-		return out(o, map[string]any{"status": "ok", "name": name, "profile": redactProfile(p)})
-	case "import":
-		return importCmd(cfg, h, name, rest, o)
-	case "remove", "rm", "delete":
-		if _, ok := cfg.Profiles[name]; !ok {
-			return fail(o, ExitConfig, "no profile %q", name)
-		}
-		if name == cfg.DefaultProfile {
-			return fail(o, ExitConfig, "%q is the default; askx profile use OTHER first", name)
-		}
-		delete(cfg.Profiles, name)
-		if err := saveConfig(h, cfg); err != nil {
-			return fail(o, ExitIO, "%v", err)
-		}
-		return out(o, map[string]any{"status": "ok", "removed": name})
-	case "use", "default":
-		if _, ok := cfg.Profiles[name]; !ok {
-			return fail(o, ExitConfig, "no profile %q", name)
-		}
-		cfg.DefaultProfile = name
-		if err := saveConfig(h, cfg); err != nil {
-			return fail(o, ExitIO, "%v", err)
-		}
-		return out(o, map[string]any{"status": "ok", "default": name})
 	}
-	return fail(o, ExitUsage, "unknown: askx profile %s (list|show|create|edit|sync|import|remove|use)", verb)
+	return fail(o, ExitUsage, "unknown: askx profile %s (list|add|show|remove|test|models)", verb)
 }
 
-func applyProfileFlags(p *Profile, args []string, o IO) int {
-	fs := flag.NewFlagSet("profile", flag.ContinueOnError)
-	fs.SetOutput(o.Stderr)
-	str := func(n string, dst *string, u string) { fs.Func(n, u, func(s string) error { *dst = s; return nil }) }
-	str("base-url", &p.BaseURL, "endpoint, e.g. http://127.0.0.1:8080/v1")
-	str("model", &p.Model, "model id")
-	str("type", &p.Type, "jev for a judgement endpoint (style then means typesafe | cloudflare)")
-	str("style", &p.Style, "openai | anthropic | devin-grpc | devin-acp | devin-cli | claude-acp | claude-cli | copilot-cli | codex-cli | gemini-cli | acp | cli | devin")
-	str("preset", &p.Preset, "adapter preset (acp: devin|opencode|freehand; cli: claude|devin|opencode|copilot|gemini|freehand)")
-	str("command", &p.Command, "custom adapter executable (acp/cli)")
-	str("mode", &p.Mode, "acp session mode (e.g. bypass) or cli permission mode")
-	str("key-env", &p.KeyEnv, "NAME of the env var with the key (never the value)")
-	str("token", &p.Token, "token: a raw value (stored in profiles.yaml, mode 0600) or a ${VAR} reference")
-	str("system", &p.SystemPrompt, "system prompt")
-	str("soul", &p.Soul, "path to a markdown system prompt (relative to the askx home)")
-	str("coretools", &p.CoreTools, "toolnexus (default) | freehand | codemode | raw | native")
-	str("mcp-config", &p.McpConfig, "path to an mcp.json (ToolNexus / agent format)")
-	str("description", &p.Description, "one-line description of what this subagent profile does")
-	str("when-to-use", &p.WhenToUse, "routing hint explaining when a parent agent or human should invoke this profile")
-	str("category", &p.Category, "category (e.g. summarize, vision, review, extract, edit, ops, general)")
-	str("note", &p.Note, "free text")
-	fs.Func("tag", "subagent tag/keyword (repeatable)", func(s string) error {
-		s = strings.TrimSpace(s)
-		if s != "" {
-			p.Tags = append(p.Tags, s)
+// failEdit reports an editConfig error: a write that failed is an I/O problem, anything else
+// means the change would leave the config invalid.
+func failEdit(o IO, err error) int {
+	if errors.Is(err, ErrIO) {
+		return fail(o, ExitIO, "%v", err)
+	}
+	return fail(o, ExitConfig, "%v", err)
+}
+
+// endpointOf is where a profile's calls go, as one label.
+func endpointOf(p *Profile) string {
+	if p.URL != "" {
+		return p.URL
+	}
+	return adapterEndpointLabel(backendOf(p, os.Getenv))
+}
+
+// defaultsOf lists the types a profile is the default for.
+func (c *Config) defaultsOf(name string) []string {
+	d := []string{}
+	for _, t := range doesValues {
+		if c.defaultFor(t) == name {
+			d = append(d, t)
 		}
-		return nil
-	})
-	fs.Func("clear-tags", "drop all tags (true)", func(string) error { p.Tags = nil; return nil })
-	fs.Func("arg", "adapter argument (repeatable; cli supports {{file}} and {{prompt}})", func(s string) error { p.Args = append(p.Args, s); return nil })
-	fs.Func("clear-args", "drop all adapter args (true)", func(string) error { p.Args = nil; return nil })
-	fs.Func("stdin", "cli adapter: feed prompt on stdin (true | false)", func(s string) error {
-		v := s == "true" || s == "on"
-		p.Stdin = &v
-		return nil
-	})
-	fs.Func("env", "extra env var K=V for acp/cli child process (repeatable)", func(s string) error {
-		k, v, ok := strings.Cut(s, "=")
+	}
+	return d
+}
+
+// references lists what still points at a profile: a default or another profile's fallback.
+func (c *Config) references(name string) []string {
+	var refs []string
+	for _, t := range doesValues {
+		if c.defaultFor(t) == name {
+			refs = append(refs, "defaults."+t)
+		}
+	}
+	for _, n := range c.names() {
+		for _, fb := range c.Profiles[n].Fallback {
+			if fb == name {
+				refs = append(refs, "profiles."+n+".fallback")
+			}
+		}
+	}
+	return refs
+}
+
+// profileAdd is askx profile add NAME with one flag per profile field (spec section 16.2).
+func profileAdd(h string, cfg *Config, args []string, o IO) int {
+	var p Profile
+	var skills, fallback, cmdArgs, envs, budgets multi
+	var price string
+	fs := flag.NewFlagSet("profile add", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&p.Does, "does", "", "text | image | video | decision")
+	fs.StringVar(&p.Provider, "provider", "", "provider")
+	fs.StringVar(&p.Model, "model", "", "model id")
+	fs.StringVar(&p.URL, "url", "", "base URL")
+	fs.StringVar(&p.KeyEnv, "key-env", "", "NAME of the env var holding the key")
+	fs.StringVar(&p.MCP, "mcp", "", "path to an mcp.json")
+	fs.Var(&skills, "skills", "skills directory (repeatable)")
+	fs.StringVar(&p.Tools, "tools", "", "standard | none | freehand | code")
+	fs.Var(&budgets, "budget", "tokens (200k) or USD ($0.50); repeatable")
+	fs.StringVar(&price, "price", "", "in=3,out=15,cached=0.3 (per 1M tokens) or unit=0.04")
+	fs.StringVar(&p.Cost, "cost", "", "tokens charged per image or per second")
+	fs.Var(&fallback, "fallback", "profile to try when this one fails (repeatable)")
+	fs.StringVar(&p.Timeout, "timeout", "", "duration, e.g. 90s")
+	fs.StringVar(&p.Command, "command", "", "executable for provider cli or acp")
+	fs.Var(&cmdArgs, "arg", "argument for the command (repeatable)")
+	fs.Var(&envs, "env", "K=V for the command's environment (repeatable)")
+	fs.StringVar(&p.Description, "description", "", "one line shown in profile list")
+	pos, err := parseInterspersed(fs, args)
+	if err != nil {
+		return fail(o, ExitUsage, "%v", err)
+	}
+	if len(pos) != 1 {
+		return fail(o, ExitUsage, "usage: askx profile add NAME --does TYPE --provider PROVIDER [flags]")
+	}
+	name := pos[0]
+	if _, exists := cfg.Profiles[name]; exists {
+		return fail(o, ExitConfig, "profile %q exists; change it with: askx config set profiles.%s.KEY VALUE", name, name)
+	}
+	p.Skills, p.Fallback, p.Args = skills, fallback, cmdArgs
+	for _, e := range envs {
+		k, v, ok := strings.Cut(e, "=")
 		if !ok || strings.TrimSpace(k) == "" {
-			return fmt.Errorf("--env expects K=V")
+			return fail(o, ExitUsage, "--env takes K=V, not %q", e)
 		}
 		if p.Env == nil {
 			p.Env = map[string]string{}
 		}
 		p.Env[strings.TrimSpace(k)] = v
-		return nil
-	})
-	fs.Func("skills-dir", "skills directory (repeatable)", func(s string) error { p.SkillsDirs = append(p.SkillsDirs, s); return nil })
-	fs.Func("clear-skills", "drop all skills dirs (true)", func(string) error { p.SkillsDirs = nil; return nil })
-	fs.Func("fallback", "fallback profile name to try on error (repeatable)", func(s string) error {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			return fmt.Errorf("--fallback requires a profile name")
-		}
-		p.Fallback = append(p.Fallback, s)
-		return nil
-	})
-	fs.BoolFunc("clear-fallback", "drop all fallback profiles", func(s string) error {
-		if s == "" || s == "true" || s == "1" {
-			p.Fallback = nil
-		}
-		return nil
-	})
-	fs.Func("disable-tool", "drop a tool by name (repeatable)", func(s string) error { p.DisableTools = append(p.DisableTools, s); return nil })
-	fs.Func("enable-tool", "undo --disable-tool", func(s string) error {
-		var k []string
-		for _, t := range p.DisableTools {
-			if t != s {
-				k = append(k, t)
-			}
-		}
-		p.DisableTools = k
-		return nil
-	})
-	intf := func(n string, dst *int) {
-		fs.Func(n, n, func(s string) error { v, err := strconv.Atoi(s); *dst = v; return err })
 	}
-	floatf := func(n string, dst *float64) {
-		fs.Func(n, n, func(s string) error {
-			v, err := strconv.ParseFloat(s, 64)
-			if err != nil {
-				return err
-			}
-			if v < 0 {
-				return fmt.Errorf("--%s must be >= 0", n)
-			}
-			*dst = v
-			return nil
-		})
+	for _, b := range budgets {
+		if p.Budget == nil {
+			p.Budget = &BudgetLimits{}
+		}
+		if strings.HasPrefix(b, "$") {
+			p.Budget.USD = strings.TrimPrefix(b, "$")
+		} else {
+			p.Budget.Tokens = b
+		}
 	}
-	intf("max-turns", &p.MaxTurns)
-	intf("max-tokens", &p.MaxTokens)
-	fs.Func("max-tokens-budget", "cumulative token budget (0 = off)", func(s string) error {
-		v, err := strconv.Atoi(s)
+	if price != "" {
+		pr, perr := parsePriceFlag(price)
+		if perr != nil {
+			return fail(o, ExitUsage, "%v", perr)
+		}
+		p.Price = pr
+	}
+	setDefault := false
+	err = editConfig(h, func(root *yaml.Node) error {
+		ps, err := ensureMap(root, "profiles")
 		if err != nil {
 			return err
 		}
-		if v < 0 {
-			return fmt.Errorf("--max-tokens-budget must be >= 0")
+		n, err := profileNode(&p)
+		if err != nil {
+			return err
 		}
-		p.MaxTokensBudget = v
-		return nil
-	})
-	floatf("max-cost", &p.MaxCost)
-	floatf("cost-per-1m-in", &p.CostPer1MIn)
-	floatf("cost-per-1m-out", &p.CostPer1MOut)
-	intf("timeout-ms", &p.TimeoutMs)
-	intf("repairs", &p.Repairs)
-	fs.Func("tools", "on | off", func(s string) error {
-		v := s == "on" || s == "true"
-		p.Tools = &v
-		return nil
-	})
-	fs.Func("allow-outside-cwd", "true | false", func(s string) error { p.AllowOutside = s == "true"; return nil })
-	aud := func() *Audit {
-		if p.Audit == nil {
-			p.Audit = &Audit{}
-		}
-		return p.Audit
-	}
-	fs.Func("audit", "on | off", func(s string) error { aud().Disabled = s == "off"; return nil })
-	fs.Func("audit-content", "true | false: log prompt and answer text", func(s string) error { aud().LogContent = s == "true"; return nil })
-	fs.Func("audit-retention-days", "days to keep audit files (0 = forever)", func(s string) error {
-		v, err := strconv.Atoi(s)
-		aud().RetentionDays = v
-		return err
-	})
-	perm := func() *Permissions {
-		if p.Permissions == nil {
-			p.Permissions = &Permissions{}
-		}
-		return p.Permissions
-	}
-	fs.Func("bash", "allow | deny", func(s string) error {
-		if s != "allow" && s != "deny" {
-			return fmt.Errorf("--bash takes allow or deny")
-		}
-		perm().Bash = s
-		return nil
-	})
-	fs.Func("workdir", "directory askx runs in and confines write/edit to (default: cwd)", func(s string) error { perm().Workdir = s; return nil })
-	fs.Func("deny-command", "regex of shell commands to refuse (repeatable)", func(s string) error {
-		perm().DenyCommands = append(perm().DenyCommands, s)
-		return nil
-	})
-	fs.Func("default-deny", "on | off: the built-in destructive-command list", func(s string) error { perm().NoDefaultDeny = s == "off"; return nil })
-	if err := fs.Parse(args); err != nil {
-		return fail(o, ExitUsage, "%v", err)
-	}
-	if p.Permissions != nil {
-		if _, err := buildPolicy(*p, ".", false); err != nil {
-			return fail(o, ExitConfig, "%v", err)
-		}
-	}
-	if strings.Contains(strings.ToLower(p.KeyEnv), "=") || looksLikeSecret(p.KeyEnv) {
-		return fail(o, ExitConfig, "--key-env takes an env var NAME, not a key value")
-	}
-	if p.McpConfig != "" {
-		if _, err := os.Stat(p.McpConfig); err != nil {
-			return fail(o, ExitConfig, "mcp config %s: %v", p.McpConfig, err)
-		}
-	}
-	return ExitOK
-}
-
-func looksLikeSecret(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if !(r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
-			return true
-		}
-	}
-	return strings.HasPrefix(s, "sk-") || len(s) > 64
-}
-
-// redactProfile hides a raw token and secret-looking raw env values in output;
-// ${VAR} references are not secrets and stay visible.
-func redactProfile(p *Profile) *Profile {
-	cp := *p
-	changed := false
-	if cp.Token != "" && !strings.Contains(cp.Token, "$") {
-		cp.Token = "[set, hidden]"
-		changed = true
-	}
-	if len(cp.Env) > 0 {
-		envCopy := make(map[string]string, len(cp.Env))
-		for k, v := range cp.Env {
-			up := strings.ToUpper(k)
-			if v != "" && !strings.Contains(v, "$") && (strings.Contains(up, "KEY") || strings.Contains(up, "TOKEN") || strings.Contains(up, "SECRET") || strings.Contains(up, "PASS")) {
-				envCopy[k] = "[set, hidden]"
-				changed = true
-			} else {
-				envCopy[k] = v
+		mapSet(ps, name, n)
+		if validDoes(p.Does) && cfg.defaultFor(p.Does) == "" {
+			ds, err := ensureMap(root, "defaults")
+			if err != nil {
+				return err
 			}
+			mapSet(ds, p.Does, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name})
+			setDefault = true
 		}
-		cp.Env = envCopy
-	}
-	if changed {
-		return &cp
-	}
-	return p
-}
-
-// auditCmd: list [-n N] | show REQUEST_ID | path
-func auditCmd(args []string, o IO) int {
-	h := home(o.Env)
-	if len(args) == 0 {
-		args = []string{"list"}
-	}
-	recs, err := readAudit(h)
+		return nil
+	})
 	if err != nil {
-		return fail(o, ExitIO, "%v", err)
+		return failEdit(o, err)
 	}
-	switch args[0] {
-	case "path":
-		return out(o, map[string]any{"status": "ok", "dir": auditDir(h)})
-	case "list", "tail":
-		fs := flag.NewFlagSet("audit", flag.ContinueOnError)
-		n := fs.Int("n", 20, "last N records")
-		if err := fs.Parse(args[1:]); err != nil {
-			return fail(o, ExitUsage, "%v", err)
+	return out(o, map[string]any{"status": "ok", "name": name, "default": setDefault, "profile": redactProfile(&p)})
+}
+
+// parsePriceFlag reads --price: in=3,out=15,cached=0.3 or unit=0.04.
+func parsePriceFlag(s string) (*Price, error) {
+	var p Price
+	for _, kv := range strings.Split(s, ",") {
+		k, v, ok := strings.Cut(strings.TrimSpace(kv), "=")
+		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if !ok || err != nil {
+			return nil, fmt.Errorf("--price takes in=3,out=15,cached=0.3 or unit=0.04, not %q", s)
 		}
-		if len(recs) > *n {
-			recs = recs[len(recs)-*n:]
+		switch strings.TrimSpace(k) {
+		case "in":
+			p.In = &f
+		case "out":
+			p.Out = &f
+		case "cached":
+			p.Cached = &f
+		case "unit":
+			p.Unit = &f
+		default:
+			return nil, fmt.Errorf("--price: unknown rate %q (in, out, cached, unit)", k)
 		}
-		if recs == nil {
-			recs = []Record{}
-		}
-		return out(o, map[string]any{"status": "ok", "records": recs})
-	case "show":
-		if len(args) < 2 {
-			return fail(o, ExitUsage, "usage: askx audit show REQUEST_ID")
-		}
-		for _, r := range recs {
-			if r.RequestID == args[1] || r.SessionID == args[1] {
-				return out(o, map[string]any{"status": "ok", "record": r})
-			}
-		}
-		return fail(o, ExitError, "no audit record %q", args[1])
 	}
-	return fail(o, ExitUsage, "unknown: askx audit %s (list|show|path)", args[0])
+	return &p, nil
+}
+
+// profileTest is askx profile test NAME: the same checks as doctor for this profile, then one
+// tiny live call for a text profile.
+func profileTest(h string, cfg *Config, name string, o IO) int {
+	p := cfg.Profiles[name]
+	lookup := envLookup(o.Env, loadEnvFiles(o.Env))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	dc := checkProfile(ctx, name, p, lookup, defaultInitDeps())
+	body := map[string]any{"name": name, "does": p.Does, "provider": p.Provider, "checks": dc}
+	if !dc.OK {
+		body["status"] = "error"
+		out(o, body)
+		return ExitConfig
+	}
+	if p.Does == DoesDecision {
+		// one question with a plain answer: the call is a decision, so it answers yes, no or
+		// unsure, and any of the three says the profile works
+		c := &Client{cfg: cfg, base: callOpts{home: h, env: o.Env, stderr: o.Stderr}}
+		co := callOpts{
+			home: h, env: o.Env, profile: name, decide: true, stderr: o.Stderr,
+			prompt: "Is 2 + 2 equal to 4?", budgetTokens: limit{set: true, n: 20000},
+		}
+		res := c.ask(context.Background(), &co)
+		answered := res.ExitCode == ExitOK || res.ExitCode == ExitNo || res.ExitCode == ExitUnsure
+		live := map[string]any{"ok": answered, "reply": res.Answer, "model": res.Model,
+			"duration_ms": res.DurationMs, "usage": res.Usage, "error": res.Error}
+		if d, ok := res.Data.(map[string]any); ok {
+			live["calibrated"] = d["calibrated"]
+		}
+		body["live"] = live
+		body["status"] = res.Status
+		out(o, body)
+		if answered {
+			return ExitOK
+		}
+		return res.ExitCode
+	}
+	if p.Does != DoesText {
+		// an image or a video is paid for, so a test that did not ask would spend money: the profile
+		// is checked, and the call that pays for one generation is left to the person (spec 16.0)
+		ext := map[string]string{DoesImage: "png", DoesVideo: "mp4"}[p.Does]
+		body["status"] = "ok"
+		body["live"] = fmt.Sprintf("skipped: a live call of %s %s profile pays for one generation; make it yourself: askx -p %s \"a red square\" -o test.%s",
+			article(p.Does), p.Does, name, ext)
+		return out(o, body)
+	}
+	c := &Client{cfg: cfg, base: callOpts{home: h, env: o.Env, stderr: o.Stderr}}
+	co := callOpts{
+		home: h, env: o.Env, profile: name, tools: ToolsNone, stderr: o.Stderr,
+		prompt: "Reply with the single word: ok", budgetTokens: limit{set: true, n: 20000},
+	}
+	res := c.ask(context.Background(), &co)
+	body["live"] = map[string]any{"ok": res.ExitCode == ExitOK, "reply": res.Answer, "model": res.Model,
+		"duration_ms": res.DurationMs, "usage": res.Usage, "error": res.Error}
+	body["status"] = res.Status
+	out(o, body)
+	return res.ExitCode
+}
+
+// redactProfile hides secret-looking env values in what the commands print; ${VAR} references
+// are not secrets and stay visible.
+func redactProfile(p *Profile) *Profile {
+	if len(p.Env) == 0 {
+		return p
+	}
+	cp := *p
+	cp.Env = make(map[string]string, len(p.Env))
+	for k, v := range p.Env {
+		up := strings.ToUpper(k)
+		if v != "" && !strings.Contains(v, "$") && (strings.Contains(up, "KEY") || strings.Contains(up, "TOKEN") || strings.Contains(up, "SECRET") || strings.Contains(up, "PASS")) {
+			cp.Env[k] = "[set, hidden]"
+		} else {
+			cp.Env[k] = v
+		}
+	}
+	return &cp
 }

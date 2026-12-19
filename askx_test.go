@@ -2,933 +2,533 @@ package askx_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/muthuishere/askx"
+	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-func mockOpenAIServer(t *testing.T, handler func(turn int, body map[string]any) map[string]any) *httptest.Server {
+// The library is the CLI without the process: the same askx.yaml, the same call path and the
+// same result object (spec section 16.13).
+
+// libHome writes an askx.yaml with one text profile `m` that points at url, plus extra lines.
+func libHome(t *testing.T, url string, extra ...string) string {
 	t.Helper()
-	var n atomic.Int64
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/models" {
-			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"object":"list","data":[{"id":"mock-model"}]}`)
-			return
-		}
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		turn := int(n.Add(1))
-		msg := handler(turn, body)
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id":      fmt.Sprintf("chatcmpl-%d", turn),
-			"object":  "chat.completion",
-			"model":   "mock-model",
-			"choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": "stop"}},
-			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
-		})
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
-func TestLibraryConfigAskSchemaPolicyAuditAndSessions(t *testing.T) {
-	homeDir := t.TempDir()
-	workDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(workDir, "hello.txt"), []byte("library-hello\n"), 0o600); err != nil {
+	home := t.TempDir()
+	cfg := strings.Join(extra, "\n") + fmt.Sprintf("\ndefaults: {text: m}\nprofiles:\n  m: {does: text, provider: openai, url: %s, model: mock-small}\n", url)
+	if err := os.WriteFile(filepath.Join(home, "askx.yaml"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return home
+}
 
-	srv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
-		msgs, _ := body["messages"].([]any)
-		last, _ := json.Marshal(msgs)
-		s := string(last)
-		switch {
-		case contains(s, "trigger-deny"):
-			return map[string]any{
-				"role": "assistant",
-				"tool_calls": []any{map[string]any{
-					"id":   "c1",
-					"type": "function",
-					"function": map[string]any{
-						"name":      "bash",
-						"arguments": `{"command":"sudo rm -rf /"}`,
-					},
-				}},
-			}
-		case contains(s, "return-schema"):
-			return map[string]any{"role": "assistant", "content": `{"ok":true,"label":"askx-lib"}`}
-		default:
-			return map[string]any{"role": "assistant", "content": "hello from library"}
-		}
-	})
+func say(s string) testkit.Turn { return testkit.Turn{Text: s} }
 
-	// 1. Create and save profiles.yaml programmatically
-	cfg := &askx.Config{
-		DefaultProfile: "mock",
-		Profiles: map[string]*askx.Profile{
-			"mock": {
-				BaseURL: srv.URL + "/v1",
-				Style:   "openai",
-				Model:   "mock-model",
-			},
-		},
-	}
-	if err := askx.SaveConfig(homeDir, cfg); err != nil {
-		t.Fatalf("SaveConfig: %v", err)
-	}
-	loaded, err := askx.LoadConfig(homeDir)
-	if err != nil || loaded.DefaultProfile != "mock" {
-		t.Fatalf("LoadConfig: err=%v cfg=%#v", err, loaded)
-	}
-
-	// 2. Doctor check programmatically
-	doc, err := askx.Doctor(context.Background(), askx.DoctorOptions{Home: homeDir})
-	if err != nil || !doc.Healthy {
-		t.Fatalf("Doctor: err=%v doc=%#v", err, doc)
-	}
-
-	// 3. Plain Ask + Session
-	res, err := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		Session: "s-lib-1",
-		Prompt:  "say hi",
-	})
-	if err != nil || res.Answer != "hello from library" {
-		t.Fatalf("Ask plain: err=%v res=%#v", err, res)
-	}
-	sessions, err := askx.ListSessions(homeDir, true)
-	if err != nil || len(sessions) != 1 || sessions[0].ID != "s-lib-1" {
-		t.Fatalf("ListSessions: err=%v sessions=%#v", err, sessions)
-	}
-	if err := askx.DeleteSession(homeDir, "s-lib-1"); err != nil {
-		t.Fatalf("DeleteSession: %v", err)
-	}
-
-	// 4. Schema-validated Ask populates Result.Data
-	resSchema, err := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		Prompt:  "return-schema",
-		Schema:  `{"type":"object","properties":{"ok":{"type":"boolean"},"label":{"type":"string"}},"required":["ok","label"]}`,
-	})
+func newClient(t *testing.T, llm *testkit.LLM, extra ...string) (*askx.Client, string, string) {
+	t.Helper()
+	home, work := libHome(t, llm.URL(), extra...), t.TempDir()
+	c, err := askx.New(askx.Home(home), askx.Workdir(work))
 	if err != nil {
-		t.Fatalf("Ask schema: %v", err)
+		t.Fatal(err)
 	}
-	data, ok := resSchema.Data.(map[string]any)
-	if !ok || data["label"] != "askx-lib" {
-		t.Fatalf("expected parsed Result.Data, got %#v", resSchema.Data)
-	}
+	return c, home, work
+}
 
-	// 5. Policy denial returns typed PolicyDeniedError matching ErrPolicyDenied
-	resDeny, err := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		Prompt:  "trigger-deny",
-	})
-	if !errors.Is(err, askx.ErrPolicyDenied) {
-		t.Fatalf("expected ErrPolicyDenied, got err=%v", err)
+func TestS16_13_Library_AskReturnsTheSameObjectAsTheCLI(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, say("Paris."))
+	c, _, _ := newClient(t, llm)
+	res, err := c.Ask(context.Background(), "capital of France?")
+	if err != nil {
+		t.Fatal(err)
 	}
-	var pde *askx.PolicyDeniedError
-	if !errors.As(err, &pde) || len(pde.Denied) == 0 || resDeny.ExitCode != askx.ExitDenied {
-		t.Fatalf("expected PolicyDeniedError with details, got err=%v res=%#v", err, resDeny)
+	if res.Status != "ok" || res.Answer != "Paris." || res.Profile != "m" || res.Model != "mock-small" || res.Type != "text" ||
+		res.Turns != 1 || res.Usage.Total != 15 || res.ExitCode != askx.ExitOK || res.RunID == "" || res.CallID == "" {
+		t.Fatalf("%+v", res)
 	}
-
-	// 6. Audit records readable programmatically
-	recs, err := askx.ReadAudit(homeDir)
-	if err != nil || len(recs) < 3 {
-		t.Fatalf("ReadAudit: err=%v count=%d", err, len(recs))
+	if !strings.Contains(llm.Last().LastUserText(), "capital of France?") {
+		t.Fatalf("the model saw %q", llm.Last().LastUserText())
 	}
 }
 
-func TestLibraryConcurrentAskRaceSafe(t *testing.T) {
-	homeDir := t.TempDir()
-	srv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
-		return map[string]any{"role": "assistant", "content": "concurrent-ok"}
-	})
-	cfg := &askx.Config{
-		DefaultProfile: "mock",
-		Profiles: map[string]*askx.Profile{
-			"mock": {BaseURL: srv.URL + "/v1", Style: "openai", Model: "mock-model"},
-		},
+func TestS16_13_Library_OptionsReachTheCall(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, say("one"), say("two"))
+	c, home, work := newClient(t, llm)
+
+	// per-call options win over what the client was built with
+	if _, err := c.Ask(context.Background(), "hi", askx.Tools("none"), askx.System("You are terse."), askx.ModelID("other")); err != nil {
+		t.Fatal(err)
 	}
-	if err := askx.SaveConfig(homeDir, cfg); err != nil {
+	req := llm.Last()
+	if n := req.ToolNames(); len(n) != 0 || req.System() != "You are terse." || req.Model() != "other" {
+		t.Fatalf("tools %v system %q model %q", n, req.System(), req.Model())
+	}
+
+	// a file, an output file and a session
+	if err := os.WriteFile(filepath.Join(work, "notes.txt"), []byte("FILE-BODY"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// relative File and Out paths are the process's, as on the command line; a library caller
+	// that sets a Workdir passes absolute ones
+	res, err := c.Ask(context.Background(), "summarize", askx.File(filepath.Join(work, "notes.txt")), askx.Out(filepath.Join(work, "out.md")), askx.Session("lib-s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(llm.Last().LastUserText(), "FILE-BODY") || res.Session != "lib-s" || res.Answer != "" || len(res.Files) != 1 || res.Files[0] != "out.md" {
+		t.Fatalf("%+v", res)
+	}
+	if b, _ := os.ReadFile(filepath.Join(work, "out.md")); !strings.Contains(string(b), "two") {
+		t.Fatalf("out.md = %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(home, "sessions")); err != nil {
+		t.Fatalf("the session is stored under the home: %v", err)
+	}
+	msgs, _, err := askx.SessionMessages(home, "lib-s")
+	if err != nil || len(msgs) < 2 {
+		t.Fatalf("%v %v", msgs, err)
+	}
+}
+
+func TestS16_13_Library_ASchemaFillsData(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, say("```json\n{\"name\":\"askx\",\"count\":3}\n```"))
+	c, _, _ := newClient(t, llm)
+	res, err := c.Ask(context.Background(), "extract",
+		askx.Schema(`{"type":"object","properties":{"name":{"type":"string"},"count":{"type":"integer"}},"required":["name","count"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := res.Data.(map[string]any)
+	if data["name"] != "askx" || data["count"] != float64(3) {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestS16_13_Library_AgentCallsAnAgentByName(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, say(`{"ok":true}`))
+	c, home, work := newClient(t, llm)
+	agents := filepath.Join(home, "agents")
+	if err := os.MkdirAll(agents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := "---\ndoes: text\ndescription: Review a diff\ntools: none\nschema: { type: object, required: [ok] }\n---\nYou review diffs.\n"
+	if err := os.WriteFile(filepath.Join(agents, "reviewer.md"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// a project agent next to the workdir wins over the global one
+	proj := filepath.Join(work, ".askx", "agents")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "reviewer.md"), []byte(strings.Replace(text, "You review diffs.", "You review this project's diffs.", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
+	res, err := c.Ask(context.Background(), "check it", askx.Agent("reviewer"))
+	if err != nil || res.Agent != "reviewer" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if data, _ := res.Data.(map[string]any); data["ok"] != true {
+		t.Fatalf("an agent with a schema fills data: %+v", res)
+	}
+	if got := llm.Last().System(); !strings.HasPrefix(got, "You review this project's diffs.") || len(llm.Last().ToolNames()) != 0 {
+		t.Fatalf("system %q tools %v", got, llm.Last().ToolNames())
+	}
+
+	if res, err := c.Ask(context.Background(), "x", askx.Agent("nobody")); !errors.Is(err, askx.ErrConfig) || res.ExitCode != askx.ExitConfig {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if res, err := c.Ask(context.Background(), "x", askx.Agent("reviewer"), askx.System("other")); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
+		t.Fatalf("System with Agent is a usage error: %+v %v", res, err)
+	}
+}
+
+func TestS16_13_Library_AnInMemoryImageIsAttachedWithMedia(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, say("a pixel"))
+	c, _, _ := newClient(t, llm)
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\xff\xfe\x80")
+	res, err := c.Ask(context.Background(), "what is this?", askx.Media(askx.MemMedia{Name: "px.png", Data: png}))
+	if err != nil || res.Answer != "a pixel" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	var sawImage bool
+	for _, m := range llm.Last().Messages() {
+		if s := fmt.Sprint(m); strings.Contains(s, "image_url") && strings.Contains(s, "data:image/png;base64,") {
+			sawImage = true
+		}
+	}
+	if !sawImage {
+		t.Fatalf("no image part in %v", llm.Last().Messages())
+	}
+}
+
+func TestS16_13_Library_AFailureComesWithTheResultAndTheSentinelOfItsExitCode(t *testing.T) {
+	denied := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{Calls: []testkit.Call{{Name: "bash", Args: map[string]any{"command": "sudo -n true"}}}})
+	spend := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{
+		Calls: []testkit.Call{{Name: "bash", Args: map[string]any{"command": "echo hi"}}}, Usage: &testkit.Usage{In: 60, Out: 50}})
+	down := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{Status: 400, Error: "model down"})
+
+	cases := []struct {
+		name string
+		llm  *testkit.LLM
+		opts []askx.Option
+		want error
+		code int
+	}{
+		{"denied", denied, nil, askx.ErrDenied, askx.ExitDenied},
+		{"incomplete", spend, []askx.Option{askx.Budget(100)}, askx.ErrIncomplete, askx.ExitIncomplete},
+		{"io", down, []askx.Option{askx.File("/no/such/file.txt")}, askx.ErrIO, askx.ExitIO},
+		{"usage", down, []askx.Option{askx.Tools("bogus")}, askx.ErrUsage, askx.ExitUsage},
+		{"config", down, []askx.Option{askx.Schema("/no/such/schema.json")}, askx.ErrConfig, askx.ExitConfig},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _, _ := newClient(t, tc.llm)
+			res, err := c.Ask(context.Background(), "go", tc.opts...)
+			if res == nil || res.ExitCode != tc.code || res.Error == "" || !errors.Is(err, tc.want) {
+				t.Fatalf("res %+v err %v", res, err)
+			}
+		})
+	}
+
+	c, _, _ := newClient(t, down)
+	res, err := c.Ask(context.Background(), "go")
+	if res == nil || res.ExitCode != askx.ExitError || err == nil || !strings.Contains(err.Error(), "model down") {
+		t.Fatalf("an endpoint failure is exit 1 and says why: %+v %v", res, err)
+	}
+	for _, sentinel := range []error{askx.ErrDenied, askx.ErrIncomplete, askx.ErrConfig, askx.ErrIO, askx.ErrUsage, askx.ErrPending} {
+		if errors.Is(err, sentinel) {
+			t.Fatalf("exit 1 is no sentinel: %v", sentinel)
+		}
+	}
+}
+
+func TestS16_13_Library_ABrokenConfigFailsNewWithErrConfig(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "askx.yaml"), []byte("frobnicate: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := askx.New(askx.Home(home)); !errors.Is(err, askx.ErrConfig) || !strings.Contains(err.Error(), "frobnicate") {
+		t.Fatalf("%v", err)
+	}
+	// no config at all is not an error: a call then says there is no profile
+	c, err := askx.New(askx.Home(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Ask(context.Background(), "hi"); !errors.Is(err, askx.ErrConfig) {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestS16_13_Library_OnEventStreamsAndEndsWithDone(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{Calls: []testkit.Call{{Name: "bash", Args: map[string]any{"command": "echo hi"}}}}, say("all done"))
+	c, _, _ := newClient(t, llm)
+	var mu sync.Mutex
+	var types []string
+	var text strings.Builder
+	var last askx.StreamEvent
+	res, err := c.Ask(context.Background(), "go", askx.OnEvent(func(ev askx.StreamEvent) {
+		mu.Lock()
+		defer mu.Unlock()
+		types = append(types, ev.Type)
+		if ev.Type == "text" {
+			text.WriteString(ev.Delta)
+		}
+		last = ev
+	}))
+	if err != nil || res.Answer != "all done" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if text.String() != "all done" || last.Type != "done" || last.Result == nil || last.Result.Answer != "all done" {
+		t.Fatalf("types %v text %q last %+v", types, text.String(), last)
+	}
+	joined := strings.Join(types, ",")
+	if !strings.Contains(joined, "tool_call,tool_result") || strings.Count(joined, "done") != 1 {
+		t.Fatalf("events: %s", joined)
+	}
+}
+
+func TestS16_13_Library_ManyCallsAtOnceShareOneClientSafely(t *testing.T) {
+	llm := testkit.NewLLMFunc(t, testkit.OpenAI, func(r testkit.Request) testkit.Turn {
+		return say("echo: " + r.LastUserText())
+	})
+	c, home, _ := newClient(t, llm)
+	const n = 12
 	var wg sync.WaitGroup
-	errs := make(chan error, 6)
-	for i := 0; i < 6; i++ {
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
 		wg.Add(1)
-		wd := t.TempDir()
-		go func(dir string) {
+		go func(i int) {
 			defer wg.Done()
-			res, err := askx.Ask(context.Background(), askx.Request{
-				Home:    homeDir,
-				Workdir: dir,
-				NoTools: true,
-				Prompt:  "ping",
-			})
-			if err != nil {
-				errs <- err
-				return
+			prompt := fmt.Sprintf("question-%d", i)
+			res, err := c.Ask(context.Background(), prompt, askx.Session(fmt.Sprintf("s%d", i)))
+			if err != nil || !strings.Contains(res.Answer, prompt) {
+				errs <- fmt.Errorf("call %d: %+v %v", i, res, err)
 			}
-			if res.Answer != "concurrent-ok" {
-				errs <- fmt.Errorf("unexpected answer %q", res.Answer)
-			}
-		}(wd)
+		}(i)
 	}
 	wg.Wait()
 	close(errs)
 	for err := range errs {
-		t.Fatal(err)
+		t.Error(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(home, "audit", "*.jsonl"))
+	var lines int
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		lines += strings.Count(string(b), "\n")
+	}
+	if lines != n || llm.Hits() != n {
+		t.Fatalf("%d audit lines and %d requests for %d calls", lines, llm.Hits(), n)
 	}
 }
 
-func TestLibraryMultimodalFiles(t *testing.T) {
-	homeDir := t.TempDir()
-	workDir := t.TempDir()
-	notesPath := filepath.Join(workDir, "notes.txt")
-	imgPath := filepath.Join(workDir, "diagram.png")
-	pdfPath := filepath.Join(workDir, "spec.pdf")
-	if err := os.WriteFile(notesPath, []byte("context notes"), 0o600); err != nil {
-		t.Fatal(err)
+func TestS16_13_Library_APolicyOptionCannotLoosenTheConfig(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{Calls: []testkit.Call{{Name: "write", Args: map[string]any{"path": "/tmp/askx-lib-outside.txt", "content": "x"}}}}, say("done"))
+	c, _, _ := newClient(t, llm)
+	defer os.Remove("/tmp/askx-lib-outside.txt")
+	res, err := c.Ask(context.Background(), "write outside the workdir")
+	if !errors.Is(err, askx.ErrDenied) || res.ExitCode != askx.ExitDenied {
+		t.Fatalf("approve: deny is the default for a library call too: %+v %v", res, err)
 	}
-	if err := os.WriteFile(imgPath, []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff}, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(pdfPath, []byte("%PDF-1.4\n%%EOF\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var gotParts []any
-	srv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
-		msgs, _ := body["messages"].([]any)
-		for i := len(msgs) - 1; i >= 0; i-- {
-			if m, ok := msgs[i].(map[string]any); ok && m["role"] == "user" {
-				gotParts, _ = m["content"].([]any)
-				break
-			}
-		}
-		return map[string]any{"role": "assistant", "content": "multimodal-lib-ok"}
-	})
-
-	cfg := &askx.Config{
-		DefaultProfile: "mock",
-		Profiles: map[string]*askx.Profile{
-			"mock": {
-				BaseURL: srv.URL + "/v1",
-				Style:   "openai",
-				Model:   "mock-model",
-				Audit:   &askx.Audit{LogContent: true},
-			},
-		},
-	}
-	if err := askx.SaveConfig(homeDir, cfg); err != nil {
-		t.Fatal(err)
-	}
-
-	res, err := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		NoTools: true,
-		Prompt:  "analyze",
-		Files:   []string{notesPath, imgPath, pdfPath},
-	})
-	if err != nil || res.Answer != "multimodal-lib-ok" {
-		t.Fatalf("Ask multimodal: err=%v res=%#v", err, res)
-	}
-	if len(gotParts) != 3 {
-		t.Fatalf("expected 3 parts [text, image_url, file], got %d: %#v", len(gotParts), gotParts)
-	}
-	if p1, _ := gotParts[1].(map[string]any); p1["type"] != "image_url" {
-		t.Fatalf("part[1] expected image_url, got %#v", p1)
-	}
-	if p2, _ := gotParts[2].(map[string]any); p2["type"] != "file" {
-		t.Fatalf("part[2] expected file, got %#v", p2)
-	}
-
-	// Missing attachment returns ErrIO and ExitIO.
-	badRes, badErr := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		NoTools: true,
-		Prompt:  "analyze",
-		Files:   []string{filepath.Join(workDir, "nope.png")},
-	})
-	if !errors.Is(badErr, askx.ErrIO) || badRes.ExitCode != askx.ExitIO {
-		t.Fatalf("expected ErrIO/ExitIO, got err=%v code=%d", badErr, badRes.ExitCode)
+	if _, statErr := os.Stat("/tmp/askx-lib-outside.txt"); statErr == nil {
+		t.Fatal("the file was written outside the workdir")
 	}
 }
 
-func TestLibraryTemplates(t *testing.T) {
-	homeDir := t.TempDir()
-	workDir := t.TempDir()
-	var sawTools bool
-	var sawSystem string
-	srv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
-		if tools, ok := body["tools"].([]any); ok && len(tools) > 0 {
-			sawTools = true
-		}
-		msgs, _ := body["messages"].([]any)
-		for _, m := range msgs {
-			mm, _ := m.(map[string]any)
-			if mm["role"] == "system" {
-				sawSystem, _ = mm["content"].(string)
-			}
-		}
-		return map[string]any{"role": "assistant", "content": `{"ok":true}`}
-	})
-	cfg := &askx.Config{
-		DefaultProfile: "default",
-		Profiles: map[string]*askx.Profile{
-			"default": {BaseURL: srv.URL + "/v1", Style: "openai", Model: "mock-default"},
-			"tplprof": {BaseURL: srv.URL + "/v1", Style: "openai", Model: "mock-tpl"},
-		},
-	}
-	if err := askx.SaveConfig(homeDir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	tplDir := filepath.Join(homeDir, "templates")
-	if err := os.MkdirAll(tplDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	tplContent := "---\nprofile: tplprof\ntools: false\nsystem: Library template system\nschema: '{\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"]}'\n---\nAnalyze this.\n"
-	if err := os.WriteFile(filepath.Join(tplDir, "check.md"), []byte(tplContent), 0o600); err != nil {
-		t.Fatal(err)
-	}
+// --- the surface of section 16.13 -------------------------------------------------------------
 
-	list, err := askx.ListTemplates(homeDir)
-	if err != nil || len(list) != 1 || list[0].Name != "check" {
-		t.Fatalf("ListTemplates: err=%v list=%#v", err, list)
-	}
-	loaded, err := askx.LoadTemplate(homeDir, "check")
-	if err != nil || loaded.Profile != "tplprof" || loaded.Body != "Analyze this." {
-		t.Fatalf("LoadTemplate: err=%v tpl=%#v", err, loaded)
-	}
+// Every name 16.13 lists as an option exists, and is an option.
+var _ = []askx.Option{
+	askx.Home(""), askx.Workdir(""), askx.Agent(""), askx.Profile(""), askx.ModelID(""), askx.Tools(""),
+	askx.Budget(0), askx.BudgetUSD(0), askx.Approve(""), askx.Session(""), askx.Schema(""), askx.File(""),
+	askx.Attach(""), askx.Media(askx.MemMedia{}), askx.Out(""), askx.System(""), askx.OnEvent(nil),
+	askx.OnApproval(nil), askx.Price(nil), askx.Pick(), askx.Rank(), askx.Filter(),
+}
 
-	res, err := askx.Ask(context.Background(), askx.Request{
-		Home:     homeDir,
-		Workdir:  workDir,
-		Template: "check",
-		Prompt:   "extra input",
-	})
+// decideClient is a client with a text profile and a decision profile, the decision behind a
+// classifier server that answers as the function says.
+func decideClient(t *testing.T, answer func(testkit.ClassifierRequest) (map[string]testkit.Answer, int)) (*askx.Client, *testkit.LLM, string) {
+	t.Helper()
+	llm := testkit.NewLLM(t, testkit.OpenAI, say("never asked"))
+	srv := testkit.NewClassifierServer(t, answer)
+	home, work := t.TempDir(), t.TempDir()
+	cfg := fmt.Sprintf("defaults: {text: m, decision: g}\nprofiles:\n  m: {does: text, provider: openai, url: %s, model: mock-small}\n  g: {does: decision, provider: custom, url: %s, model: mock-classifier}\n", llm.URL(), srv.URL())
+	if err := os.WriteFile(filepath.Join(home, "askx.yaml"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := askx.New(askx.Home(home), askx.Workdir(work))
 	if err != nil {
-		t.Fatalf("Ask with template: %v", err)
-	}
-	if res.Profile != "tplprof" || res.Model != "mock-tpl" {
-		t.Fatalf("expected tplprof/mock-tpl, got %s/%s", res.Profile, res.Model)
-	}
-	if sawTools {
-		t.Fatalf("expected tools: false from template")
-	}
-	if !contains(sawSystem, "Library template system") {
-		t.Fatalf("expected template system instruction, got %q", sawSystem)
-	}
-
-	// Path traversal rejected with ErrConfig.
-	if _, err := askx.LoadTemplate(homeDir, "../../etc/passwd"); !errors.Is(err, askx.ErrConfig) {
-		t.Fatalf("expected ErrConfig for traversal, got %v", err)
-	}
-}
-
-func TestLibraryBudgetGuardrails(t *testing.T) {
-	homeDir := t.TempDir()
-	workDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(workDir, "f.txt"), []byte("data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Mock server reports 10 prompt + 5 completion = 15 tokens per turn.
-	srv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
-		msgs, _ := body["messages"].([]any)
-		raw, _ := json.Marshal(msgs)
-		if contains(string(raw), "multi-turn") {
-			return map[string]any{
-				"role": "assistant",
-				"tool_calls": []any{map[string]any{
-					"id":   fmt.Sprintf("c%d", turn),
-					"type": "function",
-					"function": map[string]any{
-						"name":      "read",
-						"arguments": `{"path":"f.txt"}`,
-					},
-				}},
+	return c, llm, work
+}
+
+func answers(p float64) func(testkit.ClassifierRequest) (map[string]testkit.Answer, int) {
+	return func(testkit.ClassifierRequest) (map[string]testkit.Answer, int) {
+		return map[string]testkit.Answer{"answer": testkit.Noul(p)}, 0
+	}
+}
+
+func TestS16_13_Library_DecideAnswersYesNoAndUnsureAsResultsNotErrors(t *testing.T) {
+	for _, tc := range []struct {
+		p      float64
+		answer string
+		code   int
+	}{{0.95, "yes", askx.ExitOK}, {0.05, "no", askx.ExitNo}, {0.5, "unsure", askx.ExitUnsure}} {
+		t.Run(tc.answer, func(t *testing.T) {
+			c, _, _ := decideClient(t, answers(tc.p))
+			res, err := c.Decide(context.Background(), "does this log show a failure?")
+			if err != nil || res == nil || res.ExitCode != tc.code || res.Answer != tc.answer || res.Type != "decision" {
+				t.Fatalf("a no or an unsure is an answer, not an error: %+v %v", res, err)
 			}
-		}
-		return map[string]any{"role": "assistant", "content": "under-budget-ok"}
-	})
-	cfg := &askx.Config{
-		DefaultProfile: "mock",
-		Profiles: map[string]*askx.Profile{
-			"mock": {
-				BaseURL:      srv.URL + "/v1",
-				Style:        "openai",
-				Model:        "mock-model",
-				CostPer1MIn:  1000,
-				CostPer1MOut: 2000,
-			},
-		},
-	}
-	if err := askx.SaveConfig(homeDir, cfg); err != nil {
-		t.Fatal(err)
-	}
-
-	// 1. Under budget succeeds.
-	resOK, err := askx.Ask(context.Background(), askx.Request{
-		Home:            homeDir,
-		Workdir:         workDir,
-		NoTools:         true,
-		Prompt:          "simple",
-		MaxTokensBudget: 100,
-		MaxCost:         1.0,
-	})
-	if err != nil || resOK.ExitCode != askx.ExitOK || resOK.Answer != "under-budget-ok" || resOK.CostUSD <= 0 {
-		t.Fatalf("expected under-budget success, got err=%v res=%+v", err, resOK)
-	}
-
-	// 2. Exceeding MaxTokensBudget returns ErrIncomplete + ExitIncomplete + Reason.
-	resTok, err := askx.Ask(context.Background(), askx.Request{
-		Home:            homeDir,
-		Workdir:         workDir,
-		Prompt:          "multi-turn",
-		MaxTokensBudget: 20, // 15 on turn 1, 30 on turn 2 -> abort
-	})
-	if !errors.Is(err, askx.ErrIncomplete) || resTok.ExitCode != askx.ExitIncomplete || resTok.Reason != "budget_exceeded" || resTok.Turns != 2 {
-		t.Fatalf("expected token budget ErrIncomplete, got err=%v res=%+v", err, resTok)
-	}
-
-	// 3. Exceeding MaxCost returns ErrIncomplete + ExitIncomplete + CostUSD.
-	// Per turn: (10*1000 + 5*2000)/1e6 = $0.02. Budget $0.03 aborts on turn 2 ($0.04).
-	resCost, err := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		Prompt:  "multi-turn",
-		MaxCost: 0.03,
-	})
-	if !errors.Is(err, askx.ErrIncomplete) || resCost.ExitCode != askx.ExitIncomplete || resCost.Reason != "budget_exceeded" || resCost.CostUSD < 0.039 {
-		t.Fatalf("expected cost budget ErrIncomplete, got err=%v res=%+v", err, resCost)
-	}
-}
-
-func TestLibraryWarmServerLifecycle(t *testing.T) {
-	homeDir := t.TempDir()
-
-	st, err := askx.GetWarmStatus(context.Background(), homeDir)
-	if err != nil || st.Running {
-		t.Fatalf("expected stopped initially, got st=%+v err=%v", st, err)
-	}
-
-	ws, err := askx.StartWarmServer(context.Background(), askx.WarmOptions{Home: homeDir})
-	if err != nil {
-		t.Fatalf("StartWarmServer: %v", err)
-	}
-	defer ws.Stop()
-
-	st, err = askx.GetWarmStatus(context.Background(), homeDir)
-	if err != nil || !st.Running || st.PID == 0 {
-		t.Fatalf("expected running warm server, got st=%+v err=%v", st, err)
-	}
-
-	stopRes, err := askx.WarmStop(context.Background(), homeDir)
-	if err != nil || !stopRes.Stopped {
-		t.Fatalf("WarmStop: res=%+v err=%v", stopRes, err)
-	}
-	<-ws.Done()
-
-	st, err = askx.GetWarmStatus(context.Background(), homeDir)
-	if err != nil || st.Running {
-		t.Fatalf("expected stopped after WarmStop, got st=%+v err=%v", st, err)
-	}
-}
-
-func TestLibraryFallbackChains(t *testing.T) {
-	homeDir := t.TempDir()
-	workDir := t.TempDir()
-
-	var secHits atomic.Int64
-	secSrv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
-		secHits.Add(1)
-		return map[string]any{"role": "assistant", "content": "from-secondary"}
-	})
-
-	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Fprint(w, `{"error":{"message":"primary down"}}`)
-	}))
-	defer errSrv.Close()
-
-	denySrv := mockOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
-		return map[string]any{
-			"role": "assistant",
-			"tool_calls": []any{map[string]any{
-				"id":   "c1",
-				"type": "function",
-				"function": map[string]any{
-					"name":      "bash",
-					"arguments": `{"command":"sudo rm -rf /"}`,
-				},
-			}},
-		}
-	})
-
-	cfg := &askx.Config{
-		DefaultProfile: "primary",
-		Profiles: map[string]*askx.Profile{
-			"primary": {
-				BaseURL:  errSrv.URL + "/v1",
-				Style:    "openai",
-				Model:    "pri-model",
-				Fallback: []string{"secondary"},
-			},
-			"secondary": {
-				BaseURL: secSrv.URL + "/v1",
-				Style:   "openai",
-				Model:   "sec-model",
-			},
-			"deny-pri": {
-				BaseURL:  denySrv.URL + "/v1",
-				Style:    "openai",
-				Model:    "deny-model",
-				Fallback: []string{"secondary"},
-			},
-			"cyc-a": {
-				BaseURL:  secSrv.URL + "/v1",
-				Style:    "openai",
-				Model:    "m",
-				Fallback: []string{"cyc-b"},
-			},
-			"cyc-b": {
-				BaseURL:  secSrv.URL + "/v1",
-				Style:    "openai",
-				Model:    "m",
-				Fallback: []string{"cyc-a"},
-			},
-			"all-fail-1": {
-				BaseURL:  errSrv.URL + "/v1",
-				Style:    "openai",
-				Model:    "f1",
-				Fallback: []string{"all-fail-2"},
-			},
-			"all-fail-2": {
-				BaseURL: errSrv.URL + "/v1",
-				Style:   "openai",
-				Model:   "f2",
-			},
-		},
-	}
-	if err := askx.SaveConfig(homeDir, cfg); err != nil {
-		t.Fatalf("SaveConfig: %v", err)
-	}
-
-	// 1. Primary 500 -> falls back to secondary
-	res, err := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		Profile: "primary",
-		NoTools: true,
-		Prompt:  "hello",
-	})
-	if err != nil {
-		t.Fatalf("expected fallback success, got err=%v res=%#v", err, res)
-	}
-	if res.Answer != "from-secondary" || res.Profile != "secondary" || res.Model != "sec-model" {
-		t.Fatalf("unexpected fallback result: %#v", res)
-	}
-	if len(res.FallbackAttempts) != 1 || res.FallbackAttempts[0].Profile != "primary" {
-		t.Fatalf("expected 1 fallback attempt for primary, got %#v", res.FallbackAttempts)
-	}
-
-	// 2. Circular chain fails fast with ErrConfig without calling server
-	beforeHits := secHits.Load()
-	resCyc, errCyc := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		Profile: "cyc-a",
-		NoTools: true,
-		Prompt:  "hello",
-	})
-	if !errors.Is(errCyc, askx.ErrConfig) || resCyc.ExitCode != askx.ExitConfig {
-		t.Fatalf("expected ErrConfig for circular chain, got err=%v res=%#v", errCyc, resCyc)
-	}
-	if secHits.Load() != beforeHits {
-		t.Fatalf("server should not be called on circular chain")
-	}
-
-	// 3. Policy denial stops immediately, never calls secondary
-	beforeHits = secHits.Load()
-	resDeny, errDeny := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		Profile: "deny-pri",
-		Prompt:  "run dangerous",
-	})
-	if !errors.Is(errDeny, askx.ErrPolicyDenied) || resDeny.ExitCode != askx.ExitDenied {
-		t.Fatalf("expected ErrPolicyDenied, got err=%v res=%#v", errDeny, resDeny)
-	}
-	if secHits.Load() != beforeHits {
-		t.Fatalf("secondary MUST NOT be called after policy denial")
-	}
-
-	// 4. All profiles fail -> ExitError with summary and audit record
-	resFail, errFail := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		Profile: "all-fail-1",
-		NoTools: true,
-		Prompt:  "hello",
-	})
-	if errFail == nil || resFail.ExitCode != askx.ExitError {
-		t.Fatalf("expected ExitError, got err=%v res=%#v", errFail, resFail)
-	}
-	if len(resFail.FallbackAttempts) != 2 || !contains(errFail.Error(), "all-fail-1") || !contains(errFail.Error(), "all-fail-2") {
-		t.Fatalf("expected summary of both attempts, got err=%q attempts=%#v", errFail.Error(), resFail.FallbackAttempts)
-	}
-	recs, err := askx.ReadAudit(homeDir)
-	if err != nil || len(recs) < 2 {
-		t.Fatalf("ReadAudit: err=%v len=%d", err, len(recs))
-	}
-	last := recs[len(recs)-1]
-	if last.Exit != askx.ExitError || len(last.FallbackAttempts) != 2 {
-		t.Fatalf("unexpected final audit record: %#v", last)
-	}
-}
-
-func contains(s, sub string) bool {
-	return len(s) >= len(sub) && (s == sub || indexStr(s, sub) >= 0)
-}
-
-func indexStr(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
-}
-
-func TestLibraryAbortedRunPartialUsageAndAnthropicStyle(t *testing.T) {
-	homeDir := t.TempDir()
-	workDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(workDir, "info.txt"), []byte("lib-anthropic-ok\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// 1. OpenAI server: turn 1 calls read, turn 2 triggers policy denial (exit 6).
-	var oaiTurn atomic.Int64
-	oaiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		turn := int(oaiTurn.Add(1))
-		w.Header().Set("Content-Type", "application/json")
-		var msg map[string]any
-		if turn == 1 {
-			msg = map[string]any{
-				"role": "assistant",
-				"tool_calls": []any{map[string]any{
-					"id":   "c1",
-					"type": "function",
-					"function": map[string]any{
-						"name":      "read",
-						"arguments": `{"path":"info.txt"}`,
-					},
-				}},
-			}
-		} else {
-			msg = map[string]any{
-				"role": "assistant",
-				"tool_calls": []any{map[string]any{
-					"id":   "c2",
-					"type": "function",
-					"function": map[string]any{
-						"name":      "bash",
-						"arguments": `{"command":"sudo rm -rf /"}`,
-					},
-				}},
-			}
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id":      fmt.Sprintf("chatcmpl-%d", turn),
-			"object":  "chat.completion",
-			"model":   "mock-model",
-			"choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": "tool_calls"}},
-			"usage":   map[string]any{"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20},
 		})
-	}))
-	t.Cleanup(oaiSrv.Close)
-
-	// 2. Anthropic mock /v1/messages server: turn 1 calls read, turn 2 returns answer.
-	var anthTurn atomic.Int64
-	var gotKey, gotVer string
-	anthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/messages" {
-			http.NotFound(w, r)
-			return
-		}
-		gotKey = r.Header.Get("x-api-key")
-		gotVer = r.Header.Get("anthropic-version")
-		turn := int(anthTurn.Add(1))
-		w.Header().Set("Content-Type", "application/json")
-		if turn == 1 {
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"id":          "msg_1",
-				"type":        "message",
-				"role":        "assistant",
-				"model":       "claude-sonnet-4-20250514",
-				"stop_reason": "tool_use",
-				"content": []any{map[string]any{
-					"type":  "tool_use",
-					"id":    "toolu_lib_1",
-					"name":  "read",
-					"input": map[string]any{"path": "info.txt"},
-				}},
-				"usage": map[string]any{"input_tokens": 20, "output_tokens": 5},
-			})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id":          "msg_2",
-			"type":        "message",
-			"role":        "assistant",
-			"model":       "claude-sonnet-4-20250514",
-			"stop_reason": "end_turn",
-			"content":     []any{map[string]any{"type": "text", "text": "read complete"}},
-			"usage":       map[string]any{"input_tokens": 30, "output_tokens": 10},
-		})
-	}))
-	t.Cleanup(anthSrv.Close)
-
-	cfg := &askx.Config{
-		DefaultProfile: "oai",
-		Profiles: map[string]*askx.Profile{
-			"oai": {
-				BaseURL: oaiSrv.URL + "/v1",
-				Style:   "openai",
-				Model:   "mock-model",
-			},
-			"anth": {
-				BaseURL: anthSrv.URL,
-				Style:   "anthropic",
-				Model:   "claude-sonnet-4-20250514",
-				Token:   "sk-ant-lib-key",
-			},
-		},
 	}
-	if err := askx.SaveConfig(homeDir, cfg); err != nil {
+}
+
+func TestS16_13_Library_FilterKeepsTheLinesThatPass(t *testing.T) {
+	c, _, work := decideClient(t, func(req testkit.ClassifierRequest) (map[string]testkit.Answer, int) {
+		item, _ := req.State["item"].(string)
+		p := 0.05
+		if strings.HasPrefix(item, "keep") {
+			p = 0.95
+		}
+		return map[string]testkit.Answer{"keep": testkit.Noul(p)}, 0
+	})
+	items := filepath.Join(work, "items.txt")
+	if err := os.WriteFile(items, []byte("keep one\ndrop two\nkeep three\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	res, err := c.Decide(context.Background(), "is it worth keeping?", askx.File(items), askx.Filter())
+	if err != nil || res.ExitCode != askx.ExitOK || res.Answer != "keep one\nkeep three" {
+		t.Fatalf("Filter reaches the call: %+v %v", res, err)
+	}
+}
 
-	// Aborted multi-turn run preserves partial turns, usage, and tool calls.
-	resDeny, err := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Profile: "oai",
-		Workdir: workDir,
-		Prompt:  "read then deny",
-	})
-	if !errors.Is(err, askx.ErrPolicyDenied) {
-		t.Fatalf("expected ErrPolicyDenied, got %v", err)
+func TestS16_13_Library_PickRankAndFilterBelongToDecideAndDecideRefusesWhatItCannotUse(t *testing.T) {
+	c, llm, _ := decideClient(t, answers(0.9))
+	ctx := context.Background()
+	for name, o := range map[string]askx.Option{"Pick": askx.Pick("a", "b"), "Rank": askx.Rank("a", "b"), "Filter": askx.Filter()} {
+		if res, err := c.Ask(ctx, "x", o); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
+			t.Errorf("Ask with %s is a usage error: %+v %v", name, res, err)
+		}
 	}
-	if resDeny.Turns != 2 || len(resDeny.ToolCalls) != 2 {
-		t.Fatalf("expected partial turns=2 and 2 tool calls, got turns=%d toolCalls=%+v", resDeny.Turns, resDeny.ToolCalls)
+	for name, o := range map[string]askx.Option{
+		"Session": askx.Session("s"), "Schema": askx.Schema(`{"type":"object"}`), "System": askx.System("x"),
+		"Attach": askx.Attach("a.png"), "Media": askx.Media(askx.MemMedia{Name: "a.png", Data: []byte("x")}),
+	} {
+		if res, err := c.Decide(ctx, "x", o); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
+			t.Errorf("Decide with %s is a usage error: %+v %v", name, res, err)
+		}
 	}
-	usageBytes, _ := json.Marshal(resDeny.Usage)
-	if !contains(string(usageBytes), `"totalTokens":40`) {
-		t.Fatalf("expected partial totalTokens=40 in Result.Usage, got %s", usageBytes)
+	if llm.Hits() != 0 {
+		t.Fatalf("a call that is refused sends nothing: %d requests", llm.Hits())
 	}
+}
 
-	// Anthropic multi-turn run via library API.
-	resAnth, err := askx.Ask(context.Background(), askx.Request{
-		Home:    homeDir,
-		Profile: "anth",
-		Workdir: workDir,
-		Prompt:  "read info.txt",
-	})
+func TestS16_13_Library_AnImageCallNeedsOutAndRefusesWhatItCannotUse(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, say("never asked"))
+	c, home, work := newClient(t, llm)
+	agents := filepath.Join(home, "agents")
+	if err := os.MkdirAll(agents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agents, "diagram.md"), []byte("---\ndoes: image\ndescription: Draws a diagram\n---\nDraw it plainly.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if res, err := c.Ask(ctx, "draw the auth flow", askx.Agent("diagram")); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
+		t.Fatalf("an image call needs Out: %+v %v", res, err)
+	}
+	png := filepath.Join(work, "flow.png")
+	for name, o := range map[string]askx.Option{
+		"Session": askx.Session("s"), "Schema": askx.Schema(`{"type":"object"}`), "System": askx.System("x"),
+		"Attach": askx.Attach("a.png"), "Media": askx.Media(askx.MemMedia{Name: "a.png", Data: []byte("x")}),
+	} {
+		if res, err := c.Ask(ctx, "draw it", askx.Out(png), o); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
+			t.Errorf("an image call with %s is a usage error: %+v %v", name, res, err)
+		}
+	}
+	if _, err := os.Stat(png); err == nil || llm.Hits() != 0 {
+		t.Fatal("nothing was made and nothing was sent")
+	}
+}
+
+// outsideFile makes a file in a directory the working directory does not contain: the file tool
+// that edits it needs an approval under approve: ask, and nothing else does.
+func outsideFile(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "o.txt")
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func editCall(id, path, from, to string) testkit.Turn {
+	return testkit.Turn{Calls: []testkit.Call{{ID: id, Name: "edit", Args: map[string]any{"path": path, "oldString": from, "newString": to}}}}
+}
+
+func contents(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("Anthropic Ask failed: %v", err)
+		t.Fatal(err)
 	}
-	if resAnth.Answer != "read complete" || resAnth.Turns != 2 {
-		t.Fatalf("unexpected Anthropic result: %+v", resAnth)
+	return string(b)
+}
+
+func TestS16_13_Library_ApproveAndDeclineContinueARunThatStopped(t *testing.T) {
+	out := outsideFile(t, "before")
+	llm := testkit.NewLLM(t, testkit.OpenAI,
+		editCall("c1", out, "before", "after"), say("done"),
+		editCall("c2", out, "after", "again"), say("it was declined"))
+	c, _, _ := newClient(t, llm)
+	ctx := context.Background()
+
+	res, err := c.Ask(ctx, "change it", askx.Approve("ask"), askx.Session("build"))
+	if !errors.Is(err, askx.ErrPending) || res.ExitCode != askx.ExitPending || res.Pending == nil || res.Pending.Kind != "approval" || res.Pending.ID == "" {
+		t.Fatalf("a run that needs an approval stops, and says what for: %+v %v", res, err)
 	}
-	if gotKey != "sk-ant-lib-key" || gotVer == "" {
-		t.Fatalf("unexpected Anthropic headers: key=%q ver=%q", gotKey, gotVer)
+	if res.Pending.Data["tool"] != "edit" || contents(t, out) != "before" {
+		t.Fatalf("the request names the tool, and the tool has not run: %+v", res.Pending)
+	}
+	if res, err = c.Approve(ctx, "build", res.Pending.ID); err != nil || res.Answer != "done" || contents(t, out) != "after" {
+		t.Fatalf("an approval runs the tool and carries on: %+v %v", res, err)
 	}
 
-	// Verify both runs are in audit with accurate turns and usage.
-	recs, err := askx.ReadAudit(homeDir)
-	if err != nil || len(recs) != 2 {
-		t.Fatalf("ReadAudit: err=%v len=%d", err, len(recs))
+	res, err = c.Ask(ctx, "change it again", askx.Approve("ask"), askx.Session("build"))
+	if !errors.Is(err, askx.ErrPending) || res.Pending == nil {
+		t.Fatalf("%+v %v", res, err)
 	}
-	if recs[0].Exit != askx.ExitDenied || recs[0].Turns != 2 {
-		t.Fatalf("first audit record should preserve partial turns: %+v", recs[0])
-	}
-	if recs[1].Exit != askx.ExitOK || recs[1].Turns != 2 {
-		t.Fatalf("second audit record should be anthropic ok: %+v", recs[1])
+	if res, err = c.Decline(ctx, "build", res.Pending.ID, "not now"); err != nil || res.Answer != "it was declined" || contents(t, out) != "after" {
+		t.Fatalf("a decline leaves the file as it was and carries on: %+v %v", res, err)
 	}
 }
 
-func TestLibraryAskStream(t *testing.T) {
-	homeDir := t.TempDir()
-	workDir := t.TempDir()
+func TestS16_13_Library_OnApprovalAnswersARequestAsItIsRaisedAndTheRunNeverStops(t *testing.T) {
+	out := outsideFile(t, "before")
+	llm := testkit.NewLLM(t, testkit.OpenAI,
+		editCall("c1", out, "before", "after"), say("edited"),
+		editCall("c2", out, "after", "again"), say("not edited"))
+	c, _, _ := newClient(t, llm)
+	ctx := context.Background()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		raw, _ := json.Marshal(body["messages"])
-		s := string(raw)
+	var seen []askx.PendingRequest
+	answer, why := true, ""
+	opts := []askx.Option{askx.Approve("ask"), askx.Session("s"), askx.OnApproval(func(p askx.PendingRequest) (bool, string) {
+		seen = append(seen, p)
+		return answer, why
+	})}
+	res, err := c.Ask(ctx, "change it", opts...)
+	if err != nil || res.ExitCode != askx.ExitOK || res.Answer != "edited" || contents(t, out) != "after" {
+		t.Fatalf("a yes runs the tool inline: %+v %v", res, err)
+	}
+	answer, why = false, "not this file"
+	res, err = c.Ask(ctx, "change it again", opts...)
+	if err != nil || res.ExitCode != askx.ExitOK || res.Pending != nil || res.Answer != "not edited" || contents(t, out) != "after" {
+		t.Fatalf("a no leaves it, and the run goes on and does not stop: %+v %v", res, err)
+	}
+	if len(seen) != 2 || seen[0].Kind != "approval" || seen[0].ID == "" || seen[0].Data["tool"] != "edit" || seen[0].Prompt == "" {
+		t.Fatalf("the resolver was given each request, with the tool: %+v", seen)
+	}
+}
 
-		w.Header().Set("Content-Type", "text/event-stream")
-		flusher, _ := w.(http.Flusher)
-		emitChunk := func(v any) {
-			b, _ := json.Marshal(v)
-			fmt.Fprintf(w, "data: %s\n\n", b)
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-
-		if contains(s, "trigger-deny") {
-			emitChunk(map[string]any{
-				"id": "c1", "object": "chat.completion.chunk", "model": "mock-sse",
-				"choices": []any{map[string]any{
-					"index": 0,
-					"delta": map[string]any{
-						"role": "assistant",
-						"tool_calls": []any{map[string]any{
-							"index": 0, "id": "tc1", "type": "function",
-							"function": map[string]any{"name": "bash", "arguments": `{"command":"sudo rm -rf /"}`},
-						}},
-					},
-				}},
-			})
-			emitChunk(map[string]any{
-				"id": "c1", "object": "chat.completion.chunk", "model": "mock-sse",
-				"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}},
-			})
-			fmt.Fprint(w, "data: [DONE]\n\n")
-			return
-		}
-
-		for _, d := range []string{"Hello ", "from ", "stream!"} {
-			emitChunk(map[string]any{
-				"id": "c2", "object": "chat.completion.chunk", "model": "mock-sse",
-				"choices": []any{map[string]any{
-					"index": 0,
-					"delta": map[string]any{"role": "assistant", "content": d},
-				}},
-			})
-		}
-		emitChunk(map[string]any{
-			"id": "c2", "object": "chat.completion.chunk", "model": "mock-sse",
-			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
-		})
-		fmt.Fprint(w, "data: [DONE]\n\n")
+func TestS16_13_Library_PriceGivesTheRatesInPlaceOfTheHookAndFallsThroughWhenItCannot(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, testkit.Turn{Text: "one", Usage: &testkit.Usage{In: 1000, Out: 500}}, testkit.Turn{Text: "two", Usage: &testkit.Usage{In: 1000, Out: 500}})
+	c, _, _ := newClient(t, llm, "default_price: {in: 1, out: 2}")
+	var got askx.Model
+	res, err := c.Ask(context.Background(), "hi", askx.Price(func(m askx.Model) (askx.Rates, bool) {
+		got = m
+		return askx.Rates{In: 2, Out: 10}, true
 	}))
-	t.Cleanup(srv.Close)
-
-	cfg := &askx.Config{
-		DefaultProfile: "mock",
-		Profiles: map[string]*askx.Profile{
-			"mock": {BaseURL: srv.URL + "/v1", Style: "openai", Model: "mock-sse"},
-			"cli":  {Style: "cli", Command: "echo"},
-		},
+	want := askx.Model{Provider: "openai", Model: "mock-small", Does: "text", Profile: "m", URL: llm.URL()}
+	if err != nil || got != want || res.USDSource != "hook" || res.USD < 0.0069999 || res.USD > 0.0070001 {
+		t.Fatalf("the function prices the call (usd %v from %q) and is given the model %+v: %+v %v", res.USD, res.USDSource, got, res, err)
 	}
-	if err := askx.SaveConfig(homeDir, cfg); err != nil {
-		t.Fatal(err)
-	}
-
-	// 1. Streaming deltas + done event
-	var got []askx.StreamEvent
-	res, err := askx.AskStream(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		NoTools: true,
-		Prompt:  "greet",
-	}, func(ev askx.StreamEvent) {
-		got = append(got, ev)
-	})
-	if err != nil || res.Answer != "Hello from stream!" {
-		t.Fatalf("AskStream: err=%v res=%+v", err, res)
-	}
-	if len(got) != 4 || got[0].Type != "text" || got[3].Type != "done" {
-		t.Fatalf("unexpected events: %+v", got)
-	}
-
-	// 2. Policy denial emits denied + error and returns ErrPolicyDenied
-	var denyEvs []askx.StreamEvent
-	resDeny, err := askx.AskStream(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		Prompt:  "trigger-deny",
-	}, func(ev askx.StreamEvent) {
-		denyEvs = append(denyEvs, ev)
-	})
-	if !errors.Is(err, askx.ErrPolicyDenied) || resDeny.ExitCode != askx.ExitDenied {
-		t.Fatalf("expected ErrPolicyDenied, got err=%v res=%+v", err, resDeny)
-	}
-	var sawDenied, sawErr bool
-	for _, ev := range denyEvs {
-		if ev.Type == "denied" {
-			sawDenied = true
-		}
-		if ev.Type == "error" && ev.ExitCode != nil && *ev.ExitCode == askx.ExitDenied {
-			sawErr = true
-		}
-	}
-	if !sawDenied || !sawErr {
-		t.Fatalf("expected denied + error events, got %+v", denyEvs)
-	}
-
-	// 3. CLI style refuses honestly
-	var cliEvs []askx.StreamEvent
-	resCLI, err := askx.AskStream(context.Background(), askx.Request{
-		Home:    homeDir,
-		Workdir: workDir,
-		Profile: "cli",
-		Prompt:  "hi",
-	}, func(ev askx.StreamEvent) {
-		cliEvs = append(cliEvs, ev)
-	})
-	if !errors.Is(err, askx.ErrConfig) || resCLI.ExitCode != askx.ExitConfig {
-		t.Fatalf("expected ErrConfig for cli stream, got err=%v res=%+v", err, resCLI)
-	}
-	if len(cliEvs) != 1 || cliEvs[0].Type != "error" {
-		t.Fatalf("expected single error event for cli stream, got %+v", cliEvs)
+	// the answer is cached as the hook's is (per provider, model and type), so a model it has not
+	// been asked about is the one that shows what happens when it cannot price
+	res, err = c.Ask(context.Background(), "hi again", askx.ModelID("another-model"), askx.Price(func(askx.Model) (askx.Rates, bool) { return askx.Rates{}, false }))
+	if err != nil || res.USDSource != "default" || res.USD < 0.0019999 || res.USD > 0.0020001 {
+		t.Fatalf("a model it cannot price falls through to the next step: %+v %v", res, err)
 	}
 }
 
-func TestLibraryCatalogAndSubagentSkill(t *testing.T) {
-	homeDir := t.TempDir()
-	cfg := &askx.Config{
-		DefaultProfile: "reviewer",
-		Profiles: map[string]*askx.Profile{
-			"reviewer": {
-				BaseURL:     "http://127.0.0.1:11434/v1",
-				Style:       "openai",
-				Model:       "qwen3.5:4b",
-				Category:    "review",
-				Description: "Fast local diff reviewer",
-				WhenToUse:   "When reviewing small diffs before commit",
-				Tags:        []string{"diff", "review"},
-			},
-		},
-	}
-	if err := askx.SaveConfig(homeDir, cfg); err != nil {
+func TestS16_13_Library_AFileGivenToAttachIsTheSameAsAFileGivenToFile(t *testing.T) {
+	llm := testkit.NewLLM(t, testkit.OpenAI, say("a pixel"))
+	c, _, work := newClient(t, llm)
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\xff\xfe\x80")
+	path := filepath.Join(work, "px.png")
+	if err := os.WriteFile(path, png, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := askx.Catalog(homeDir, "review")
-	if err != nil || len(entries) != 1 || entries[0].Name != "reviewer" || entries[0].SkillName != "askx-reviewer" {
-		t.Fatalf("Catalog: err=%v entries=%+v", err, entries)
-	}
-	md := askx.RenderSubagentSkill("reviewer", cfg.Profiles["reviewer"])
-	if !contains(md, "name: askx-reviewer") || !contains(md, "Category: review") || !contains(md, "askx -p reviewer") {
-		t.Fatalf("unexpected RenderSubagentSkill output:\n%s", md)
+	res, err := c.Ask(context.Background(), "what is this?", askx.Attach(path))
+	if err != nil || res.Answer != "a pixel" || !strings.Contains(fmt.Sprint(llm.Last().Messages()), "data:image/png;base64,") {
+		t.Fatalf("%+v %v", res, err)
 	}
 }

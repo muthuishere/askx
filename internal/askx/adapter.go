@@ -23,51 +23,6 @@ const (
 	placeholderPrompt = "{{prompt}}"
 )
 
-func isAdapterStyle(style string) bool {
-	s := strings.ToLower(strings.TrimSpace(style))
-	return s == "acp" || s == "cli" || s == "devin"
-}
-
-func adapterEndpointLabel(p Profile) string {
-	style := strings.ToLower(strings.TrimSpace(p.Style))
-	target := firstNonEmpty(p.Preset, filepath.Base(p.Command))
-	if target == "" || target == "." {
-		return style
-	}
-	return style + ":" + target
-}
-
-func validateAdapterProfile(name string, p Profile) error {
-	style := strings.ToLower(strings.TrimSpace(p.Style))
-	preset := strings.ToLower(strings.TrimSpace(p.Preset))
-	switch style {
-	case "acp":
-		if preset == "" && p.Command == "" {
-			return fmt.Errorf("profile %q (style acp) needs --preset devin|opencode or --command CMD", name)
-		}
-		if preset != "" && preset != "devin" && preset != "opencode" && preset != "freehand" {
-			return fmt.Errorf("profile %q: unknown acp preset %q (use devin, opencode, freehand, or --command)", name, p.Preset)
-		}
-		return nil
-	case "cli":
-		if preset == "" && p.Command == "" {
-			return fmt.Errorf("profile %q (style cli) needs --preset claude|devin|opencode|copilot|gemini|freehand or --command CMD", name)
-		}
-		switch preset {
-		case "", "claude", "devin", "opencode", "copilot", "gemini", "codex", "freehand":
-			return nil
-		default:
-			return fmt.Errorf("profile %q: unknown cli preset %q (use claude, devin, opencode, copilot, gemini, codex, freehand, or --command)", name, p.Preset)
-		}
-	case "devin":
-		// Native backend: credentials come from Devin's own store, so no
-		// base_url/model/key_env is required.
-		return nil
-	default:
-		return nil
-	}
-}
-
 func envMapToSlice(m map[string]string) []string {
 	if len(m) == 0 {
 		return nil
@@ -224,7 +179,7 @@ func (a *acpAdapter) GenerateStream(ctx context.Context, req tn.InProcessRequest
 // buildACPClient starts a warm ToolNexus ACP session from a profile.
 // Tools, MCP servers, and skills stay on the host ToolNexus Toolkit so askx's
 // permissions and audit hooks govern every tool call.
-func buildACPClient(ctx context.Context, p Profile, cwd string, stderr io.Writer) (*acpAdapter, string, error) {
+func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer, vars []string) (*acpAdapter, string, error) {
 	preset := strings.ToLower(strings.TrimSpace(p.Preset))
 	var (
 		command  string
@@ -269,7 +224,7 @@ func buildACPClient(ctx context.Context, p Profile, cwd string, stderr io.Writer
 	acp, err := tn.LoadACP(ctx, tn.ACPOptions{
 		Command:        command,
 		Args:           args,
-		Env:            envMapToSlice(p.Env),
+		Env:            withVars(envMapToSlice(p.Env), vars),
 		Cwd:            absCwd,
 		Mode:           mode,
 		Model:          acpModel,
@@ -300,7 +255,8 @@ type cliAdapter struct {
 	stdin   bool
 	timeout time.Duration
 	repairs int
-	images  bool // the CLI takes image files via -i (codex exec)
+	images  bool            // the CLI takes image files via -i (codex exec)
+	ctx     context.Context // the call's context, when it has one: cancelling it stops the CLI
 }
 
 var claudePresetArgs = []string{
@@ -312,7 +268,7 @@ var claudePresetArgs = []string{
 	"--no-session-persistence",
 }
 
-func buildCLIAdapter(p Profile, cwd string) (*cliAdapter, string, error) {
+func buildCLIAdapter(p backend, cwd string, vars []string) (*cliAdapter, string, error) {
 	preset := strings.ToLower(strings.TrimSpace(p.Preset))
 	var (
 		bin   string
@@ -407,7 +363,7 @@ func buildCLIAdapter(p Profile, cwd string) (*cliAdapter, string, error) {
 	return &cliAdapter{
 		bin:     bin,
 		args:    args,
-		env:     envMapToSlice(p.Env),
+		env:     withVars(envMapToSlice(p.Env), vars),
 		cwd:     cwd,
 		stdin:   stdin,
 		timeout: timeout,
@@ -439,7 +395,11 @@ func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 	if err != nil {
 		return tn.InProcessResponse{}, fmt.Errorf("cli adapter: encode request: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, a.timeout)
 	defer cancel()
 
 	var lastBad string

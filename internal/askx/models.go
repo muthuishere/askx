@@ -2,7 +2,6 @@ package askx
 
 import (
 	"context"
-	"flag"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -29,47 +28,28 @@ func parseDevinModels(text string) []modelRow {
 	return rows
 }
 
-func isDevinProfile(p *Profile) bool {
-	s := strings.ToLower(p.Style)
-	return s == "devin" || strings.ToLower(p.Preset) == "devin"
-}
-
-// modelsCmd: askx models [PROFILE] — list the model ids a profile can use.
-// Devin profiles (cli, acp, native) list `devin models`; OpenAI-style profiles
-// list GET {base_url}/models. Any id works with --model, listed or not.
-func modelsCmd(args []string, o IO) int {
-	fs := flag.NewFlagSet("models", flag.ContinueOnError)
-	fs.SetOutput(o.Stderr)
-	if err := fs.Parse(args); err != nil {
-		return fail(o, ExitUsage, "%v", err)
-	}
-	cfg, err := loadConfig(home(o.Env))
-	if err != nil {
-		return fail(o, ExitConfig, "%v", err)
-	}
-	name := cfg.DefaultProfile
-	if fs.NArg() > 0 {
-		name = fs.Arg(0)
-	}
-	p, ok := cfg.Profiles[name]
-	if !ok || p == nil {
-		return fail(o, ExitUsage, "unknown profile %q (see: askx profile list)", name)
+// modelsCmd is askx profile models NAME: the model ids a text profile can use. Devin profiles
+// list `devin models`; an openai profile lists GET {url}/models. Any id works with --model,
+// listed or not.
+func modelsCmd(name string, p *Profile, o IO) int {
+	if p.Does != DoesText {
+		return fail(o, ExitUsage, "profile %q does %s; only a text profile lists models", name, p.Does)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var rows []modelRow
 	source := ""
 	switch {
-	case isDevinProfile(p):
+	case isDevinProvider(p.Provider):
 		source = "devin models"
 		b, err := exec.CommandContext(ctx, firstNonEmpty(p.Command, "devin"), "models").Output()
 		if err != nil {
 			return fail(o, ExitIO, "devin models: %v (is the devin CLI installed and logged in?)", err)
 		}
 		rows = parseDevinModels(string(b))
-	case strings.ToLower(p.Style) == "openai" || p.Style == "":
-		source = strings.TrimRight(p.BaseURL, "/") + "/models"
-		ids, err := probeOpenAIModels(ctx, p.BaseURL)
+	case p.Provider == "openai":
+		source = strings.TrimRight(p.URL, "/") + "/models"
+		ids, err := probeOpenAIModels(ctx, p.URL)
 		if err != nil {
 			return fail(o, ExitIO, "%s: %v", source, err)
 		}
@@ -77,7 +57,7 @@ func modelsCmd(args []string, o IO) int {
 			rows = append(rows, modelRow{ID: id})
 		}
 	default:
-		return fail(o, ExitUsage, "profile %q (style %s) has no model listing; pass any id with --model", name, p.Style)
+		return fail(o, ExitUsage, "profile %q (provider %s) has no model listing; pass any id with --model", name, p.Provider)
 	}
 	return out(o, map[string]any{"status": "ok", "profile": name, "current": p.Model, "source": source, "count": len(rows), "models": rows})
 }

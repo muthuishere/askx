@@ -6,31 +6,28 @@ import '@fontsource-variable/jetbrains-mono';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const repo = 'https://github.com/muthuishere/askx';
 const raw = 'https://raw.githubusercontent.com/muthuishere/askx/main';
-const version = 'v0.3.0';
 
 const installSh = `curl -fsSL ${raw}/install.sh | sh`;
 const installCmd = `curl -fsSL ${raw}/install.cmd -o install.cmd && install.cmd`;
-const installGo = `go install github.com/muthuishere/askx/cmd/askx@${version}`;
+const installGo = `go install github.com/muthuishere/askx/cmd/askx@latest`;
 const installBin = `# macOS arm64/amd64, Linux amd64/arm64, Windows amd64 + checksums.txt
-${repo}/releases/tag/${version}`;
+${repo}/releases/latest`;
 
-const capabilities = [
-	{ label: 'Providers & models', href: 'profiles', body: 'OpenAI-compatible APIs and local servers (Ollama, llama.cpp, vLLM, OpenRouter), the Anthropic API, native Devin, ACP agents and installed agent CLIs (Codex, Claude, Gemini, Copilot, OpenCode). One profiles.yaml; pick one per call with -p.' },
-	{ label: 'Harness modes', href: 'harness', body: 'Choose per call how the model works: toolnexus (standard tools), freehand (tools plus self-managed history), codemode (the model writes JavaScript that calls tools), raw (no tools) or native (the CLI\'s own agent).' },
-	{ label: 'Tokens, timing, cost', href: 'tokens', body: '--full reports prompt, completion, total and cached tokens summed over every turn, wall time, turns and each tool call. Cost when you set prices. Token and cost budgets stop a run with exit 4.' },
-	{ label: 'Structured output', href: 'structured-output', body: '--schema validates the answer against a JSON Schema with repair retries and returns parsed data.' },
-	{ label: 'Tools, MCP, policy', href: 'tools', body: 'Built-in tools, MCP servers and skills run on your machine under askx policy: workdir confinement, a destructive-command deny list (exit 6), JSONL audit.' },
-	{ label: 'Sessions', href: 'sessions', body: 'One --session ID continues on any profile or harness; show, rewind, drop, branch and restore history.' },
-	{ label: 'Images & PDFs', href: 'attachments', body: '--attach from a path, URL, data URI, stdin or base64 file; explicit errors on backends that cannot take them.' },
-	{ label: 'Automation', href: 'automation', body: 'Exit codes 0–6, JSON output, piping, templates, fallback chains, warm daemon, and a Go library with the same engine.' },
+const types = [
+	{ does: 'text', call: 'askx "..."', returns: 'text, or data when a schema is set' },
+	{ does: 'image', call: 'askx "..." -o x.png', returns: 'a file' },
+	{ does: 'video', call: 'askx "..." -o x.mp4', returns: 'a file' },
+	{ does: 'decision', call: 'askx decide "..."', returns: 'yes, no or unsure; a pick; a ranking; a filtered list' },
 ];
 
-const modes = [
-	{ mode: 'toolnexus', tools: 'bash, read, write, edit, grep, glob, webfetch, question, apply_patch, todowrite (+ MCP, skills)', p: '3,465', c: '1,738', o: '33', calls: 'bash' },
-	{ mode: 'freehand', tools: 'the same 10 + history', p: '3,709', c: '1,789', o: '33', calls: 'bash' },
-	{ mode: 'codemode', tools: 'REPL, Poll (model writes JavaScript)', p: '1,875', c: '948', o: '43', calls: 'REPL → bash' },
-	{ mode: 'raw', tools: 'none', p: '85', c: '59', o: '42', calls: 'none (describes the command)' },
-	{ mode: 'native', tools: 'the external CLI\'s own; askx policy/audit do not see them', p: 'n/a', c: 'n/a', o: 'n/a', calls: 'not visible' },
+const capabilities = [
+	{ label: 'Structured output', href: 'structured-output', body: '--schema FILE|JSON validates the final answer against a JSON Schema, with repair retries, and puts the parsed value in data. An agent with a schema is a typed function.' },
+	{ label: 'Attachments', href: 'attachments', body: '-f PATH attaches a text file, an image or a PDF; repeat it, or use - for stdin. Images and PDFs go as multimodal parts, other files as text. Audit logs never record attachment bytes.' },
+	{ label: 'Images and video', href: 'media', body: '-o x.png or -o x.mp4 writes the generated file, whole or not at all. A standard or code call can also give the model generate_image and generate_video, which are paid operations held to the approval mode.' },
+	{ label: 'Sessions', href: 'sessions', body: '--session ID continues or starts a stored conversation. askx session lists, shows, rewinds, drops, branches, restores and deletes them.' },
+	{ label: 'Tools and MCP', href: 'tools', body: '--tools standard | none | freehand | code. A profile can name an MCP config (mcp) and skill paths (skills). The tool calls askx runs are decided by the policy and recorded in the audit log.' },
+	{ label: 'Output and streaming', href: 'output', body: 'Plain text is the answer and nothing else. --json prints one object with every field; --stream prints NDJSON events and ends with done or error.' },
+	{ label: 'Automation', href: 'automation', body: 'Exit codes 0 to 9, one JSON object per call, text from stdin and from files, so a shell script can branch on the result.' },
 ];
 ---
 
@@ -39,15 +36,15 @@ const modes = [
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>AskX — headless coding-agent CLI and Go library: your model, your harness</title>
+		<title>askx: sh -c for models, a Go CLI and library</title>
 		<meta
 			name="description"
-			content="AskX is an MIT-licensed headless coding-agent CLI and Go library. Choose the model or agent per call (OpenAI-compatible and Anthropic APIs, Devin, ACP agents, Codex, Claude, OpenCode) and the tool harness (standard, Freehand, CodeMode), with portable sessions, attachments, JSON Schema output and audit logs."
+			content="askx is a Go CLI and library for calling models: one call in, one result out, inside a budget, a policy and an audit trail. Direct calls, agents defined in markdown files, yes, no or unsure decisions, image and video output, an HTTP and MCP server and a Go library. MIT."
 		/>
-		<meta property="og:title" content="AskX" />
+		<meta property="og:title" content="askx" />
 		<meta
 			property="og:description"
-			content="Headless coding-agent CLI and Go library: your model, your harness, one command. MIT."
+			content="sh -c for models: one call in, one result out, inside a budget, a policy and an audit trail. Go CLI and library. MIT."
 		/>
 		<meta property="og:type" content="website" />
 		<meta property="og:url" content="https://muthuishere.github.io/askx/" />
@@ -470,9 +467,10 @@ const modes = [
 				<a class="wordmark" href={`${base}/`}>askx</a>
 				<nav class="nav" aria-label="Primary">
 					<a href={`${base}/quickstart/`}>Quick start</a>
-					<a href={`${base}/profiles/`}>Models</a>
-					<a href={`${base}/harness/`}>Harnesses</a>
-					<a href={`${base}/tokens/`}>Tokens</a>
+					<a href={`${base}/profiles/`}>Profiles</a>
+					<a href={`${base}/agents/`}>Agents</a>
+					<a href={`${base}/decide/`}>Decide</a>
+					<a href={`${base}/budget/`}>Budget</a>
 					<a href={`${base}/reference/`}>Reference</a>
 					<a href={repo}>GitHub</a>
 				</nav>
@@ -481,27 +479,26 @@ const modes = [
 
 		<main>
 			<header class="hero">
-				<p class="kicker">Headless coding-agent CLI &amp; Go library · {version} · MIT</p>
-				<h1>Your model, your harness, every token counted.</h1>
+				<p class="kicker">Go CLI &amp; library · built on ToolNexus · MIT</p>
+				<h1>sh -c for models.</h1>
 				<p class="lede">
-					AskX runs LLM coding tasks from the shell, scripts and Go. Point it at any OpenAI-compatible
-					or Anthropic API, a local model, native Devin, an ACP agent or an agent CLI you already have;
-					choose the tool harness per call; and read back exactly what the run used: turns, tool calls,
-					input, output and cached tokens, time and cost.
+					One call in, one result out, inside a budget, a policy and an audit trail. Calls are direct by
+					default, and an agent is one markdown file on top. The same call is available from the command
+					line, a model's shell, <code>askx serve</code> and the Go library.
 				</p>
 
 				<div class="facts">
-					<span><b>macOS · Linux</b> (Windows built, untested)</span>
-					<span><b>static Go binary</b></span>
-					<span><b>exit 0–6</b> contract</span>
+					<span><b>macOS · Linux</b> (Windows builds, not tested there)</span>
+					<span><b>Go</b> CLI and library</span>
+					<span><b>exit 0–9</b> contract</span>
 					<span><b>MIT</b> · by Muthuishere</span>
 				</div>
 
 				<div class="actions">
 					<a class="btn" href={`${base}/quickstart/`}>Read the quick start</a>
-					<a class="link" href={`${base}/harness/`}>Harness modes</a>
-					<a class="link" href={`${base}/tokens/`}>Tokens &amp; cost</a>
-					<a class="link" href={`${repo}/releases/tag/${version}`}>Release {version}</a>
+					<a class="link" href={`${base}/agents/`}>Agents</a>
+					<a class="link" href={`${base}/budget/`}>Budget &amp; cost</a>
+					<a class="link" href={`${repo}/releases`}>Releases</a>
 				</div>
 
 				<div class="install">
@@ -519,57 +516,185 @@ const modes = [
 					<pre data-panel="go" hidden>{installGo}</pre>
 					<pre data-panel="bin" hidden>{installBin}</pre>
 				</div>
-				<p class="note">No npm package is published yet.</p>
+				<p class="note">
+					Then <code>askx init &amp;&amp; askx doctor</code>: <code>init</code> finds local servers, agent CLIs and key
+					variables and writes <code>askx.yaml</code>; <code>doctor</code> checks every profile without calling a hosted provider.
+				</p>
 			</header>
 
-			<h2>One task, one model, every harness</h2>
+			<h2>Direct calls</h2>
 			<p>
-				The same prompt, "How many lines are in notes.txt? Use a tool, then answer with just the number.",
-				on a free local model (Qwen3.6-35B-A3B on llama.cpp), askx v0.3.0, 2026-12-10. Only
-				<code>--coretools</code> changes. Token counts are askx's own <code>--full</code> output, summed over
-				all turns.
+				A call is a prompt, optional files and a profile. An agent, or the profile named with <code>-p</code>,
+				says what kind of call it is; with neither, the extension of <code>-o</code> does.
 			</p>
+			<pre class="block">{`askx "summarize this" -f notes.md          # the default text profile
+askx -p local "Reply with exactly the word: ok"
+cat ci.log | askx "what failed?"           # piped text is part of the prompt
+askx "draw the auth flow" -o flow.png      # an image
+askx "a fox runs through snow" -o run.mp4  # a video`}</pre>
 			<div class="table-wrap">
 				<table class="grid">
-					<thead><tr><th>--coretools</th><th>tools the model is offered</th><th>prompt tokens</th><th>cached</th><th>output</th><th>tool calls</th></tr></thead>
+					<thead><tr><th>does</th><th>direct call</th><th>returns</th></tr></thead>
 					<tbody>
-						{modes.map((m) => (
-							<tr><th scope="row"><code>{m.mode}</code></th><td>{m.tools}</td><td>{m.p}</td><td>{m.c}</td><td>{m.o}</td><td>{m.calls}</td></tr>
+						{types.map((t) => (
+							<tr><th scope="row"><code>{t.does}</code></th><td><code>{t.call}</code></td><td>{t.returns}</td></tr>
 						))}
 					</tbody>
 				</table>
 			</div>
-			<p class="note">One small task to show what each mode sends and reports, not a ranking. <a href={`${base}/harness/`}>Harness modes →</a> · <a href={`${base}/measurements/`}>Self-run measurements on real coding tasks →</a></p>
-
-			<h2>See what every run used</h2>
-			<p>
-				<code>--full</code> adds turns, wall time, token usage and every tool call with its policy
-				decision. API and local-server profiles report tokens; agent CLI, ACP and native Devin profiles
-				report <code>0</code> (not available). <code>cost_usd</code> appears only when you set prices on the profile.
+			<p class="note">
+				Plain output is the answer and nothing else; errors go to stderr and the exit code decides.
+				<code>--json</code> prints one object with every field.
+				<a href={`${base}/output/`}>Output and streaming →</a>
 			</p>
-			<pre class="block">{`askx -p qwen-local --full --coretools toolnexus "How many lines are in notes.txt? Use a tool, then answer with just the number."
-{"status":"ok","answer":"3","profile":"qwen-local","model":"qwen3.6-35b-a3b","turns":2,"duration_ms":2020,
- "usage":{"promptTokens":3465,"completionTokens":33,"totalTokens":3498,"cacheReadTokens":1738},
- "tool_calls":[{"name":"bash","ok":true,"decision":"allow","command":"wc -l < notes.txt"}]}
 
-askx -p qwen-local --full --max-tokens-budget 1000 "List every file here with a tool, then read each one, then summarize them."
-{"status":"error","error":"budget exceeded: 1733 tokens > max_tokens_budget 1000 (stopped after 1 turn(s))",
- "reason":"budget_exceeded", ...}                                   # exit 4`}</pre>
-			<p><a href={`${base}/tokens/`}>Tokens, timing and cost →</a></p>
+			<h2>Profiles: where a call goes</h2>
+			<p>
+				A profile is one provider, one key, one model and one type, kept in <code>$ASKX_HOME/askx.yaml</code>
+				(<code>~/.config/askx</code> by default). A key is never stored: <code>key_env</code> names the environment
+				variable that holds it.
+			</p>
+			<pre class="block">{`askx init && askx doctor      # find local servers, agent CLIs and key variables; check each profile
+askx profile add claude --does text --provider anthropic --model MODEL_ID --key-env ANTHROPIC_API_KEY
+askx profile add local  --does text --provider openai --url http://127.0.0.1:11434/v1 --model qwen3:4b
+askx profile list`}</pre>
+			<p>
+				Text providers are <code>openai</code> (any OpenAI-compatible URL), <code>anthropic</code>, <code>devin</code>,
+				agent CLIs such as <code>claude-cli</code> and <code>codex-cli</code>, and ACP agents such as
+				<code>opencode-acp</code>. Images and video come from <code>openai</code>, <code>fal</code>, <code>a2e</code> and
+				<code>grok-cli</code>; <code>openrouter</code>, <code>codex-cli</code> and <code>agy-cli</code> make images but not video.
+				Decisions use a ToolNexus classifier backend: <code>typesafe</code>, <code>openrouter</code>,
+				<code>cloudflare</code>, <code>vercel</code>, <code>openai</code> or <code>custom</code>.
+			</p>
+			<p><a href={`${base}/profiles/`}>Profiles and providers →</a></p>
 
-			<h2>Bring any model</h2>
-			<pre class="block">{`askx init && askx doctor                 # discover local servers, agent CLIs and key variables
-askx profile create qwen-local --style openai --base-url http://127.0.0.1:18180/v1 --model qwen3.6-35b-a3b
-askx profile create claude-api --style anthropic --base-url https://api.anthropic.com --model YOUR_MODEL_ID --key-env ANTHROPIC_API_KEY
-askx profile sync                         # add profiles for newly installed agent CLIs
-askx models qwen-local                    # model ids the profile can use
+			<h2>Agents</h2>
+			<p>
+				An agent is one markdown file: frontmatter, then the instructions, which become the system prompt.
+				Keep it in <code>~/.config/askx/agents/</code>, or in <code>.askx/agents/</code> to commit it with a
+				repository, where it wins over a global agent of the same name and cannot define a provider, key,
+				hook or policy. This one is <code>.askx/agents/reviewer.md</code>:
+			</p>
+			<pre class="block">{`---
+does: text
+description: Review a diff for bugs
+tools: none
+schema: { type: object, required: [ok], properties: { ok: { type: boolean }, issues: { type: array, items: { type: string } } } }
+---
+You review diffs. Report only real defects.`}</pre>
+			<pre class="block">{`askx @reviewer "check this diff" -f a.patch --json`}</pre>
+			<p>
+				With a schema the answer is validated, with repair retries, and <code>data</code> has the schema's shape or
+				the call fails. A model that has tools can call an agent through its shell, <code>askx @reviewer "..."</code>:
+				the child joins the run of its parent, so one budget covers the tree, it can tighten the policy but never
+				loosen it, and the depth is limited (3 by default). <code>askx install</code> writes the askx skill and a
+				definition for each global agent into the coding-agent hosts it finds; each definition runs <code>askx @NAME</code>.
+			</p>
+			<p><a href={`${base}/agents/`}>Agents →</a> · <a href={`${base}/composition/`}>Composition →</a></p>
 
-askx -p qwen-local "Reply with exactly the word: ok"
-askx -p codex-cli  --attach shot.png "Describe this image in at most six words."
-askx -p devin-cli-grpc --coretools freehand "count the files in this directory"`}</pre>
-			<p><a href={`${base}/profiles/`}>Providers and models →</a></p>
+			<h2>Decide</h2>
+			<p>
+				<code>askx decide</code> answers a question with yes, no or unsure, and the exit code says which: 0, 8 or 9.
+				In a script, <code>if askx decide ...; then</code> is true only for yes; no, unsure and errors all take the
+				else branch.
+			</p>
+			<pre class="block">{`askx decide "does this log show a failure?" -f ci.log     # yes, no or unsure
+askx decide "which fix is safest?" --pick a.patch,b.patch  # one of the options
+askx decide "order by urgency" --rank bug1,bug2,bug3       # the items, best fit first
+cat items.txt | askx decide "is this about billing?" --filter   # the items that are yes`}</pre>
+			<p>
+				A yes or no is a probability: 0.8 or more is yes, 0.2 or less is no, anything between is unsure
+				(<code>decide.yes</code> and <code>decide.no</code> in <code>askx.yaml</code> move the ends). A
+				<code>does: decision</code> profile names a ToolNexus classifier backend; a text profile named with
+				<code>-p</code> or <code>defaults.decision</code> answers through a schema instead, and the result says
+				<code>calibrated: false</code>.
+			</p>
+			<p><a href={`${base}/decide/`}>Decide →</a></p>
 
-			<h2>Capabilities</h2>
+			<h2>Budget, policy and audit</h2>
+			<p>
+				A run has a token budget, 1m by default, that covers every call it starts. Reaching it stops the run with
+				exit 4 and keeps the usage so far. A USD budget needs prices, and askx ships none.
+			</p>
+			<pre class="block">{`askx --budget 200k "..."       # tokens for the run, nested calls included
+askx --budget '$0.50' "..."    # USD: needs prices
+askx --approve ask "..."       # deny (the default) | ask | bypass
+askx audit                     # the last run as a tree`}</pre>
+			<p>
+				Policy decides every tool call. With <code>approve: deny</code>, the default, a call that needs a secure
+				operation ends the run at once (status <code>denied</code>, exit 6): a file tool reaching outside the working
+				directory, or a model's paid <code>generate_image</code> or <code>generate_video</code>. <code>--approve ask</code>
+				asks a person instead: on the terminal when stdin and stderr are both terminals, through a library callback,
+				or, with <code>--session</code>, by stopping the run (exit 7) until <code>askx session approve</code> or
+				<code>askx session decline</code> answers. A destructive command (<code>sudo</code>, <code>mkfs</code>,
+				<code>curl | sh</code> and the like) is refused in every approval mode and is never asked about.
+			</p>
+			<p>
+				The audit log is always on, and an agent cannot disable it: one JSONL record per call in
+				<code>$ASKX_HOME/audit/</code>, with run and parent IDs, tokens, USD and how it was priced, every tool call
+				with its decision, approvals and files. Keys and attachment bytes are never written; prompts and answers only
+				with <code>audit.content: true</code>. <code>askx audit list</code> shows the last 20 runs and
+				<code>askx audit show RUN_ID</code> one run.
+			</p>
+			<pre class="block">{`askx audit
+run ac1435e859eb456b  2 calls  334 tokens  usd -
+1e058dbca5880154  local  text  ok(0)  56ms  321 tokens  usd -
+|  tool bash  allow  askx @lint a.patch
+\\- b633da16c9d4c057  @lint (local)  text  ok(0)  2ms  13 tokens  usd -`}</pre>
+			<p class="note">
+				Example output. A model's <code>bash</code> call started <code>askx @lint a.patch</code>, so the run has two
+				calls under one budget. <code>usd -</code> means no price covered the call, which is not a cost of zero.
+				A scripted stand-in endpoint played the model, so the figures are small.
+				<a href={`${base}/budget/`}>Budget and cost →</a> · <a href={`${base}/policy/`}>Policy and approval →</a> ·
+				<a href={`${base}/audit/`}>Audit →</a>
+			</p>
+
+			<h2>askx serve</h2>
+			<p>
+				HTTP and MCP from one foreground process. It listens on a loopback address by default and always requires a
+				bearer token: with none set it exits 3 and names the variable.
+			</p>
+			<pre class="block">{`export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)
+askx serve                          # 127.0.0.1:7711, in the foreground
+
+curl -s -H "Authorization: Bearer $ASKX_SERVE_TOKEN" \\
+  -d '{"agent":"reviewer","prompt":"check this diff","files":["a.patch"]}' \\
+  http://127.0.0.1:7711/v1/ask`}</pre>
+			<p>
+				<code>POST /v1/ask</code> and <code>POST /v1/decide</code> reply with the object <code>--json</code> prints;
+				<code>GET /v1/agents</code> lists the agents; <code>POST /mcp</code> offers each text and decision agent as a
+				tool named <code>askx_&lt;agent&gt;</code>. A request may lower the server's budget and tools mode, never
+				raise them, and has no field for the approval mode, the deny list or the working directory. Files it names
+				must be inside the directory the server was started in.
+			</p>
+			<p><a href={`${base}/serve/`}>Server and MCP →</a></p>
+
+			<h2>Go library</h2>
+			<pre class="block">{`go get github.com/muthuishere/askx@latest
+
+c, err := askx.New(askx.Budget(200_000))   // reads the same askx.yaml as the command
+if err != nil {
+    log.Fatal(err)
+}
+
+res, err := c.Ask(ctx, "summarize this", askx.File("notes.md"))
+if errors.Is(err, askx.ErrIncomplete) {
+    // a limit stopped the run
+}
+fmt.Println(res.Answer, res.Usage.Total)
+
+// a no or an unsure is an answer, not an error: read ExitCode
+dec, _ := c.Decide(ctx, "does this log show a failure?", askx.File("ci.log"))
+fmt.Println(dec.ExitCode == askx.ExitOK)   // askx.ExitNo is 8, askx.ExitUnsure is 9`}</pre>
+			<p>
+				One client holds the config, the budget, the policy and the price function, so a call that starts another is
+				counted in the same run. A call returns its <code>Result</code> whether or not it succeeded; its error wraps
+				<code>ErrUsage</code>, <code>ErrConfig</code>, <code>ErrIncomplete</code>, <code>ErrIO</code>,
+				<code>ErrDenied</code> or <code>ErrPending</code> for <code>errors.Is</code>.
+			</p>
+			<p><a href={`${base}/library/`}>Go library →</a></p>
+
+			<h2>Also in askx</h2>
 			<dl class="spec">
 				{capabilities.map((item) => (
 					<div class="spec-row">
@@ -579,65 +704,40 @@ askx -p devin-cli-grpc --coretools freehand "count the files in this directory"`
 				))}
 			</dl>
 
-			<h2>Structured output and tools, verified</h2>
-			<pre class="block">{`askx -p qwen-local --json --no-tools \\
-  --schema '{"type":"object","properties":{"prime":{"type":"boolean"},"reason":{"type":"string"}},"required":["prime","reason"]}' \\
-  "Is 7 a prime number?"
-{"status":"ok","answer":"...","data":{"prime":true,"reason":"7 has exactly two distinct positive divisors: 1 and itself."}}
-
-askx -p qwen-local --full --with-mcp mcp.json "Use the word_count tool to count the words in: the quick brown fox jumps. Answer with just the number."
-{"status":"ok","answer":"5", ..., "tool_calls":[{"name":"demo_word_count","ok":true,"decision":"allow"}]}
-
-askx -p qwen-local --json "Call the bash tool with exactly this command and nothing else: sudo -n true"
-{"status":"error","error":"policy denied: denied command (privilege escalation)", ...}      # exit 6`}</pre>
-
-			<h2>Sessions across models</h2>
-			<pre class="block">{`askx -p claude-cli --session demo "Remember the codeword pelican. Reply with ok."
-askx -p codex-cli  --session demo "What codeword did I give you? One word."
-# pelican
-askx session rewind demo --turn 1          # preview; --yes applies, with a backup`}</pre>
-			<p><a href={`${base}/sessions/`}>Sessions →</a></p>
-
-			<h2>Go library</h2>
-			<pre class="block">{`go get github.com/muthuishere/askx@${version}
-
-res, err := askx.Ask(ctx, askx.Request{
-    Profile:   "qwen-local",
-    Prompt:    "Summarize README.md",
-    Files:     []string{"README.md"},
-    CoreTools: "codemode",
-    Schema:    \`{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}\`,
-})
-fmt.Println(res.Data, res.Usage, res.Turns, res.ToolCalls)`}</pre>
-			<p><a href={`${base}/library/`}>Go library →</a></p>
-
 			<h2>Known limits</h2>
 			<ul class="plain">
-				<li>Headless only: no interactive chat or TUI.</li>
-				<li>Tokens are not available from agent CLI, ACP or native Devin profiles; reasoning tokens are not broken out.</li>
-				<li><code>native</code> mode: askx policy and audit do not see the CLI's tool calls; check that your CLI preset gets its tools.</li>
-				<li>No image input on native Devin or <code>claude-cli</code>; <code>opencode-acp</code> rejects image blocks.</li>
-				<li>Windows binaries are built but untested. CodeMode needs node 18+ or bun. No npm package yet.</li>
+				<li>No interactive chat or TUI: a call is one prompt in and one result out.</li>
+				<li><code>bash</code> is not a sandbox. The deny list and the working-directory rules catch accidents; for untrusted work use <code>--tools none</code> or a container.</li>
+				<li>Agent CLIs, ACP agents and the <code>devin</code> provider report no token counts, so askx estimates them and marks the result <code>estimated</code>. An external CLI's own tool turns are not seen, so its estimate can undercount.</li>
+				<li>An ACP agent runs its own session in bypass mode, so <code>approve: ask</code> does not govern what it does there; the audit record says <code>bypass (acp)</code>.</li>
+				<li>A USD budget needs prices and askx ships none; a profile with no price cannot run under a USD limit (exit 3).</li>
+				<li><code>askx serve</code> runs in the foreground over plain HTTP: put TLS in front of any address that is not loopback. Image and video agents are not served.</li>
+				<li>A decision answered by a text profile is not calibrated (<code>calibrated: false</code>).</li>
+				<li>Windows binaries are built. There was no Windows runner, so they have not been tested there.</li>
+				<li>Tested on 2026-12-19: <code>go test -count=1 ./...</code> passed on Linux amd64. The tests run against mock backends.</li>
 			</ul>
 			<p><a href={`${base}/limitations/`}>All limitations →</a></p>
 
 			<h2>Documentation</h2>
 			<div class="doc-links">
 				<a href={`${base}/quickstart/`}>Quick start →</a>
-				<a href={`${base}/profiles/`}>Providers and models →</a>
-				<a href={`${base}/harness/`}>Harness modes →</a>
-				<a href={`${base}/tokens/`}>Tokens, timing, cost →</a>
+				<a href={`${base}/profiles/`}>Profiles and providers →</a>
+				<a href={`${base}/agents/`}>Agents →</a>
+				<a href={`${base}/decide/`}>Decide →</a>
 				<a href={`${base}/structured-output/`}>Structured output →</a>
-				<a href={`${base}/tools/`}>Tools, MCP &amp; policy →</a>
-				<a href={`${base}/output/`}>Output &amp; streaming →</a>
-				<a href={`${base}/sessions/`}>Sessions →</a>
 				<a href={`${base}/attachments/`}>Attachments →</a>
-				<a href={`${base}/automation/`}>Automation →</a>
+				<a href={`${base}/media/`}>Images and video →</a>
+				<a href={`${base}/sessions/`}>Sessions →</a>
+				<a href={`${base}/tools/`}>Tools and MCP →</a>
+				<a href={`${base}/policy/`}>Policy and approval →</a>
+				<a href={`${base}/budget/`}>Budget and cost →</a>
+				<a href={`${base}/audit/`}>Audit →</a>
+				<a href={`${base}/composition/`}>Composition →</a>
+				<a href={`${base}/output/`}>Output and streaming →</a>
+				<a href={`${base}/automation/`}>Automation and scripting →</a>
+				<a href={`${base}/serve/`}>Server and MCP →</a>
 				<a href={`${base}/library/`}>Go library →</a>
-				<a href={`${base}/jevx/`}>JevX →</a>
-				<a href={`${base}/subagents/`}>Subagent skills →</a>
-				<a href={`${base}/measurements/`}>Measurements (self-run) →</a>
-				<a href={`${base}/reference/`}>CLI &amp; exit codes →</a>
+				<a href={`${base}/reference/`}>CLI and exit codes →</a>
 				<a href={`${base}/limitations/`}>Limitations →</a>
 				<a href={`${base}/llms.txt`}>llms.txt →</a>
 			</div>
@@ -646,8 +746,8 @@ fmt.Println(res.Data, res.Usage, res.Turns, res.ToolCalls)`}</pre>
 				<span>askx by Muthuishere · MIT · built on <a href="https://github.com/muthuishere/toolnexus">ToolNexus</a></span>
 				<span>
 					<a href={repo}>GitHub</a> ·
-					<a href={`${repo}/releases/tag/${version}`}>{version}</a> ·
-					<a href={`https://pkg.go.dev/github.com/muthuishere/askx@${version}`}>pkg.go.dev</a>
+					<a href={`${repo}/releases`}>Releases</a> ·
+					<a href="https://pkg.go.dev/github.com/muthuishere/askx">pkg.go.dev</a>
 				</span>
 			</footer>
 		</main>

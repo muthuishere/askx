@@ -19,7 +19,7 @@ import (
 	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// --attach SRC: one repeatable way to attach an image or PDF. SRC is
+// Attach SRC (library) and -f (command): one repeatable way to attach an image or PDF. SRC is
 //
 //	a local path               shot.png
 //	an http(s) URL             https://host/diagram.webp   (downloaded by askx, bytes embedded)
@@ -90,16 +90,16 @@ func decodeInlineMedia(b []byte, label string) (tn.ContentPart, error) {
 	return partFromBytes(raw, label, declared)
 }
 
-// resolveAttachment turns one --attach source into a media part and a display label.
+// resolveAttachment turns one attachment source into a media part and a display label.
 func resolveAttachment(src string, o IO) (tn.ContentPart, string, error) {
 	switch {
 	case src == "-":
 		if o.Stdin == nil {
-			return tn.ContentPart{}, "", errors.New("--attach -: no stdin available")
+			return tn.ContentPart{}, "", errors.New("attach -: no stdin available")
 		}
 		b, err := io.ReadAll(io.LimitReader(o.Stdin, 2*maxMediaBytes()+1))
 		if err != nil {
-			return tn.ContentPart{}, "", fmt.Errorf("--attach -: %v", err)
+			return tn.ContentPart{}, "", fmt.Errorf("attach -: %v", err)
 		}
 		p, err := decodeInlineMedia(b, "stdin attachment")
 		return p, "stdin", err
@@ -110,10 +110,10 @@ func resolveAttachment(src string, o IO) (tn.ContentPart, string, error) {
 		path := strings.TrimPrefix(src, "b64:")
 		info, err := os.Stat(path)
 		if err != nil {
-			return tn.ContentPart{}, "", fmt.Errorf("--attach %s: %v", src, err)
+			return tn.ContentPart{}, "", fmt.Errorf("attach %s: %v", src, err)
 		}
 		if info.Size() > 2*maxMediaBytes() {
-			return tn.ContentPart{}, "", fmt.Errorf("--attach %s: file is too large", src)
+			return tn.ContentPart{}, "", fmt.Errorf("attach %s: file is too large", src)
 		}
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -131,7 +131,7 @@ func resolveAttachment(src string, o IO) (tn.ContentPart, string, error) {
 		return p, label, err
 	}
 	if _, ok := isMultimodalFile(src); !ok {
-		return tn.ContentPart{}, "", fmt.Errorf("--attach %s: not an image or PDF path (png, jpg, jpeg, webp, gif, pdf); use -f for text files", src)
+		return tn.ContentPart{}, "", fmt.Errorf("attach %s: not an image or PDF path (png, jpg, jpeg, webp, gif, pdf); a text file goes with -f", src)
 	}
 	p, err := loadMediaPart(src)
 	return p, filepath.Base(src), err

@@ -1,242 +1,301 @@
 package askx
 
 import (
+	"bytes"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
-	tn "github.com/muthuishere/toolnexus/golang"
+	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-// newUsageMockEnv starts a multi-turn OpenAI mock server where each turn reports
-// custom prompt/completion token counts.
-func newUsageMockEnv(t *testing.T, promptPerTurn, completionPerTurn int, replies ...map[string]any) (*env, *int) {
+// The Budget group (spec sections 8, 16.6 and 16.7): the token limit, the ledger it is read
+// from, and the estimates that stop an unmetered backend from slipping under it.
+
+var bashEcho = testkit.Call{Name: "bash", Args: map[string]any{"command": "echo hi"}}
+
+// jsonBytes is the length of v as JSON with no HTML escaping, as a request body is sent.
+func jsonBytes(t *testing.T, v any) int64 {
 	t.Helper()
-	var mu sync.Mutex
-	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
-			http.NotFound(w, r)
-			return
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		t.Fatal(err)
+	}
+	return int64(b.Len() - 1)
+}
+
+// estimateOf is the estimate of spec section 16.7 for a number of bytes.
+func estimateOf(bytes int) int64 { return int64((bytes + 3) / 4) }
+
+// A turn that ends exactly at the limit is not over it, and the next turn then has no room: it
+// is not asked.
+func TestS8_Budget_ATurnThatEndsExactlyAtTheLimitIsNotOverItButLeavesNoRoomForAnother(t *testing.T) {
+	exact := &testkit.Usage{In: 60, Out: 40}
+	forEachWire(t, []testkit.Turn{{Text: "fits", Usage: exact}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		r, o := e.ask("", "--budget", "100", "go")
+		if o.code != 0 || r.Answer != "fits" || r.Usage.Total != 100 {
+			t.Fatalf("a turn that ends at the limit is not over it: %+v %+v", r, o)
 		}
-		mu.Lock()
-		idx := calls
-		calls++
-		mu.Unlock()
-		if idx >= len(replies) {
-			idx = len(replies) - 1
+	})
+	forEachWire(t, []testkit.Turn{{Calls: []testkit.Call{bashEcho}, Usage: exact}, {Text: "never", Usage: exact}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		r, o := e.ask("", "--budget", "100", "go")
+		if o.code != ExitIncomplete || llm.Hits() != 1 || r.Usage.Total != 100 || r.Turns != 1 {
+			t.Fatalf("with the whole budget spent, the next turn is not asked: %+v %+v hits %d", r, o, llm.Hits())
 		}
-		msg := replies[idx]
-		finish := "stop"
-		if _, ok := msg["tool_calls"]; ok {
-			finish = "tool_calls"
+		if len(r.ToolCalls) != 1 || !strings.Contains(r.Error, "budget") {
+			t.Fatalf("the tool of the turn that fit has run, and the reason is the budget: %+v", r)
 		}
-		json.NewEncoder(w).Encode(map[string]any{
-			"id":      "x",
-			"object":  "chat.completion",
-			"model":   "mock-budget",
-			"choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": finish}},
-			"usage": map[string]any{
-				"prompt_tokens":     promptPerTurn,
-				"completion_tokens": completionPerTurn,
-				"total_tokens":      promptPerTurn + completionPerTurn,
-			},
+	})
+}
+
+func TestS8_Budget_AStoppedRunKeepsItsPartialUsageInTheLedgerAndTheAuditRecord(t *testing.T) {
+	big := &testkit.Usage{In: 60, Out: 50}
+	forEachWire(t, []testkit.Turn{{Calls: []testkit.Call{bashEcho}, Usage: big}, {Text: "never", Usage: big}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		r, o := e.ask("", "--budget", "100", "go")
+		if o.code != ExitIncomplete || r.Usage.Total != 110 {
+			t.Fatalf("%+v %+v", r, o)
+		}
+		var sum int64
+		for _, l := range e.ledgerLines(r.RunID)[1:] {
+			var en struct{ Tokens int64 }
+			if err := json.Unmarshal([]byte(l), &en); err != nil {
+				t.Fatal(err)
+			}
+			sum += en.Tokens
+		}
+		if sum != 110 {
+			t.Fatalf("the ledger holds what the run spent: %d", sum)
+		}
+		if a := e.lastAudit(); a.Usage.Total != 110 || a.Exit != ExitIncomplete {
+			t.Fatalf("the audit record holds it too: %+v", a)
+		}
+		if !strings.Contains(r.Error, "token budget 100 used up") {
+			t.Fatalf("the reason names the limit: %q", r.Error)
+		}
+	})
+}
+
+// --- estimates --------------------------------------------------------------------------------
+
+func TestS8_Estimate_AnUnmeteredReplyIsEstimatedFromTheBytesSentAndReceivedAndMarkedSo(t *testing.T) {
+	const answer = "a reply of some length"
+	for _, w := range testkit.Wires {
+		t.Run(string(w), func(t *testing.T) {
+			e := newEnv(t)
+			llm := e.mock("m", w, testkit.Turn{Text: answer, NoUsage: true})
+			r, o := e.ask("", "--tools", "none", "what is the capital of France?")
+			if o.code != 0 || r.Answer != answer || r.Turns != 1 {
+				t.Fatalf("%+v %+v", r, o)
+			}
+			body := llm.Last().Body
+			sent := jsonBytes(t, body["messages"])
+			if w == testkit.Anthropic { // the system prompt travels outside the messages there
+				sent += int64(len(body["system"].(string)))
+			}
+			want := Usage{In: (sent + 3) / 4, Out: estimateOf(len(answer)), Estimated: true}
+			want.Total = want.In + want.Out
+			if r.Usage != want {
+				t.Fatalf("ceil(bytes/4) of what was sent and of what came back, marked estimated:\n got %+v\nwant %+v", r.Usage, want)
+			}
+			if a := e.lastAudit(); a.Usage != want {
+				t.Fatalf("the audit record says so too: %+v", a.Usage)
+			}
+			if lines := e.ledgerLines(r.RunID); len(lines) != 3 || !strings.Contains(lines[1]+lines[2], `"estimated":true`) {
+				t.Fatalf("the ledger marks the lines estimated: %v", lines)
+			}
 		})
-	}))
-	t.Cleanup(srv.Close)
-
-	e := &env{t: t, home: t.TempDir(), work: t.TempDir(), srv: srv}
-	e.vars = map[string]string{"ASKX_HOME": e.home}
-	old, _ := os.Getwd()
-	os.Chdir(e.work)
-	t.Cleanup(func() { os.Chdir(old) })
-	if _, code := e.run("", "profile", "edit", "default", "--base-url", srv.URL+"/v1", "--model", "mock-budget"); code != 0 {
-		t.Fatalf("setup profile failed")
-	}
-	return e, &calls
-}
-
-func TestMaxTokensBudgetStopsMultiTurnAndAudits(t *testing.T) {
-	// Each turn uses 100 prompt + 50 completion = 150 tokens.
-	// Turn 1: tool call (150 total <= 250) -> continues.
-	// Turn 2: tool call (300 total > 250) -> hard-stops before turn 3 with ExitIncomplete (4).
-	e, calls := newUsageMockEnv(t, 100, 50,
-		toolCall("read", map[string]any{"path": "a.txt"}),
-		toolCall("read", map[string]any{"path": "a.txt"}),
-		text("should never reach turn 3"),
-	)
-	if err := os.WriteFile(filepath.Join(e.work, "a.txt"), []byte("hello"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	res, code := e.run("", "--full", "--max-tokens-budget", "250", "read a.txt repeatedly")
-	if code != ExitIncomplete {
-		t.Fatalf("expected ExitIncomplete (%d), got %d (res=%v)", ExitIncomplete, code, res)
-	}
-	if *calls != 2 {
-		t.Fatalf("expected loop to stop after 2 LLM calls, got %d", *calls)
-	}
-	if res["status"] != "error" {
-		t.Fatalf("expected status error, got %v", res["status"])
-	}
-	if res["reason"] != "budget_exceeded" {
-		t.Fatalf("expected reason budget_exceeded in --full, got %v", res["reason"])
-	}
-	if turns, _ := res["turns"].(float64); int(turns) != 2 {
-		t.Fatalf("expected 2 turns in --full, got %v", res["turns"])
-	}
-	usage, ok := res["usage"].(map[string]any)
-	if !ok {
-		t.Fatalf("expected usage map in --full, got %T (%v)", res["usage"], res["usage"])
-	}
-	if total, _ := usage["totalTokens"].(float64); int(total) != 300 {
-		t.Fatalf("expected 300 totalTokens in --full, got %v", usage)
-	}
-	if errStr, _ := res["error"].(string); !strings.Contains(errStr, "budget exceeded") {
-		t.Fatalf("expected error to mention budget exceeded, got %q", errStr)
-	}
-
-	// Verify audit JSONL recorded partial turns, usage, exit 4, and reason.
-	recs, err := readAudit(e.home)
-	if err != nil || len(recs) == 0 {
-		t.Fatalf("readAudit: err=%v len=%d", err, len(recs))
-	}
-	last := recs[len(recs)-1]
-	if last.Exit != ExitIncomplete || last.Reason != "budget_exceeded" || last.Turns != 2 {
-		t.Fatalf("unexpected audit record: %+v", last)
-	}
-	uMap, _ := last.Usage.(map[string]any)
-	if total, _ := uMap["totalTokens"].(float64); int(total) != 300 {
-		t.Fatalf("expected 300 totalTokens in audit, got %+v", last.Usage)
 	}
 }
 
-func TestProfileMaxTokensBudgetStopsWithExitIncomplete(t *testing.T) {
-	e, _ := newUsageMockEnv(t, 60, 40,
-		toolCall("read", map[string]any{"path": "a.txt"}),
-		text("done"),
-	)
-	if err := os.WriteFile(filepath.Join(e.work, "a.txt"), []byte("hi"), 0o600); err != nil {
-		t.Fatal(err)
+func TestS8_Estimate_AMeteredReplyIsNeverMarkedEstimated(t *testing.T) {
+	forEachWire(t, []testkit.Turn{{Text: "ok", Usage: &testkit.Usage{In: 12, Out: 3}}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		r, _ := e.ask("", "go")
+		if r.Usage.Estimated || r.Usage.In != 12 || r.Usage.Out != 3 {
+			t.Fatalf("what the provider reports is used as it is: %+v", r.Usage)
+		}
+	})
+}
+
+// A turn that asks for a tool is charged for what it asked for when the next turn shows it, and
+// the last turn for its final text, so nothing a model says is free.
+func TestS8_Estimate_ATurnThatCallsAToolIsChargedForTheCallAndTheNextForItsText(t *testing.T) {
+	forEachWire(t, []testkit.Turn{{Calls: []testkit.Call{bashEcho}, NoUsage: true}, {Text: "done", NoUsage: true}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		r, o := e.ask("", "go")
+		if o.code != 0 || r.Turns != 2 || !r.Usage.Estimated {
+			t.Fatalf("%+v %+v", r, o)
+		}
+		// the call is its name and its arguments, `bash` and `{"command":"echo hi"}`; the reply is "done"
+		args, _ := json.Marshal(bashEcho.Args)
+		if want := estimateOf(len(bashEcho.Name)+len(args)) + estimateOf(len("done")); r.Usage.Out != want {
+			t.Fatalf("out is %d, want %d", r.Usage.Out, want)
+		}
+		reqs := llm.Requests()
+		if r.Usage.In <= 0 || len(reqs) != 2 || r.Usage.Total != r.Usage.In+r.Usage.Out {
+			t.Fatalf("%+v", r.Usage)
+		}
+		// what each turn sent, then what came back; the second turn sends the transcript again,
+		// so it sends more than the first
+		var per []int64
+		for _, l := range e.ledgerLines(r.RunID)[1:] {
+			var en struct{ Tokens int64 }
+			_ = json.Unmarshal([]byte(l), &en)
+			per = append(per, en.Tokens)
+		}
+		if len(per) != 4 || per[2] <= per[0] || per[1]+per[3] != r.Usage.Out || per[0]+per[2] != r.Usage.In {
+			t.Fatalf("lines %v against %+v", per, r.Usage)
+		}
+	})
+}
+
+func TestS8_Estimate_AStreamedUnmeteredReplyIsEstimatedToo(t *testing.T) {
+	forEachWire(t, []testkit.Turn{{Text: "a streamed reply", NoUsage: true}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		o := e.run("", "--stream", "--tools", "none", "go")
+		evs := events(t, o.stdout)
+		last := evs[len(evs)-1]
+		res, _ := last["result"].(map[string]any)
+		usage, _ := res["usage"].(map[string]any)
+		if o.code != 0 || last["type"] != "done" || usage["estimated"] != true || usage["out"] != float64(estimateOf(len("a streamed reply"))) {
+			t.Fatalf("%+v %v", o, last)
+		}
+	})
+}
+
+// The old budget skipped its check when a backend reported zero tokens, so a backend that reports
+// none could never be stopped. An estimate is counted against the limit like any other count.
+func TestS8_Estimate_AnEstimatedRunIsStoppedAtTheLimitLikeAMeteredOne(t *testing.T) {
+	forEachWire(t, []testkit.Turn{{Calls: []testkit.Call{bashEcho}, NoUsage: true}, {Text: "never", NoUsage: true}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		long := strings.Repeat("word ", 100) // 500 bytes: about 125 tokens before the system prompt
+		r, o := e.ask("", "--budget", "60", long)
+		if o.code != ExitIncomplete || llm.Hits() != 1 || !r.Usage.Estimated || r.Usage.Total < 125 {
+			t.Fatalf("an unmetered run stops at the limit too: %+v %+v hits %d", r, o, llm.Hits())
+		}
+		if len(r.ToolCalls) != 0 {
+			t.Fatalf("the tools of the turn that passed the limit do not run: %+v", r.ToolCalls)
+		}
+	})
+}
+
+func TestS8_Estimate_AnAgentCliAndAnAcpAgentAreEstimated(t *testing.T) {
+	e := newEnv(t)
+	e.cliProfile("tool", testkit.CLIScript{Runs: []testkit.CLIReply{{Stdout: reply("from the cli") + "\n"}}})
+	r, o := e.ask("", "-p", "tool", "hello")
+	if o.code != 0 || !r.Usage.Estimated || r.Usage.In <= 0 || r.Usage.Out != estimateOf(len("from the cli")) {
+		t.Fatalf("a one-shot CLI reports no usage, so it is estimated: %+v %+v", r, o)
 	}
-	if _, code := e.run("", "profile", "edit", "default", "--max-tokens-budget", "150"); code != ExitOK {
-		t.Fatalf("profile edit failed: %d", code)
-	}
-	res, code := e.run("", "--full", "go")
-	if code != ExitIncomplete {
-		t.Fatalf("expected ExitIncomplete (%d), got %d (res=%v)", ExitIncomplete, code, res)
-	}
-	if res["reason"] != "budget_exceeded" {
-		t.Fatalf("expected reason budget_exceeded, got %v", res["reason"])
+
+	e2 := newEnv(t)
+	e2.acpProfile("agent", testkit.ACPScript{Turns: []testkit.ACPReply{{Chunks: []string{reply("from the agent")}}}})
+	r, o = e2.ask("", "-p", "agent", "hello")
+	if o.code != 0 || !r.Usage.Estimated || r.Usage.In <= 0 || r.Usage.Out != estimateOf(len("from the agent")) {
+		t.Fatalf("an ACP agent reports no usage, so it is estimated: %+v %+v", r, o)
 	}
 }
 
-func TestMaxCostBudgetStopsMultiTurnAndReportsCost(t *testing.T) {
-	// 1,000 prompt @ $10/1M = $0.010; 500 completion @ $20/1M = $0.010 -> $0.020 per turn.
-	// Budget $0.03: turn 1 ($0.02 <= $0.03) continues; turn 2 ($0.04 > $0.03) stops with ExitIncomplete.
-	e, calls := newUsageMockEnv(t, 1000, 500,
-		toolCall("read", map[string]any{"path": "a.txt"}),
-		toolCall("read", map[string]any{"path": "a.txt"}),
-		text("should not run"),
-	)
-	if err := os.WriteFile(filepath.Join(e.work, "a.txt"), []byte("hello"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, code := e.run("", "profile", "edit", "default", "--cost-per-1m-in", "10", "--cost-per-1m-out", "20"); code != ExitOK {
-		t.Fatalf("profile edit rates failed: %d", code)
-	}
-
-	res, code := e.run("", "--full", "--max-cost", "0.03", "check file")
-	if code != ExitIncomplete {
-		t.Fatalf("expected ExitIncomplete (%d), got %d (res=%v)", ExitIncomplete, code, res)
-	}
-	if *calls != 2 {
-		t.Fatalf("expected stop after 2 turns, got %d", *calls)
-	}
-	if res["reason"] != "budget_exceeded" {
-		t.Fatalf("expected reason budget_exceeded, got %v", res["reason"])
-	}
-	cost, _ := res["cost_usd"].(float64)
-	if cost < 0.039 || cost > 0.041 {
-		t.Fatalf("expected cost_usd ~0.04, got %v", res["cost_usd"])
-	}
-
-	recs, err := readAudit(e.home)
-	if err != nil || len(recs) == 0 {
-		t.Fatalf("readAudit: err=%v len=%d", err, len(recs))
-	}
-	last := recs[len(recs)-1]
-	if last.Exit != ExitIncomplete || last.Reason != "budget_exceeded" || last.CostUSD < 0.039 {
-		t.Fatalf("unexpected audit record: %+v", last)
+// What the estimate does not see: the framing an adapter wraps around the request, and the
+// tool turns an external CLI runs for itself. The count is a floor, not a measurement, and the
+// spec says so (section 8, known gap), so the number must still never be zero.
+func TestS8_Estimate_ASilentBackendIsNeverCountedAsZero(t *testing.T) {
+	e := newEnv(t)
+	e.cliProfile("tool", testkit.CLIScript{Runs: []testkit.CLIReply{{Stdout: reply("x") + "\n"}}})
+	r, _ := e.ask("", "-p", "tool", "hello")
+	if r.Usage.Total == 0 || !r.Usage.Estimated {
+		t.Fatalf("%+v", r.Usage)
 	}
 }
 
-func TestProfileUnderBudgetCompletesNormally(t *testing.T) {
-	// 100 prompt + 50 completion = 150 tokens, cost = (100*1 + 50*2)/1e6 = $0.0002.
-	e, _ := newUsageMockEnv(t, 100, 50, text("all good"))
-	if _, code := e.run("", "profile", "edit", "default",
-		"--max-tokens-budget", "500",
-		"--max-cost", "0.05",
-		"--cost-per-1m-in", "1",
-		"--cost-per-1m-out", "2",
-	); code != ExitOK {
-		t.Fatalf("profile edit failed: %d", code)
-	}
-
-	res, code := e.run("", "--full", "hello")
-	if code != ExitOK {
-		t.Fatalf("expected ExitOK, got %d (res=%v)", code, res)
-	}
-	if res["answer"] != "all good" {
-		t.Fatalf("unexpected answer: %v", res["answer"])
-	}
-	if _, hasReason := res["reason"]; hasReason {
-		t.Fatalf("did not expect reason on normal completion, got %v", res["reason"])
-	}
-	cost, _ := res["cost_usd"].(float64)
-	if cost <= 0 {
-		t.Fatalf("expected positive cost_usd when rates configured, got %v", res["cost_usd"])
+// Media is charged in tokens like text, so one limit holds both (section 16.7).
+func TestS8_Media_IsChargedTheProfilesCostPerUnitWhenTheProviderReportsNone(t *testing.T) {
+	for _, c := range []struct {
+		reported, cost int64
+		units          float64
+		want           int64
+		warn           bool
+	}{
+		{reported: 900, cost: 500, units: 1, want: 900}, // what the provider reported wins
+		{cost: 500, units: 1, want: 500},                // one image
+		{cost: 500, units: 4.5, want: 2250},             // seconds of video
+		{cost: 3, units: 0.4, want: 2},                  // a fraction of a unit rounds up
+		{units: 1, want: 0, warn: true},                 // nothing to charge by: charged 0, and said so
+		{cost: 500, units: 0, want: 0, warn: true},
+	} {
+		got, warn := mediaTokens(c.reported, c.cost, c.units)
+		if got != c.want || (warn != "") != c.warn {
+			t.Errorf("mediaTokens(%d, %d, %v) = %d, %q; want %d (warning %v)", c.reported, c.cost, c.units, got, warn, c.want, c.warn)
+		}
 	}
 }
 
-func TestZeroTokenUsageNeverFalselyTriggersBudget(t *testing.T) {
-	// Simulates CLI/ACP honest-zero behavior where token counts are 0.
-	e, _ := newUsageMockEnv(t, 0, 0, text("zero-usage-ok"))
-	if _, code := e.run("", "profile", "edit", "default",
-		"--max-tokens-budget", "10",
-		"--max-cost", "0.000001",
-		"--cost-per-1m-in", "100",
-		"--cost-per-1m-out", "100",
-	); code != ExitOK {
-		t.Fatalf("profile edit failed: %d", code)
-	}
-	res, code := e.run("", "--full", "hello")
-	if code != ExitOK {
-		t.Fatalf("expected ExitOK for zero-token backend, got %d (res=%v)", code, res)
-	}
-	if res["answer"] != "zero-usage-ok" {
-		t.Fatalf("unexpected answer: %v", res["answer"])
-	}
+func TestS8_Budget_AStreamedRunIsStoppedByTheLimitToo(t *testing.T) {
+	big := &testkit.Usage{In: 60, Out: 50}
+	forEachWire(t, []testkit.Turn{{Calls: []testkit.Call{bashEcho}, Usage: big}, {Text: "never", Usage: big}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		o := e.run("", "--stream", "--budget", "100", "go")
+		evs := events(t, o.stdout)
+		last := evs[len(evs)-1]
+		res, _ := last["result"].(map[string]any)
+		if o.code != ExitIncomplete || last["type"] != "done" || res["status"] != StatusIncomplete || llm.Hits() != 1 {
+			t.Fatalf("%+v %v hits %d", o, last, llm.Hits())
+		}
+		if usage, _ := res["usage"].(map[string]any); usage["total"] != float64(110) {
+			t.Fatalf("a stopped stream keeps what it spent: %v", usage)
+		}
+	})
+}
 
-	// Also verify budgetTracker directly with zero-usage MetricEvent.
-	bt := newBudgetTracker(Profile{MaxTokensBudget: 1, MaxCost: 0.000001, CostPer1MIn: 100, CostPer1MOut: 100})
-	bt.onMetric(tn.MetricEvent{Event: "llm", Status: "ok", PromptTokens: 0, CompletionTokens: 0})
-	if err := bt.checkAfterLLM(); err != nil {
-		t.Fatalf("expected nil error for zero-token usage, got %v", err)
+// What a stored conversation already holds is not charged again as the model's output: only
+// what the model says in this run is.
+func TestS8_Estimate_ASessionHistoryIsNotChargedAgainAsOutput(t *testing.T) {
+	forEachWire(t, []testkit.Turn{{Text: "first reply of some length", NoUsage: true}, {Text: "second", NoUsage: true}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		if r, o := e.ask("", "--session", "s1", "--tools", "none", "one"); o.code != 0 || r.Usage.Out != estimateOf(len("first reply of some length")) {
+			t.Fatalf("%+v %+v", r, o)
+		}
+		r, o := e.ask("", "--session", "s1", "--tools", "none", "two")
+		if o.code != 0 || r.Answer != "second" || r.Usage.Out != estimateOf(len("second")) || !r.Usage.Estimated {
+			t.Fatalf("only this run's reply is output: %+v %+v", r, o)
+		}
+		if r.Usage.In <= estimateOf(len("first reply of some length")) {
+			t.Fatalf("the history is sent again, so it is input: %+v", r.Usage)
+		}
+	})
+}
+
+// A run that has tools sends the list of skills with its system prompt. On the Anthropic wire
+// the system prompt is counted apart from the messages, so the count must hold the whole of it.
+func TestS8_Estimate_TheSkillListIsPartOfTheSystemPromptTheEstimateCounts(t *testing.T) {
+	e := newEnv(t)
+	llm := e.mock("m", testkit.Anthropic, testkit.Turn{Text: "ok", NoUsage: true})
+	r, o := e.ask("", "what is the capital of France?")
+	if o.code != 0 {
+		t.Fatalf("%+v %+v", r, o)
+	}
+	body := llm.Last().Body
+	system := body["system"].(string)
+	if !strings.Contains(system, "- **askx**: ") {
+		t.Fatalf("the run has tools, so the system prompt ends with the skill list: %q", system)
+	}
+	sent := jsonBytes(t, body["messages"]) + jsonBytes(t, body["tools"]) + int64(len(system))
+	if want := (sent + 3) / 4; r.Usage.In != want {
+		t.Fatalf("ceil(bytes/4) of messages, tools and the whole system prompt: got %d, want %d", r.Usage.In, want)
 	}
 }
 
-func TestNegativeBudgetFlagsRejected(t *testing.T) {
-	e, _ := newUsageMockEnv(t, 10, 5, text("ok"))
-	if _, code := e.run("", "--max-tokens-budget", "-5", "hi"); code != ExitUsage {
-		t.Fatalf("expected ExitUsage for negative --max-tokens-budget, got %d", code)
+// The turn limit is ToolNexus's own, 10 turns, and askx sets none: a model that never stops
+// calling tools is stopped there, as a limit, with the calls it made kept (section 12).
+func TestS12_ExitCodes_AModelThatNeverStopsCallingToolsIsStoppedAtTheTurnLimit(t *testing.T) {
+	e := newEnv(t)
+	llm := e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn { return testkit.Turn{Calls: []testkit.Call{bashEcho}} })
+	r, o := e.ask("", "go")
+	if o.code != ExitIncomplete || r.Status != StatusIncomplete || r.ExitCode != ExitIncomplete {
+		t.Fatalf("a run that never answers is a limit: %+v %+v", r, o)
 	}
-	if _, code := e.run("", "--max-cost", "-1.0", "hi"); code != ExitUsage {
-		t.Fatalf("expected ExitUsage for negative --max-cost, got %d", code)
+	if !strings.Contains(r.Error, "maxTurns") {
+		t.Fatalf("the reason names the limit: %q", r.Error)
+	}
+	if llm.Hits() != 10 || r.Turns != 10 || len(r.ToolCalls) == 0 {
+		t.Fatalf("ten turns, and the calls made are kept: hits %d, turns %d, calls %d", llm.Hits(), r.Turns, len(r.ToolCalls))
+	}
+	if a := e.lastAudit(); a.Exit != ExitIncomplete || a.Status != StatusIncomplete {
+		t.Fatalf("the audit record says so too: %+v", a)
 	}
 }
