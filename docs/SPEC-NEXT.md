@@ -4,6 +4,21 @@ Status: **design only, nothing here is implemented yet.** Agreed in discussion o
 It replaces the current surface; there is no backward compatibility, because nobody depends on
 the old one.
 
+## 0. If you are the agent building this
+
+Read in this order:
+
+1. Sections 1 to 12: what askx must do.
+2. Section 16: the exact formats (config fields, env vars, files, JSON shapes). Where 1 to 12
+   and 16 disagree, section 16 wins, and you fix the other in the same commit.
+3. Section 17: what exists in the code today and what happens to each file.
+4. Section 18: the build order. Do the milestones in order, one commit or more per
+   milestone, each ending with `task check` green.
+5. Section 19: the working rules.
+
+Section 14 lists decisions the owner has not made. Each has a default; build the default and
+do not stop to ask.
+
 ## 1. The idea
 
 askx is `sh -c` for models: one call in, one result out, always inside a budget, a policy and
@@ -181,7 +196,7 @@ Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `s
 | `code` | writes JavaScript that calls the tools |
 
 Image, video and decision calls ignore `tools`. Whether a `native` mode (an external CLI
-running its own agent, outside askx policy) survives is open; see section 14.
+running its own agent, outside askx policy) is removed by default; see section 14.
 
 ## 7. Composition
 
@@ -501,15 +516,17 @@ One group per spec section, written against the new surface as it is built.
 - Every spec statement about behaviour gets at least one test, named after the section.
 - The suite runs in the existing local gate (`task check`).
 
-## 14. Open
+## 14. Undecided, with the default to build
 
-- **Daemon:** whether `askx serve` gets a background mode, or that stays with systemd,
-  launchd or a container.
-- **Native mode:** keep an external CLI's own agent as a fifth `tools` value, or drop it.
-- **Sessions:** whether a follow-up continues the last session by default or only with
-  `--session`.
-- **Routing:** ToolNexus has agent-router, model-router and is-complete roles. They could pick
-  an agent or the cheapest capable model automatically. Not in scope yet.
+| Question | Default to build |
+|---|---|
+| Does `askx serve` get a background mode? | No. Foreground only. |
+| Does an external CLI's own agent ("native" mode) survive? | No. `tools` has four values. CLI profiles always run askx's tools. |
+| Does a follow-up continue the last session? | No. Only with `--session`. |
+| Automatic agent or model routing? | Not built. |
+| `default_price` numbers | Ship none (0), and document that a USD budget needs prices or a hook. |
+
+If the owner overrules one, it is a follow-up change, not a blocker.
 
 ## 15. What ToolNexus already provides (read 2026-12-19, v0.32.0, source only, not run)
 
@@ -554,3 +571,379 @@ checks: tool guard, tool and skill relevance, tool-result filter, is-complete, p
 prompts for agent routing, model routing and content screening.
 
 **Media.** See section 3.
+
+## 16. Exact formats
+
+Names here are final. Use them as written.
+
+### 16.0 Commands and flags
+
+```
+askx [flags] [@AGENT] PROMPT          askx decide [flags] PROMPT
+askx init | doctor | version | help [TOPIC]
+askx config [get KEY | set KEY VALUE | price [--refresh]]
+askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME
+askx agent   list | add NAME | show NAME | remove NAME | export [--dir D]
+askx session list | show ID | rewind | drop | branch | backups | restore | delete ID
+askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
+askx audit [list | show RUN_ID]
+askx serve [--addr A] [--token-env NAME]
+askx install | uninstall              the skill and exported agents into detected hosts
+```
+
+| Flag | Meaning |
+|---|---|
+| `-p NAME` | profile |
+| `-f PATH` | attach a file (text, image, PDF); repeatable; `-` is stdin |
+| `-o PATH` | write the answer or the generated file; the extension picks image or video |
+| `--tools MODE` | `standard` `none` `freehand` `code` |
+| `--budget N` | tokens (`200k`, `1m`), or USD with a leading `$`, or `none` |
+| `--approve MODE` | `deny` `ask` `bypass` |
+| `--session ID` | continue or start a stored conversation |
+| `--schema FILE\|JSON` | validate the answer; result in `data` |
+| `--model ID` | override the profile's model |
+| `--system TEXT` | replace the system prompt (ignored with `@AGENT`, which is an error) |
+| `--workdir DIR` | working directory for tools |
+| `--json` | print the object in 16.8 |
+| `--stream` | NDJSON events |
+| `--pick A,B` `--rank A,B` `--filter` | `decide` only |
+
+Prompt text also comes from stdin when piped. Session subcommands other than `approve` and
+`decline` keep today's behaviour. Nothing else is a command or a flag.
+
+### 16.1 Files
+
+```
+$ASKX_HOME/                      default ~/.config/askx (or $XDG_CONFIG_HOME/askx)
+  askx.yaml                      config, mode 0600
+  agents/NAME.md                 global agents
+  sessions/                      ToolNexus file conversation store (unchanged)
+  sessions/NAME.pending.json     a stopped run waiting for approval
+  audit/YYYY-MM-DD.jsonl         audit records
+  runs/RUN_ID.ledger             budget ledger of one run tree
+  cache/prices.json              price hook cache
+<project>/.askx/agents/NAME.md   project agents, found by walking up from the workdir
+```
+
+`profiles.yaml`, `config.json`, `styles/`, `souls/` and `templates/` are no longer read.
+If `askx.yaml` is missing and `profiles.yaml` exists, fail with exit 3 and one line telling
+the user to run `askx init`. Do not migrate.
+
+### 16.2 `askx.yaml`
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `budget.tokens` | size or `none` | `1m` | sizes accept `k` and `m` |
+| `budget.usd` | number or `none` | `none` | |
+| `approve` | `deny` `ask` `bypass` | `deny` | |
+| `approve_ttl` | duration | `1h` | |
+| `tools` | `standard` `none` `freehand` `code` | `standard` | |
+| `depth` | int | `3` | |
+| `guard` | `off` `on` | `off` | |
+| `deny_list` | `on` `off` | `on` | the destructive-command list |
+| `audit.content` | bool | `false` | |
+| `audit.keep_days` | int | `30` | |
+| `price_hook` | path | none | |
+| `price_ttl` | duration | `24h` | |
+| `default_price` | `{in, out}` | `{0, 0}` | USD per 1M tokens |
+| `decide.yes` / `decide.no` | number | `0.8` / `0.2` | bands |
+| `defaults.text` `.image` `.video` `.decision` | profile name | none | |
+| `profiles.NAME` | profile | | see below |
+
+Profile fields:
+
+| Key | Type | Notes |
+|---|---|---|
+| `does` | `text` `image` `video` `decision` | required |
+| `provider` | string | required; see 16.3 |
+| `model` | string | |
+| `url` | string | base URL; required for `openai`-compatible and `custom` |
+| `key_env` | string | env var NAME; a raw key is never stored |
+| `mcp` | path | text only |
+| `skills` | list of paths | text only |
+| `tools` | as above | text only |
+| `budget` | `{tokens, usd}` | may lower the run budget, never raise |
+| `price` | `{in, out, cached}` or `{unit}` | USD |
+| `cost` | size | tokens charged per image or per second |
+| `fallback` | list of profile names | same `does` only |
+| `timeout` | duration | |
+| `command`, `args`, `env` | | only for provider `cli` and `acp` with a custom command |
+| `description` | string | shown in `profile list` |
+
+Unknown keys are an error (exit 3) naming the key. Precedence is flag, agent, profile, global.
+
+### 16.3 Providers
+
+| `does` | `provider` values | Today's equivalent |
+|---|---|---|
+| text | `openai`, `anthropic` | styles `openai`, `anthropic` |
+| text | `devin` | style `devin` (native) |
+| text | `claude-cli`, `codex-cli`, `gemini-cli`, `copilot-cli`, `devin-cli`, `opencode-cli`, `freehand-cli`, `cli` | style `cli` plus preset; `cli` takes `command` and `args` |
+| text | `devin-acp`, `opencode-acp`, `freehand-acp`, `claude-acp`, `copilot-acp`, `grok-acp`, `acp` | style `acp` plus preset |
+| image, video | `openai`, `openrouter` (image only), `fal`, `a2e`, `grok-cli`, `codex-cli`, `agy-cli` | ToolNexus media clients and CLI styles |
+| decision | `typesafe`, `openrouter`, `cloudflare`, `vercel`, `openai`, `custom` | ToolNexus classifier backends |
+| decision | any text profile named in `defaults.decision` | schema fallback, `calibrated: false` |
+
+Keep the existing adapter code for each text provider; only the naming and config change.
+
+### 16.4 Agent file
+
+Markdown with YAML frontmatter. The name is the file name (`[a-z0-9][a-z0-9_-]*`).
+
+| Key | Type | Notes |
+|---|---|---|
+| `does` | type | required |
+| `description` | string | required; one line; used by the skill and `agent list` |
+| `profile` | profile name | optional; else `defaults.<does>` |
+| `model` | string | optional override |
+| `tools` | harness value | optional; text only |
+| `schema` | JSON Schema, inline or a path | optional; text and decision |
+| `budget` | `{tokens, usd}` | may lower, never raise |
+
+Any other key is an error. A project agent that sets a key outside this table, or names a
+profile that does not exist in `askx.yaml`, fails with exit 3. The body is the system prompt.
+A project agent overrides a global agent of the same name; `agent list` shows which won.
+
+### 16.5 Environment contract
+
+Set by askx for every tool it runs and every child process, and read by a child askx:
+
+| Variable | Meaning |
+|---|---|
+| `ASKX_RUN_ID` | ID of the top run; names the ledger |
+| `ASKX_PARENT_ID` | ID of the call that started this one |
+| `ASKX_DEPTH` | 0 at the top; a child refuses to start at `depth` or above (exit 4) |
+| `ASKX_APPROVE` | the parent's effective mode; a child may only tighten |
+| `ASKX_HOME` | passed through |
+
+When `ASKX_RUN_ID` is set, `--budget` and `--approve` flags may lower or tighten only. An
+attempt to raise or loosen is exit 3, not silently ignored.
+
+### 16.6 Ledger
+
+`runs/RUN_ID.ledger` is an append-only JSONL file. Each call appends one line when it
+finishes an LLM turn, a media generation or a decision:
+
+```json
+{"ts":"...","call":"CALL_ID","parent":"PARENT_ID","tokens":3498,"usd":0.0112,"estimated":false}
+```
+
+The total is the sum of all lines. Take an exclusive file lock (flock on Unix, LockFileEx on
+Windows) to append and to read the total. Check the total before each LLM turn and each
+generation; over either limit is exit 4. The limits are written once, in the first line of
+the ledger, by the top run: `{"limits":{"tokens":1000000,"usd":null}}`.
+
+### 16.7 Token counts
+
+- Metered: `prompt + completion` tokens as reported.
+- Unmetered (provider reports zero): `ceil(utf8_bytes / 4)` of everything sent in the turn
+  plus everything received, `estimated: true`. Today `budget.go` skips the check when usage
+  is zero; that special case is removed.
+- Media: provider-reported tokens if present, else the profile's `cost` times the unit count
+  (1 per image; seconds for video), else 0 with a warning in the audit record.
+
+### 16.8 Result JSON (`--json`)
+
+```json
+{"status":"ok","answer":"...","data":null,"files":[],"type":"text",
+ "agent":"reviewer","profile":"claude","model":"...","session":"",
+ "run_id":"...","call_id":"...","turns":2,"duration_ms":2020,
+ "usage":{"in":3465,"out":33,"cached":1738,"total":3498,"estimated":false},
+ "usd":0.0112,"usd_source":"profile",
+ "tool_calls":[{"name":"bash","ok":true,"decision":"allow","command":"wc -l < notes.txt"}],
+ "pending":null,"exit_code":0}
+```
+
+`status` is `ok`, `error`, `incomplete`, `denied` or `pending`. For `decide`, `data` is
+`{"answer":"yes|no|unsure","probability":0.93,"calibrated":true}`, or the pick, ranking or
+filtered list. `usd_source` is `reported`, `hook`, `profile`, `default` or `none`.
+`--stream` emits NDJSON events `text`, `tool_call`, `tool_result`, `denied`, `pending`,
+`done`, `error`; `done` carries the object above.
+
+### 16.9 Pending file
+
+`sessions/NAME.pending.json`:
+
+```json
+{"request":{"id":"...","kind":"approval","prompt":"...","data":{"tool":"bash","arguments":{}}},
+ "call_id":"TOOL_CALL_ID","expires_at":"...","run_id":"...","profile":"claude","agent":"",
+ "turn_results":[{"id":"TOOL_CALL_ID","output":"...","isError":false}]}
+```
+
+`turn_results` holds every result of the halted turn except the halted call, captured in the
+after-tool hook. `session approve` runs the halted call, appends its result, and calls
+ToolNexus `RunWithAnswer` with `RelayAnswer(request.id, all results)`. `session decline`
+does the same with an error result for the halted call. The file is deleted on success.
+
+### 16.10 Audit record
+
+One JSONL line per call:
+
+```json
+{"ts":"...","run_id":"...","call_id":"...","parent_id":"","depth":0,"session":"",
+ "agent":"","profile":"claude","provider":"anthropic","model":"...","type":"text",
+ "tools":"standard","approve":"deny","duration_ms":2020,"status":"ok","exit":0,
+ "turns":2,"usage":{"in":3465,"out":33,"cached":1738,"total":3498,"estimated":false},
+ "usd":0.0112,"usd_source":"profile",
+ "tool_calls":[{"name":"bash","ok":true,"decision":"allow","reason":"","command":"..."}],
+ "approvals":[{"id":"...","answer":"approved","by":"terminal"}],
+ "files":[],"error":""}
+```
+
+`decision` is `allow`, `deny` or `ask`. `prompt` and `answer` are added only with
+`audit.content: true`. Keep today's secret and base64 scrubbing.
+
+### 16.11 Price hook
+
+Input on stdin: `{"provider","model","does","profile","url"}`. Output on stdout:
+`{"in","out","cached"}` or `{"unit"}`. Timeout 5s. Run with a clean environment plus `PATH`
+and `HOME`. Cache key is `provider|model|does`; cache file `cache/prices.json` maps key to
+`{rates, fetched_at}`.
+
+### 16.12 `askx serve`
+
+```
+askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN]
+POST /v1/ask      body: {"prompt","agent","profile","files","schema","tools","budget","session"}
+                  reply: the object in 16.8; with "stream":true, NDJSON
+POST /v1/decide   body: {"prompt","files","pick","rank","filter"}
+GET  /v1/agents   list of {name, does, description}
+POST /mcp         MCP server; one tool per agent, named askx_<agent>
+```
+
+A bearer token is required unless `--addr` is loopback and `--token-env` is unset. Refuse to
+bind a non-loopback address without a token. `askx warm` is removed; the server keeps ACP and
+CLI sessions warm using the existing warm code.
+
+### 16.13 Library
+
+```go
+package askx
+
+func New(opts ...Option) (*Client, error)
+func (c *Client) Ask(ctx context.Context, prompt string, opts ...Option) (*Result, error)
+func (c *Client) Decide(ctx context.Context, prompt string, opts ...Option) (*Result, error)
+func (c *Client) Approve(ctx context.Context, session, requestID string) (*Result, error)
+func (c *Client) Decline(ctx context.Context, session, requestID, reason string) (*Result, error)
+
+// Options: Home, Workdir, Agent, Profile, Model, Tools, Budget, BudgetUSD, Approve,
+// Session, Schema, File, Attach, Out, System, OnEvent, OnApproval, Price,
+// Pick, Rank, Filter.
+```
+
+`Result` is the object in 16.8. Errors wrap sentinels (`ErrConfig`, `ErrIncomplete`,
+`ErrDenied`, `ErrPending`, `ErrIO`) so `errors.Is` works. The old `Request`, `Ask(ctx, Request)`
+and the template, catalog and warm functions in `askx.go` are deleted.
+
+## 17. The code today
+
+Module `github.com/muthuishere/askx`, Go, one main package at `internal/askx` (about 6,600
+lines without tests). `task check` is the gate and is green on the starting commit.
+
+Know this before you start: **the ask path exists twice.** `ask()` in `cli.go` and
+`executeSingle()` in `api.go` are parallel implementations with their own hooks. Milestone 1
+collapses them into one function that the CLI, the library and the server all call.
+
+| File | What it is | What happens |
+|---|---|---|
+| `cli.go` | command dispatch, flags, the CLI ask path | dispatch and flags rewritten; ask path removed in favour of the shared one |
+| `api.go` | library ask path, `Request`, `Result` | becomes the single ask path; `Request` becomes internal |
+| `config.go`, `profile.go`, `profile_ext.go`, `profile_sync.go` | `profiles.yaml`, profile commands | rewritten for `askx.yaml` and section 16.2 |
+| `importcfg.go`, `stylefile.go` | config import, user style files | deleted |
+| `template.go`, `catalog.go` | templates, catalog, subagent export | deleted; replaced by `agent.go`; keep the host-agent export, fed from agents |
+| `coretools.go` | harness selection, `soul` loading | keep harness selection with the new names; drop soul and native |
+| `adapter.go`, `devin.go` | CLI, ACP and Devin backends | kept; ACP always bypass |
+| `warm*.go`, `session_warm.go` | warm daemon | kept as a library; the `warm` command is replaced by `serve` |
+| `budget.go` | per-call budget | replaced by the ledger (16.6) and estimates (16.7) |
+| `permissions.go` | deny list, workdir rules | kept; gains the `ask` decision |
+| `audit.go` | audit records | new record shape (16.10), run tree view |
+| `session.go`, `session_hist*.go` | sessions | kept; gains `approve` and `decline` |
+| `fallback.go` | fallback chains | kept; same `does` only |
+| `schema.go`, `stream.go`, `attach*.go`, `image*.go`, `input.go`, `envfile.go` | schema repair, streaming, attachments | kept; event and field names updated |
+| `init_doctor.go`, `models.go` | init, doctor, model listing | kept; write and check the new config |
+| `install.go`, `assets/SKILL.md`, `assets/help.txt` | skill install, embedded skill and help | rewritten text; see section 7 |
+| `jev.go`, `internal/jev/`, `cmd/jevx/` | the JevX port | deleted; `decide` uses the ToolNexus classifier directly |
+| `askx.go`, `askx_session_api.go` (repo root) | public library | rewritten to 16.13 |
+
+`skills/askx/SKILL.md` must stay byte-identical to `internal/askx/assets/SKILL.md`
+(`task skill:sync`); `task check` compares them.
+
+## 18. Build order
+
+Each milestone ends with `task check` green and its tests from section 13 passing. Delete
+old tests with the code they test; do not keep a test for removed behaviour.
+
+**M0. Test kit and ToolNexus contract tests.** Build the mocks of section 13 in
+`internal/askx/testkit` (reuse the fake ACP in `adapter_test.go` and the scripted servers in
+the existing tests). Write every Layer 1 test. No product code changes.
+*Done when:* all Layer 1 tests pass, or each failure has led to a correction of sections 9
+and 15 in the same commit.
+
+**M1. One ask path, new config, new CLI skeleton.** Collapse the two ask paths. Load
+`askx.yaml`. Implement `config`, `profile`, `init`, `doctor`, the new flags, `--tools` with
+four values, the result JSON of 16.8 and the exit codes of section 12. Delete jev, templates,
+catalog, style files, import, native mode.
+*Done when:* `askx "hi"`, `askx -p NAME "hi"`, `--json`, `--stream`, `--schema`, `-f`, `-o`
+and `--session` work against the mock LLM for `openai` and `anthropic`, and against the mock
+CLI and mock ACP.
+
+**M2. Agents.** Agent files, `@name`, project over global, `agent list|add|show|remove`,
+the trust rules of 16.4, host-agent export from agents.
+*Done when:* the Agents and Config groups of Layer 2 pass.
+
+**M3. Budget.** Ledger, estimates, `--budget` in tokens and USD, price order, hook and
+cache, `askx config price`.
+*Done when:* the Budget group passes, including two concurrent children writing one ledger.
+
+**M4. Composition.** Environment contract, depth, policy inheritance, the rewritten skill
+that teaches `askx @agent`, skill installed into every text run.
+*Done when:* the Composition group passes, including a mock LLM whose scripted bash call runs
+the real `askx` binary as a child and is stopped by the shared budget.
+
+**M5. Approval.** `ask` mode, terminal and callback resolvers, stop with exit 7, pending
+file, `session approve` and `decline`, expiry, ACP bypass marking, the optional guard.
+*Done when:* the Approval group passes.
+
+**M6. Decide.** `askx decide` on the ToolNexus classifier, bands, `--pick`, `--rank`,
+`--filter`, the text-profile fallback.
+*Done when:* the Decide group passes.
+
+**M7. Media.** Image and video profiles through ToolNexus media, `-o` by extension,
+media tools for text agents, per-unit cost.
+*Done when:* an image and a video are produced through the mock media client by a direct
+call and by a text agent's tool call, and both are charged to the ledger.
+
+**M8. Audit and server.** New record, `askx audit` tree, `list`, `show`; `askx serve` with
+HTTP, MCP and warm sessions.
+*Done when:* the Audit and Server groups pass.
+
+**M9. Library and docs.** Public package per 16.13, `examples/`, README, `site/` docs,
+`docs/` (remove or rewrite PROFILES, SESSIONS, IMAGES, LIBRARY, JEVX-CONSOLIDATION, `jevx/`),
+the embedded help and skill. Remove the "Status: design only" line from this file and move
+it to `docs/SPEC.md`.
+*Done when:* no doc, help text or example mentions a removed flag, command or file, checked
+by grep for: `--coretools`, `profiles.yaml`, `askx jev`, `askx warm`, `--max-cost`,
+`--stream-json`, `soul`, `template`.
+
+## 19. Working rules
+
+- **No compatibility code.** No aliases for old flags, keys or commands, no migration.
+- **Do not invent surface.** If a flag, key, command or field is not in this file, do not
+  add it. If the build needs one, add it to section 16 in the same commit and say why in the
+  commit message.
+- **Do not guess ToolNexus behaviour.** Read the source in the Go module cache
+  (`go list -m -f '{{.Dir}}' github.com/muthuishere/toolnexus/golang`) or add a Layer 1 test.
+  Stay on v0.32.0 unless a milestone cannot be done without an upgrade; then say so and stop.
+- **No network in tests.** No real keys, no installed CLIs. Everything goes through the kit.
+- **No secrets in files.** Config stores env var names. Never print a key; keep the existing
+  redaction.
+- **Security defaults do not move.** `approve: deny`, deny list on, workdir confinement on,
+  server on loopback with a token, audit always on. A test that needs otherwise sets it
+  explicitly.
+- **No claims.** No performance, benchmark or "first" claims in docs; state what was tested
+  and on what date, as the current README does.
+- **Windows.** `task check` cross-compiles for Windows; file locking, process spawning and
+  IPC need a Windows implementation, even if untested.
+- **When stuck.** If two parts of this file conflict and section 16 does not settle it, pick
+  the safer reading (less access, less spend), note it under section 14, and continue.
+
