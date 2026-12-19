@@ -15,7 +15,7 @@ func TestWarmNameChangesAfterEdit(t *testing.T) {
 	if a == b {
 		t.Fatalf("an edited session must not reuse the old warm backend session: %s", a)
 	}
-	if warmSessionKey(a, Profile{}, ".") == warmSessionKey(b, Profile{}, ".") {
+	if warmSessionKey(a, backend{}, ".") == warmSessionKey(b, backend{}, ".") {
 		t.Error("warm keys must differ")
 	}
 }

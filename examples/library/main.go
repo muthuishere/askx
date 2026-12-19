@@ -11,30 +11,17 @@ import (
 
 func main() {
 	ctx := context.Background()
-	home := askx.DefaultHome(nil)
 
-	// 1. Create or update profiles.yaml programmatically
-	cfg, err := askx.LoadConfig(home)
+	// The client reads the same askx.yaml as the CLI (askx init writes it).
+	c, err := askx.New()
 	if err != nil {
 		log.Fatal(err)
 	}
-	cfg.Profiles["ollama"] = &askx.Profile{
-		BaseURL: "http://127.0.0.1:11434/v1",
-		Style:   "openai",
-		Model:   "qwen3.5:4b",
-	}
-	cfg.DefaultProfile = "ollama"
-	if err := askx.SaveConfig(home, cfg); err != nil {
-		log.Fatal(err)
-	}
 
-	// 2. Run a schema-validated request
-	res, err := askx.Ask(ctx, askx.Request{
-		Home:   home,
-		Prompt: "Return the language askx is written in.",
-		Schema: `{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}`,
-	})
-	if errors.Is(err, askx.ErrPolicyDenied) {
+	// A schema-validated call: the answer must match, and the parsed value is in Data.
+	res, err := c.Ask(ctx, "Return the language askx is written in.",
+		askx.Schema(`{"type":"object","properties":{"language":{"type":"string"}},"required":["language"]}`))
+	if errors.Is(err, askx.ErrDenied) {
 		log.Fatalf("policy denied: %v", err)
 	}
 	if err != nil {

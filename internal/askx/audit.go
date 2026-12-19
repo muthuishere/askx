@@ -6,112 +6,68 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
-
-	tn "github.com/muthuishere/toolnexus/golang"
 )
 
-// runMetrics tracks completed LLM turns and token usage via ToolNexus OnMetric
-// callbacks so aborted runs (policy denial, endpoint error) preserve partial
-// accounting even when RunResult is zeroed on error.
-type runMetrics struct {
-	mu             sync.Mutex
-	turns          int
-	usage          tn.Usage
-	runTotalTokens int
+// Approval is one answer to an approval request, as the audit record keeps it.
+type Approval struct {
+	ID     string `json:"id"`
+	Answer string `json:"answer"` // approved | declined | expired
+	By     string `json:"by"`     // terminal | callback | session
 }
 
-func (m *runMetrics) onMetric(ev tn.MetricEvent) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	switch ev.Event {
-	case "llm":
-		if ev.Status == "ok" {
-			m.turns++
-			m.usage.PromptTokens += ev.PromptTokens
-			m.usage.CompletionTokens += ev.CompletionTokens
-			m.usage.TotalTokens += ev.PromptTokens + ev.CompletionTokens
-		}
-	case "run":
-		if ev.TotalTokens > m.runTotalTokens {
-			m.runTotalTokens = ev.TotalTokens
-		}
-	}
-}
-
-func (m *runMetrics) resolve(res tn.RunResult) (int, tn.Usage) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	turns := res.Turns
-	if turns == 0 {
-		turns = m.turns
-	}
-	usage := res.Usage
-	if usage == (tn.Usage{}) && (m.usage != (tn.Usage{}) || m.runTotalTokens > 0) {
-		usage = m.usage
-		if m.runTotalTokens > usage.TotalTokens {
-			usage.TotalTokens = m.runTotalTokens
-		}
-	}
-	return turns, usage
-}
-
-func (m *runMetrics) reset() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.turns = 0
-	m.usage = tn.Usage{}
-	m.runTotalTokens = 0
-}
-
-// ToolEvent is one tool call as the auditor sees it: never the content.
-type ToolEvent struct {
-	Name     string `json:"name"`
-	OK       bool   `json:"ok"`
-	Decision string `json:"decision"` // allow | deny
-	Reason   string `json:"reason,omitempty"`
-	Path     string `json:"path,omitempty"`
-	Command  string `json:"command,omitempty"` // bash only, obvious secrets redacted
-	Error    string `json:"error,omitempty"`
-}
-
-// Record is one audit line (JSONL), one per askx request.
+// Record is one audit line (spec section 16.10): one per call, always written. Keys and base64
+// payloads never reach it; Prompt and Answer only when audit.content is on.
 type Record struct {
-	TS               string            `json:"ts"`
-	RequestID        string            `json:"request_id"`
-	SessionID        string            `json:"session_id,omitempty"`
-	Profile          string            `json:"profile"`
-	Model            string            `json:"model"`
-	Endpoint         string            `json:"endpoint"` // scheme://host only
-	Tools            bool              `json:"tools_enabled"`
-	DurationMs       int64             `json:"duration_ms"`
-	Status           string            `json:"status"`
-	Exit             int               `json:"exit"`
-	Reason           string            `json:"reason,omitempty"`
-	Turns            int               `json:"turns,omitempty"`
-	Usage            any               `json:"usage,omitempty"`
-	CostUSD          float64           `json:"cost_usd,omitempty"`
-	ToolCalls        []ToolEvent       `json:"tool_calls,omitempty"`
-	Files            []string          `json:"files,omitempty"`
+	TS         string     `json:"ts"`
+	RunID      string     `json:"run_id"`
+	CallID     string     `json:"call_id"`
+	ParentID   string     `json:"parent_id"`
+	Depth      int        `json:"depth"`
+	Session    string     `json:"session"`
+	Agent      string     `json:"agent"`
+	Profile    string     `json:"profile"`
+	Provider   string     `json:"provider"`
+	Model      string     `json:"model"`
+	Type       string     `json:"type"`
+	Tools      string     `json:"tools"`
+	Approve    string     `json:"approve"`
+	DurationMs int64      `json:"duration_ms"`
+	Status     string     `json:"status"`
+	Exit       int        `json:"exit"`
+	Turns      int        `json:"turns"`
+	Usage      Usage      `json:"usage"`
+	USD        float64    `json:"usd"`
+	USDSource  string     `json:"usd_source"`
+	ToolCalls  []ToolCall `json:"tool_calls"`
+	Approvals  []Approval `json:"approvals"`
+	Files      []string   `json:"files"`
+	Error      string     `json:"error"`
+	Prompt     string     `json:"prompt,omitempty"` // only with audit.content
+	Answer     string     `json:"answer,omitempty"` // only with audit.content
+
 	FallbackAttempts []FallbackAttempt `json:"fallback_attempts,omitempty"`
-	Error            string            `json:"error,omitempty"`
-	Prompt           string            `json:"prompt,omitempty"` // only with audit.log_content
-	Answer           string            `json:"answer,omitempty"` // only with audit.log_content
 }
 
 func auditDir(h string) string { return filepath.Join(h, "audit") }
 
-func writeAudit(h string, a *Audit, r Record) error {
-	if a != nil && a.Disabled {
-		return nil
-	}
+// writeAudit appends one record to today's file and drops files older than audit.keep_days.
+func writeAudit(h string, keepDays int, r Record) error {
 	d := auditDir(h)
 	if err := os.MkdirAll(d, 0o700); err != nil {
 		return err
 	}
-	if a != nil && a.RetentionDays > 0 {
-		prune(d, a.RetentionDays)
+	if keepDays > 0 {
+		prune(d, keepDays)
+	}
+	if r.ToolCalls == nil {
+		r.ToolCalls = []ToolCall{}
+	}
+	if r.Approvals == nil {
+		r.Approvals = []Approval{}
+	}
+	if r.Files == nil {
+		r.Files = []string{}
 	}
 	f, err := os.OpenFile(filepath.Join(d, time.Now().UTC().Format("2006-01-02")+".jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {

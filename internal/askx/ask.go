@@ -1,0 +1,593 @@
+package askx
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	tn "github.com/muthuishere/toolnexus/golang"
+)
+
+const defaultSystem = "Answer briefly and naturally; never pad. Use a tool only when the task needs it (reading or changing files, running a command); a plain question gets a plain answer. When you create or change files, do it with the tools and reply with one short line."
+
+// run is the state of one call. CLI, library and server all come here: this is the one ask path.
+type run struct {
+	cfg    *Config
+	o      *callOpts
+	start  time.Time
+	res    *Result
+	lookup func(string) string
+	meter  *meter
+
+	// what the call resolved to, shared by every attempt of a fallback chain
+	input    promptInput
+	schema   *loadedSchema
+	outPath  string // absolute -o path, empty without -o
+	tokens   int64  // token limit of the whole call; 0 means none
+	provider string
+	tools    string
+	approve  string
+
+	attempts []FallbackAttempt
+
+	evMu sync.Mutex // serialises OnEvent: tool hooks and the stream loop both emit
+
+	mu        sync.Mutex // guards what the hooks record
+	toolCalls []ToolCall
+	changed   map[string]bool
+	denied    []Denial
+}
+
+// ask is the single ask path (spec section 17).
+func (c *Client) ask(ctx context.Context, o *callOpts) *Result {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	r := &run{cfg: c.cfg, o: o, start: time.Now(), changed: map[string]bool{}}
+	r.res = &Result{Type: DoesText, Session: o.session, RunID: newID(), CallID: newID()}
+	r.meter = newMeter("", 0)
+	r.exec(ctx)
+	return r.finish()
+}
+
+func (r *run) fail(code int, format string, a ...any) {
+	r.res.ExitCode = code
+	r.res.Error = fmt.Sprintf(format, a...)
+}
+
+// emit sends one event to OnEvent, one at a time.
+func (r *run) emit(ev StreamEvent) {
+	if r.o.onEvent == nil {
+		return
+	}
+	r.evMu.Lock()
+	defer r.evMu.Unlock()
+	r.o.onEvent(ev)
+}
+
+func (r *run) expand(s string) string {
+	expandVal(&s, r.lookup)
+	return s
+}
+
+// finish settles the result, writes the audit record and sends the last event.
+func (r *run) finish() *Result {
+	res := r.res
+	res.DurationMs = time.Since(r.start).Milliseconds()
+	res.Status = statusFor(res.ExitCode)
+	r.mu.Lock()
+	res.ToolCalls = append([]ToolCall{}, r.toolCalls...)
+	for f := range r.changed {
+		res.Files = append(res.Files, f)
+	}
+	r.mu.Unlock()
+	sort.Strings(res.Files)
+	res.Files = dedupe(res.Files)
+	// when the last profile of a chain fails too, the failed attempts are all of them
+	attempts := r.attempts
+	if res.ExitCode == ExitError && res.Error != "" && len(attempts) > 0 {
+		attempts = append(append([]FallbackAttempt{}, attempts...), FallbackAttempt{Profile: res.Profile, Model: res.Model, Error: res.Error})
+		res.Error = formatFallbackSummary(attempts)
+	}
+	res.FallbackAttempts = attempts
+	res.normalize()
+
+	rec := Record{
+		TS: time.Now().UTC().Format(time.RFC3339), RunID: res.RunID, CallID: res.CallID,
+		Session: res.Session, Agent: res.Agent, Profile: res.Profile, Provider: r.provider, Model: res.Model,
+		Type: res.Type, Tools: r.tools, Approve: r.approve, DurationMs: res.DurationMs, Status: res.Status,
+		Exit: res.ExitCode, Turns: res.Turns, Usage: res.Usage, USD: res.USD, USDSource: res.USDSource,
+		ToolCalls: res.ToolCalls, Files: res.Files, Error: res.Error, FallbackAttempts: attempts,
+	}
+	if r.cfg.auditContent() {
+		rec.Prompt = r.input.auditPrompt()
+		rec.Answer = res.Answer
+	}
+	if err := writeAudit(r.o.home, r.cfg.auditKeepDays(), rec); err != nil && r.o.stderr != nil {
+		fmt.Fprintln(r.o.stderr, "askx: audit write failed:", err)
+	}
+
+	if r.o.onEvent != nil {
+		if res.Status == StatusError {
+			code := res.ExitCode
+			r.emit(StreamEvent{Type: "error", Error: res.Error, ExitCode: &code, Result: res})
+		} else {
+			r.emit(StreamEvent{Type: "done", Result: res})
+		}
+	}
+	return res
+}
+
+func dedupe(in []string) []string {
+	var out []string
+	for i, s := range in {
+		if i == 0 || s != in[i-1] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// exec resolves the call and runs it down its fallback chain. It records the outcome in r.res.
+func (r *run) exec(ctx context.Context) {
+	o, cfg, res := r.o, r.cfg, r.res
+	r.lookup = envLookup(o.env, loadEnvFiles(o.env))
+
+	if o.tools != "" && !oneOf(o.tools, toolModes) {
+		r.fail(ExitUsage, "--tools takes %s, not %q", strings.Join(toolModes, ", "), o.tools)
+		return
+	}
+	if o.approve != "" && !oneOf(o.approve, approveModes) {
+		r.fail(ExitUsage, "--approve takes %s, not %q", strings.Join(approveModes, ", "), o.approve)
+		return
+	}
+	r.approve = firstNonEmpty(o.approve, cfg.approveMode())
+	r.tools = firstNonEmpty(o.tools, cfg.toolsMode())
+
+	if o.agent != "" {
+		r.fail(ExitConfig, "no agent %q", o.agent)
+		return
+	}
+	name := firstNonEmpty(o.profile, cfg.Defaults.Text)
+	if name == "" {
+		r.fail(ExitConfig, "no profile to use: pass -p NAME, or set a default with: askx config set defaults.text NAME (askx init finds one)")
+		return
+	}
+	chain, err := resolveFallbackChain(cfg, name)
+	if err != nil {
+		r.fail(ExitConfig, "%v (askx profile list)", err)
+		return
+	}
+	for _, pn := range chain {
+		if d := cfg.Profiles[pn].Does; d != DoesText {
+			r.fail(ExitConfig, "profile %q does %s; this call is text", pn, d)
+			return
+		}
+	}
+	primary := cfg.Profiles[chain[0]]
+	r.provider = primary.Provider
+	if o.tools == "" && primary.Tools != "" {
+		r.tools = primary.Tools
+	}
+
+	// the budget of the whole call: the config, lowered by the profile, or set by the caller
+	tok := cfg.tokenBudget()
+	usd := cfg.usdBudget()
+	if primary.Budget != nil {
+		t, _ := parseTokenLimit(primary.Budget.Tokens)
+		u, _ := parseUSDLimit(primary.Budget.USD)
+		tok, usd = minLimit(tok, t), minLimit(usd, u)
+	}
+	if o.budgetTokens.set {
+		tok = o.budgetTokens
+	}
+	if o.budgetUSD.set {
+		usd = o.budgetUSD
+	}
+	if usd.set && !usd.none {
+		r.fail(ExitConfig, "a USD budget needs prices, which this build does not read yet; use a token budget")
+		return
+	}
+	if !tok.none {
+		r.tokens = int64(tok.n)
+	}
+	r.meter = newMeter("", r.tokens)
+
+	// paths and the schema
+	cwd, _ := os.Getwd()
+	r.outPath = r.expand(o.out)
+	if r.outPath != "" && !filepath.IsAbs(r.outPath) {
+		r.outPath = filepath.Join(cwd, r.outPath)
+	}
+	schemaSpec := o.schema
+	if !strings.HasPrefix(strings.TrimSpace(schemaSpec), "{") {
+		schemaSpec = r.expand(schemaSpec)
+	}
+	sc, scErr := loadSchema(schemaSpec)
+	if scErr != nil {
+		r.fail(ExitConfig, "%v", scErr)
+		return
+	}
+	r.schema = sc
+
+	files := make([]string, 0, len(o.files)+len(o.attach)+len(o.media))
+	for _, f := range o.files {
+		files = append(files, r.expand(f))
+	}
+	for _, a := range o.attach {
+		files = append(files, attachRef(a))
+	}
+	for i := range o.media {
+		files = append(files, memPrefix+strconv.Itoa(i))
+	}
+	in, ierr := buildInput(o.prompt, files, IO{Stdin: o.stdin, StdinPiped: o.stdinPiped, Env: o.env, media: o.media})
+	if ierr != nil {
+		r.fail(ExitIO, "%v", ierr)
+		return
+	}
+	if in.empty() {
+		r.fail(ExitUsage, "no input: give a prompt, -f FILE, or pipe stdin")
+		return
+	}
+	r.input = in
+	if o.onEvent != nil && in.hasMedia {
+		r.fail(ExitUsage, "images and PDFs cannot be sent with --stream")
+		return
+	}
+
+	for i, pn := range chain {
+		last := i == len(chain)-1
+		code, model, msg := r.attempt(ctx, pn, i == 0)
+		if code == ExitOK {
+			res.ExitCode = ExitOK
+			return
+		}
+		if code != ExitError || last {
+			r.fail(code, "%s", msg)
+			return
+		}
+		r.attempts = append(r.attempts, FallbackAttempt{Profile: pn, Model: model, Error: msg})
+		r.resetAttempt()
+	}
+}
+
+// resetAttempt clears what a failed attempt recorded, before the next profile in the chain runs.
+// What it spent stays counted.
+func (r *run) resetAttempt() {
+	r.mu.Lock()
+	r.toolCalls, r.changed, r.denied = nil, map[string]bool{}, nil
+	r.mu.Unlock()
+	r.res.Answer, r.res.Data = "", nil
+}
+
+// attempt runs the call against one profile of the chain. It returns the exit code, the model
+// that was used and, on failure, the reason. A success fills in r.res.
+func (r *run) attempt(ctx context.Context, name string, primary bool) (code int, model, msg string) {
+	o, cfg, res := r.o, r.cfg, r.res
+	p := *cfg.Profiles[name]
+	res.Profile = name
+	r.provider = p.Provider
+	b := backendOf(&p, r.lookup)
+	if primary && o.model != "" {
+		b.Model = r.expand(o.model)
+	}
+	model = b.Model
+	res.Model = b.Model
+	r.meter.setWire(b.Style)
+
+	tools := firstNonEmpty(o.tools, p.Tools, cfg.toolsMode())
+	r.tools = tools
+
+	token := ""
+	if b.KeyEnv != "" {
+		token = r.lookup(b.KeyEnv)
+	}
+	if !isAdapterStyle(b.Style) && b.KeyEnv != "" && token == "" {
+		return ExitConfig, model, fmt.Sprintf("env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...", b.KeyEnv, name, b.KeyEnv)
+	}
+	streaming := o.onEvent != nil
+	if streaming && b.Style == "cli" {
+		return ExitConfig, model, fmt.Sprintf("profile %q uses a one-shot CLI, which cannot stream; omit --stream or use an openai, anthropic or acp profile", name)
+	}
+
+	cwd, _ := os.Getwd()
+	pol := buildPolicy(cfg.denyListOn(), r.expand(o.workdir), cwd, r.approve == ApproveBypass)
+	dir := pol.workdir
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return ExitConfig, model, fmt.Sprintf("workdir %s is not a directory", dir)
+	}
+	workReal := realPath(dir)
+
+	var tk *tn.Toolkit
+	if toolkitOn(tools) {
+		opts := tn.Options{
+			// ToolNexus resolves every file builtin's paths (apply_patch text included) against
+			// the workdir and, confined, refuses canonical paths outside it, symlinks included.
+			Builtins: tn.BuiltinsConfig{BaseDir: dir, ConfineToBaseDir: !pol.outside},
+		}
+		if mcp := r.expand(p.MCP); mcp != "" {
+			mc, err := loadMcpExpanded(mcp)
+			if err != nil {
+				return ExitConfig, model, err.Error()
+			}
+			opts.McpConfig = mc
+		}
+		for _, s := range p.Skills {
+			opts.SkillsDir = append(opts.SkillsDir, r.expand(s))
+		}
+		var err error
+		tk, err = tn.CreateToolkit(ctx, opts)
+		if err != nil {
+			return ExitConfig, model, "toolkit: " + err.Error()
+		}
+		defer tk.Close()
+	}
+
+	destructiveCall := map[string]bool{}
+	deny := func(tool, why, path, command string) (*tn.ToolOverride, error) {
+		r.mu.Lock()
+		r.toolCalls = append(r.toolCalls, ToolCall{Name: tool, Decision: "deny", Reason: why, Path: path, Command: command})
+		r.denied = append(r.denied, Denial{Tool: tool, Reason: why})
+		r.mu.Unlock()
+		r.emit(StreamEvent{Type: "denied", Tool: tool, Reason: why})
+		return nil, errPolicyDenied
+	}
+	hooks := &tn.Hooks{
+		AfterLLM: func(_ context.Context, _ tn.AfterLLMEvent) error { return r.meter.afterLLM() },
+		BeforeTool: func(_ context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
+			if isDestructive(ev) {
+				r.mu.Lock()
+				destructiveCall[ev.ID] = true
+				r.mu.Unlock()
+			}
+			if ev.Name == "bash" {
+				cmd, _ := ev.Args["command"].(string)
+				if why := pol.checkCommand(cmd); why != "" {
+					return deny("bash", why, "", redactCommand(cmd))
+				}
+			}
+			if ev.Name != "bash" && isDestructive(ev) && !pol.outside {
+				for _, tp := range toolPaths(ev.Args) {
+					abs := tp
+					if !filepath.IsAbs(abs) {
+						abs = filepath.Join(dir, abs)
+					}
+					if insideReal(workReal, dir, tp) && hardlinked(realPath(abs)) {
+						return deny(ev.Name, "hardlinked file: "+tp, tp, "")
+					}
+					if !insideReal(workReal, dir, tp) {
+						return deny(ev.Name, "outside working directory: "+tp, tp, "")
+					}
+				}
+			}
+			return nil, nil
+		},
+		AfterTool: func(_ context.Context, ev tn.AfterToolEvent) (*tn.ToolOverride, error) {
+			te := ToolCall{Name: ev.Name, OK: !ev.Result.IsError, Decision: "allow", Path: argPath(ev.Args)}
+			if ev.Name == "bash" {
+				cmd, _ := ev.Args["command"].(string)
+				te.Command = redactCommand(cmd)
+			}
+			if ev.Result.IsError {
+				te.Error = redactCommand(firstLine(ev.Result.Output, 200))
+			}
+			r.mu.Lock()
+			r.toolCalls = append(r.toolCalls, te)
+			if !ev.Result.IsError && ev.Name != "bash" && (destructiveCall[ev.ID] || fileWriters[ev.Name]) {
+				for _, tp := range toolPaths(ev.Args) {
+					r.changed[relTo(dir, tp)] = true
+				}
+			}
+			r.mu.Unlock()
+			return nil, nil
+		},
+	}
+
+	sys := firstNonEmpty(o.system, defaultSystem)
+	if r.outPath != "" {
+		sys += " Your reply is written verbatim to the file " + filepath.Base(r.outPath) + ": reply with only the file content, no commentary and no code fences."
+	}
+	if r.schema != nil {
+		sys += "\n\n" + r.schema.systemInstruction()
+	}
+
+	var store tn.ConversationStore
+	if o.session != "" {
+		st, err := tn.NewFileConversationStore(sessionDir(o.home))
+		if err != nil {
+			return ExitConfig, model, "session store: " + err.Error()
+		}
+		store = st
+	}
+
+	var hz tn.Harness
+	if toolkitOn(tools) {
+		var herr error
+		hz, herr = harnessFor(tools, dir, hooks)
+		if herr != nil {
+			c := ExitError
+			if errors.Is(herr, ErrConfig) {
+				c = ExitConfig
+			}
+			return c, model, herr.Error()
+		}
+	}
+
+	var client *tn.Client
+	switch b.Style {
+	case "devin":
+		dc, err := newDevinClient(b)
+		if err != nil {
+			// A missing or expired credential is exactly what the ACP fallback can survive
+			// (the CLI owns its own login), so let the chain continue.
+			if len(p.Fallback) > 0 {
+				return ExitError, model, err.Error()
+			}
+			return ExitConfig, model, err.Error()
+		}
+		model, res.Model = dc.model, dc.model
+		client = tn.CreateInProcessClient(tn.InProcessOptions{
+			Model: dc.model, Generate: dc.Generate, GenerateStream: dc.GenerateStream,
+			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz,
+			OnError: func(info tn.ErrorInfo) tn.Tier {
+				if devinRetryable(info.Err) {
+					return tn.TierRetry
+				}
+				return tn.TierFail
+			},
+			OnMetric: r.meter.onMetric,
+		})
+	case "acp":
+		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
+		var genStream func(context.Context, tn.InProcessRequest, func(tn.StreamEvent)) (tn.InProcessResponse, error)
+		var label string
+		if !streaming {
+			if wg, ml, ok := tryWarmGenerate(ctx, o.home, warmName(o.home, name, o.session), b, dir); ok {
+				gen, label = wg, ml
+			}
+		}
+		if gen == nil {
+			ac, ml, err := buildACPClient(ctx, b, dir, o.stderr)
+			if err != nil {
+				return ExitError, model, concise(err)
+			}
+			defer ac.Close()
+			gen, genStream, label = ac.Generate, ac.GenerateStream, ml
+		}
+		model, res.Model = label, label
+		client = tn.CreateInProcessClient(tn.InProcessOptions{
+			Model: label, Generate: gen, GenerateStream: genStream,
+			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz,
+			OnMetric: r.meter.onMetric,
+		})
+	case "cli":
+		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
+		var label string
+		if wg, ml, ok := tryWarmGenerate(ctx, o.home, warmName(o.home, name, o.session), b, dir); ok {
+			gen, label = wg, ml
+		} else {
+			ca, ml, err := buildCLIAdapter(b, dir)
+			if err != nil {
+				return ExitConfig, model, err.Error()
+			}
+			gen, label = ca.Generate, ml
+		}
+		model, res.Model = label, label
+		client = tn.CreateInProcessClient(tn.InProcessOptions{
+			Model: label, Generate: gen,
+			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz,
+			OnMetric: r.meter.onMetric,
+		})
+	default:
+		co := tn.ClientOptions{
+			BaseURL: b.BaseURL, Style: tn.ClientStyle(b.Style), Model: b.Model, APIKeyEnv: b.KeyEnv,
+			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, StopRecovery: true, Store: store,
+			OnMetric: r.meter.onMetric, Harness: hz,
+		}
+		if token != "" {
+			co.APIKey, co.APIKeyEnv = token, "" // resolved from the env or the .env files
+		}
+		if token == "" && b.KeyEnv == "" && !knownHost(b.BaseURL) {
+			co.APIKey = "askx-no-key" // local servers need none; ToolNexus refuses an empty key for unknown hosts
+		}
+		client = tn.CreateClient(co)
+	}
+
+	var rr tn.RunResult
+	var err error
+	if streaming {
+		rr, err = runClientStream(ctx, client, r.input.text, tk, o.session, r.streamEvent)
+	} else {
+		rr, err = runClientInput(ctx, client, r.input, tk, o.session)
+	}
+	res.Turns, res.Usage = r.meter.settle(rr)
+
+	r.mu.Lock()
+	dn := append([]Denial{}, r.denied...)
+	r.mu.Unlock()
+	if len(dn) > 0 { // never status ok, never the model's own paraphrase of it
+		var rs []string
+		for _, d := range dn {
+			rs = append(rs, d.Reason)
+		}
+		return ExitDenied, model, "policy denied: " + strings.Join(rs, "; ")
+	}
+	if errors.Is(err, errBudgetExceeded) || r.meter.stoppedReason() != "" {
+		return ExitIncomplete, model, r.meter.stoppedReason()
+	}
+	if err != nil {
+		return ExitError, model, concise(err)
+	}
+	if rr.Status == "incomplete" {
+		return ExitIncomplete, model, "stopped by limit " + rr.Limit + " before an answer"
+	}
+	if rr.Status == "pending" {
+		return ExitError, model, "a tool asked for input; askx is non-interactive"
+	}
+
+	text := rr.Text
+	if r.schema != nil {
+		validJSON, val, verr := r.schema.validate(text)
+		for attempt := 0; verr != nil && attempt < adapterRepairs; attempt++ {
+			rp := r.schema.repairPrompt(text, verr)
+			var r2 tn.RunResult
+			var rerr error
+			if o.session != "" {
+				r2, rerr = client.Ask(ctx, rp, nil, o.session)
+			} else {
+				r2, rerr = client.Run(ctx, rp, nil)
+			}
+			res.Turns, res.Usage = r.meter.settle(r2)
+			if errors.Is(rerr, errBudgetExceeded) || r.meter.stoppedReason() != "" {
+				return ExitIncomplete, model, r.meter.stoppedReason()
+			}
+			if rerr != nil {
+				return ExitError, model, concise(rerr)
+			}
+			text = r2.Text
+			validJSON, val, verr = r.schema.validate(text)
+		}
+		if verr != nil {
+			return ExitError, model, "schema validation failed: " + verr.Error()
+		}
+		text = validJSON
+		res.Data = val
+	}
+
+	if r.outPath != "" {
+		if err := writeFile(r.outPath, text); err != nil {
+			return ExitIO, model, err.Error()
+		}
+		r.mu.Lock()
+		r.changed[relTo(dir, r.outPath)] = true
+		r.mu.Unlock()
+		return ExitOK, model, ""
+	}
+	if r.hasChanged() && strings.TrimSpace(text) == "" {
+		return ExitOK, model, ""
+	}
+	res.Answer = strings.TrimSpace(text)
+	return ExitOK, model, ""
+}
+
+func (r *run) hasChanged() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.changed) > 0
+}
+
+// adapterRepairs is how many times a reply that fails the schema is sent back to be fixed.
+const adapterRepairs = 2
+
+// streamEvent forwards one ToolNexus stream event to OnEvent.
+func (r *run) streamEvent(ev StreamEvent) { r.emit(ev) }
+
+var _ = io.Discard

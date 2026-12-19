@@ -128,7 +128,7 @@ defaults:
   text: claude
   image: fal
   video: fal-video
-  decision: jev
+  decision: gate
 
 profiles:
   claude: { does: text, provider: anthropic, model: MODEL_ID, key_env: ANTHROPIC_API_KEY,
@@ -136,7 +136,7 @@ profiles:
   local:  { does: text, provider: openai, url: http://127.0.0.1:11434/v1, model: qwen3:4b }
   codex:  { does: text, provider: codex-cli }
   fal:    { does: image, provider: fal, model: MODEL_ID, key_env: FAL_API_KEY, cost: 5k }
-  jev:    { does: decision, provider: jev, url: https://..., key_env: JEV_KEY }
+  gate:   { does: decision, provider: typesafe, url: https://..., key_env: TYPESAFE_KEY }
 ```
 
 - One profile is one provider, one key, one model and one type.
@@ -192,7 +192,7 @@ Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `s
 
 | `tools` | The model gets |
 |---|---|
-| `standard` (default) | bash, read, write, edit, grep, glob, plus MCP and skills |
+| `standard` (default) | bash, read, write, edit, grep, glob, webfetch, question, apply_patch, todowrite, plus MCP and skills (the ToolNexus toolkit, as today) |
 | `none` | nothing; the bare model |
 | `freehand` | standard plus the history tool to prune its own context |
 | `code` | writes JavaScript that calls the tools |
@@ -564,6 +564,17 @@ One group per spec section, written against the new surface as it is built.
 
 If the owner overrules one, it is a follow-up change, not a blocker.
 
+Decisions taken while building, each the safer reading of the text above:
+
+| Question | Built |
+|---|---|
+| `approve: ask` before section 9 is built (M5) | Acts as `deny`. |
+| What `approve: bypass` lifts | Only workdir confinement for the file tools. The deny list stays unless `deny_list: off`. |
+| A profile's `budget` against the config's | The lower of the two; a flag overrides both, except inside a run tree (16.5). |
+| `askx config set` of a value that breaks the config | Exit 3 and no write; an unknown key is exit 2. |
+| An ACP agent's permission mode | askx starts it in `bypass` so it never waits on a prompt nobody can answer; askx's own policy still applies to the tools it hosts. |
+| A profile that fails its checks (a `cli`, `acp` or `claude-acp` with no `command`) | `profile add` and every command that loads the config refuse it with exit 3, naming the key. |
+
 ## 15. What ToolNexus already provides (read 2026-12-19, v0.32.0; each claim has a Layer 1 test)
 
 **Suspension.** Any tool or before-tool hook can return a result carrying a pending `Request`
@@ -692,6 +703,27 @@ askx install | uninstall              the skill and exported agents into detecte
 Prompt text also comes from stdin when piped. Session subcommands other than `approve` and
 `decline` keep today's behaviour. Nothing else is a command or a flag.
 
+Details the table does not show:
+
+- `askx config` with no argument prints the effective config, every default filled in and no
+  secret value. `config get KEY` prints a scalar bare and a mapping as YAML; a key that is
+  valid and not set prints its default. `config set KEY VALUE` reads VALUE as YAML (`10` is a
+  number, `2m` a string, `[a, b]` a list), keeps the file's comments and mode, and writes
+  nothing when the result would be invalid. An unknown KEY is exit 2; a VALUE that breaks the
+  config is exit 3.
+- `profile add NAME` takes one flag per profile field, in kebab case: `--does`, `--provider`,
+  `--model`, `--url`, `--key-env`, `--mcp`, `--skills` (repeatable), `--tools`, `--budget`
+  (repeatable: tokens, or USD with a leading `$`), `--price in=3,out=15,cached=0.3` or
+  `--price unit=0.04`, `--cost`, `--fallback` (repeatable), `--timeout`, `--command`, `--arg`
+  (repeatable), `--env K=V` (repeatable) and `--description`. The profile is checked before
+  anything is written. The first profile of a type becomes `defaults.<does>`. Changing a
+  profile later is `config set profiles.NAME.KEY VALUE`; `profile remove` refuses a profile
+  that a default or another profile's `fallback` still names.
+- `askx init` takes no argument, adds what it finds and never overwrites a profile.
+  `askx doctor` checks every profile without calling a provider; `profile test NAME` checks one
+  and makes one live call.
+- `askx audit list` shows the last 20 records.
+
 ### 16.1 Files
 
 ```
@@ -760,7 +792,7 @@ Unknown keys are an error (exit 3) naming the key. Precedence is flag, agent, pr
 | text | `openai`, `anthropic` | styles `openai`, `anthropic` |
 | text | `devin` | style `devin` (native) |
 | text | `claude-cli`, `codex-cli`, `gemini-cli`, `copilot-cli`, `devin-cli`, `opencode-cli`, `freehand-cli`, `cli` | style `cli` plus preset; `cli` takes `command` and `args` |
-| text | `devin-acp`, `opencode-acp`, `freehand-acp`, `claude-acp`, `copilot-acp`, `grok-acp`, `acp` | style `acp` plus preset |
+| text | `devin-acp`, `opencode-acp`, `freehand-acp`, `grok-acp`, `claude-acp`, `copilot-acp`, `acp` | style `acp` plus preset; `claude-acp`, `copilot-acp` and `acp` take `command` and `args` |
 | image, video | `openai`, `openrouter` (image only), `fal`, `a2e`, `grok-cli`, `codex-cli`, `agy-cli` | ToolNexus media clients and CLI styles |
 | decision | `typesafe`, `openrouter`, `cloudflare`, `vercel`, `openai`, `custom` | ToolNexus classifier backends |
 | decision | any text profile named in `defaults.decision` | schema fallback, `calibrated: false` |
@@ -838,11 +870,17 @@ the ledger, by the top run: `{"limits":{"tokens":1000000,"usd":null}}`.
  "pending":null,"exit_code":0}
 ```
 
-`status` is `ok`, `error`, `incomplete`, `denied` or `pending`. For `decide`, `data` is
+A failed call adds `"error":"..."`, the reason in one line. A `tool_calls` entry may also carry
+`reason` (why a call was denied), `path` (the file a file tool changed) and `error` (what a
+failed tool said), all with secrets scrubbed. `status` is `ok`, `error`, `incomplete`,
+`denied` or `pending`. For `decide`, `data` is
 `{"answer":"yes|no|unsure","probability":0.93,"calibrated":true}`, or the pick, ranking or
 filtered list. `usd_source` is `reported`, `hook`, `profile`, `default` or `none`.
-`--stream` emits NDJSON events `text`, `tool_call`, `tool_result`, `denied`, `pending`,
-`done`, `error`; `done` carries the object above.
+`--stream` emits NDJSON events `text` (`{"type":"text","delta":"..."}`), `tool_call`,
+`tool_result`, `denied` and `pending`, and ends with one more line. For status `ok`,
+`incomplete`, `denied` or `pending` that line is `{"type":"done","result":{...}}`; when the call
+failed (status `error`) it is `{"type":"error","error":"...","exit_code":N,"result":{...}}`.
+`result` is the object above. `--stream` with `--json` is the same as `--stream`.
 
 ### 16.9 Pending file
 
@@ -877,7 +915,10 @@ One JSONL line per call:
 ```
 
 `decision` is `allow`, `deny` or `ask`. `prompt` and `answer` are added only with
-`audit.content: true`. Keep today's secret and base64 scrubbing.
+`audit.content: true`. When a profile's `fallback` was followed, the record names the profile
+that answered and adds `"fallback_attempts":[{"profile","model","error"}]`, one entry for each
+profile that failed first (all of them when none answered). Keep today's secret and base64
+scrubbing; an attachment appears as its name and MIME type, never its bytes.
 
 ### 16.11 Price hook
 
@@ -917,9 +958,13 @@ func (c *Client) Decline(ctx context.Context, session, requestID, reason string)
 // Pick, Rank, Filter.
 ```
 
-`Result` is the object in 16.8. Errors wrap sentinels (`ErrConfig`, `ErrIncomplete`,
-`ErrDenied`, `ErrPending`, `ErrIO`) so `errors.Is` works. The old `Request`, `Ask(ctx, Request)`
-and the template, catalog and warm functions in `askx.go` are deleted.
+`Result` is the object in 16.8. `Ask` always returns the `Result`; its error wraps the sentinel
+of the exit code (`ErrUsage` for 2, `ErrConfig` for 3, `ErrIncomplete` for 4, `ErrIO` for 5,
+`ErrDenied` for 6, `ErrPending` for 7) so `errors.Is` works; exit 1 has no sentinel and its
+error carries the reason. `New` fails with `ErrConfig` when `askx.yaml` cannot be used. A
+relative path given to `File` or `Out` is resolved against the process working directory, as
+`-f` and `-o` are; a caller that sets `Workdir` passes absolute paths. The old `Request`,
+`Ask(ctx, Request)` and the template, catalog and warm functions in `askx.go` are deleted.
 
 ## 17. The code today
 

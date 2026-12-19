@@ -1,0 +1,157 @@
+package askx
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+// callOpts is everything one call needs. The CLI fills it from flags and the library from
+// Options; both then go through the same run (spec section 17: one ask path).
+type callOpts struct {
+	home    string
+	env     func(string) string
+	workdir string
+	agent   string
+	profile string
+	model   string
+	tools   string
+	approve string
+	session string
+	schema  string
+	out     string
+	system  string
+
+	budgetTokens limit // a limit given for this call; not set means the config decides
+	budgetUSD    limit
+
+	files  []string
+	attach []string // an image or PDF as path, URL, data: URI, - or b64:FILE
+	media  []MemMedia
+
+	prompt     string
+	onEvent    func(StreamEvent)
+	stdin      io.Reader
+	stdinPiped bool
+	stderr     io.Writer
+}
+
+func (o callOpts) clone() callOpts {
+	o.files = append([]string(nil), o.files...)
+	o.attach = append([]string(nil), o.attach...)
+	o.media = append([]MemMedia(nil), o.media...)
+	return o
+}
+
+// Option changes how a Client or one call behaves.
+type Option func(*callOpts)
+
+// WithHome sets the askx home (default: $ASKX_HOME, then ~/.config/askx).
+func WithHome(dir string) Option { return func(o *callOpts) { o.home = dir } }
+
+// WithEnv sets the environment lookup (default: the process environment).
+func WithEnv(env func(string) string) Option { return func(o *callOpts) { o.env = env } }
+
+// WithWorkdir sets the directory the tools work in and write inside.
+func WithWorkdir(dir string) Option { return func(o *callOpts) { o.workdir = dir } }
+
+// WithAgent calls an agent by name.
+func WithAgent(name string) Option { return func(o *callOpts) { o.agent = name } }
+
+// WithProfile picks the profile for the call.
+func WithProfile(name string) Option { return func(o *callOpts) { o.profile = name } }
+
+// WithModel overrides the profile's model.
+func WithModel(id string) Option { return func(o *callOpts) { o.model = id } }
+
+// WithTools sets the tools mode: standard, none, freehand or code.
+func WithTools(mode string) Option { return func(o *callOpts) { o.tools = mode } }
+
+// WithBudget limits the call to this many tokens.
+func WithBudget(tokens int64) Option {
+	return func(o *callOpts) { o.budgetTokens = limit{set: true, n: float64(tokens)} }
+}
+
+// WithBudgetUSD limits the call to this many US dollars.
+func WithBudgetUSD(usd float64) Option {
+	return func(o *callOpts) { o.budgetUSD = limit{set: true, n: usd} }
+}
+
+// WithApprove sets the approval mode: deny, ask or bypass.
+func WithApprove(mode string) Option { return func(o *callOpts) { o.approve = mode } }
+
+// WithSession continues, or starts, a stored conversation.
+func WithSession(id string) Option { return func(o *callOpts) { o.session = id } }
+
+// WithSchema validates the answer against a JSON Schema (a file path or inline JSON).
+func WithSchema(spec string) Option { return func(o *callOpts) { o.schema = spec } }
+
+// WithFile attaches a file: text, image or PDF.
+func WithFile(path string) Option { return func(o *callOpts) { o.files = append(o.files, path) } }
+
+// WithAttach attaches an image or PDF given as a path, an http(s) URL, a data: URI, - or b64:FILE.
+func WithAttach(src string) Option { return func(o *callOpts) { o.attach = append(o.attach, src) } }
+
+// WithMedia attaches an in-memory image or PDF.
+func WithMedia(m MemMedia) Option { return func(o *callOpts) { o.media = append(o.media, m) } }
+
+// WithOut writes the answer to this file.
+func WithOut(path string) Option { return func(o *callOpts) { o.out = path } }
+
+// WithSystem replaces the system prompt.
+func WithSystem(text string) Option { return func(o *callOpts) { o.system = text } }
+
+// WithOnEvent streams events while the call runs and ends with a done or error event.
+func WithOnEvent(fn func(StreamEvent)) Option { return func(o *callOpts) { o.onEvent = fn } }
+
+// Client holds the config and the settings every call shares. It is safe for concurrent use.
+type Client struct {
+	base callOpts
+	cfg  *Config
+}
+
+// New reads the config and returns a Client. A config that cannot be read, has an unknown key
+// or fails its checks is an error wrapping ErrConfig.
+func New(opts ...Option) (*Client, error) {
+	var o callOpts
+	for _, f := range opts {
+		f(&o)
+	}
+	if o.env == nil {
+		o.env = os.Getenv
+	}
+	if o.home == "" {
+		o.home = home(o.env)
+	}
+	cfg, err := loadConfig(o.home)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrConfig, err)
+	}
+	return &Client{base: o, cfg: cfg}, nil
+}
+
+// Ask runs one call. The Result is always returned, with the exit code and, on failure, the
+// reason; the error wraps the sentinel of that exit code (ErrConfig, ErrDenied, ErrIncomplete,
+// ErrPending, ErrIO, ErrUsage), so errors.Is tells the cases apart.
+func (c *Client) Ask(ctx context.Context, prompt string, opts ...Option) (*Result, error) {
+	o := c.base.clone()
+	for _, f := range opts {
+		f(&o)
+	}
+	o.prompt = prompt
+	res := c.ask(ctx, &o)
+	return res, res.err()
+}
+
+// DefaultHome returns the resolved askx home directory.
+func DefaultHome(env func(string) string) string {
+	if env == nil {
+		env = os.Getenv
+	}
+	return home(env)
+}
+
+// promptWords joins the words of a command line into one prompt.
+func promptWords(words []string) string { return strings.Join(words, " ") }

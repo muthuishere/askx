@@ -1,8 +1,6 @@
 package askx
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,296 +10,189 @@ import (
 	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-// TestHelperACP acts as an ACP agent subprocess when ASKX_FAKE_ACP=1. The
-// protocol is the shared mock ACP agent of internal/askx/testkit; this file only
-// says what it answers, per ASKX_FAKE_ACP_SCENARIO.
-func TestHelperACP(t *testing.T) {
-	if os.Getenv("ASKX_FAKE_ACP") != "1" {
-		return
-	}
-	scenario := os.Getenv("ASKX_FAKE_ACP_SCENARIO")
-	testkit.ServeACP(os.Stdin, os.Stdout, testkit.ACPConfig{
-		Reply: func(turn int, prompt string) testkit.ACPReply {
-			return testkit.ACPReply{Chunks: []string{fakeACPAnswer(scenario, turn, prompt)}}
-		},
-	})
-	os.Exit(0)
+// The cli and acp providers speak to a child process. The kit plays that process: a scripted
+// reply per invocation, and a log of everything the process received.
+
+// reply is one assistant message in the form the adapters ask a child process for.
+func reply(content string) string {
+	return `<openai_response>{"role":"assistant","content":"` + content + `"}</openai_response>`
 }
 
-// fakeACPAnswer is what the fake ACP agent says for one prompt.
-func fakeACPAnswer(scenario string, turn int, prompt string) string {
-	switch scenario {
-	case "tool-read":
-		switch {
-		case turn == 1:
-			return `<openai_response>{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"read","arguments":{"path":"hello.txt"}}}]}</openai_response>`
-		case strings.Contains(prompt, "ACP-SKILL-MARKER") && strings.Contains(prompt, "hello-from-file"):
-			return `<openai_response>{"role":"assistant","content":"acp saw file and skill"}</openai_response>`
-		}
-		return `<openai_response>{"role":"assistant","content":"missing context"}</openai_response>`
-	case "deny-bash":
-		return `<openai_response>{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"bash","arguments":{"command":"sudo rm -rf /"}}}]}</openai_response>`
-	}
-	if strings.Contains(prompt, "<openai_request") {
-		return `<openai_response>{"role":"assistant","content":"hello from fake acp"}</openai_response>`
-	}
-	return "hello from fake acp"
+// toolReply is one assistant message that asks for a tool call.
+func toolReply(name, argsJSON string) string {
+	return `<openai_response>{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"` + name + `","arguments":` + argsJSON + `}}]}</openai_response>`
 }
 
-// TestHelperCLI acts as a one-shot custom CLI adapter subprocess when
-// ASKX_FAKE_CLI=1. The process plumbing is the shared mock CLI of
-// internal/askx/testkit; this file only says what it prints, per
-// ASKX_FAKE_CLI_SCENARIO.
-func TestHelperCLI(t *testing.T) {
-	if os.Getenv("ASKX_FAKE_CLI") != "1" {
-		return
-	}
-	scenario := os.Getenv("ASKX_FAKE_CLI_SCENARIO")
-	cfg := testkit.CLIConfig{
-		Reply: func(_ int, prompt string) testkit.CLIReply {
-			return testkit.CLIReply{Stdout: fakeCLIAnswer(scenario, prompt) + "\n"}
-		},
-	}
-	if os.Getenv("ASKX_FAKE_CLI_FILE_ARG") != "" {
-		cfg.PromptFile = "--prompt-file"
-	}
-	os.Exit(testkit.ServeCLI(os.Stdin, os.Stdout, os.Stderr, os.Args[1:], cfg))
-}
-
-// fakeCLIAnswer is what the fake CLI prints for one prompt.
-func fakeCLIAnswer(scenario, prompt string) string {
-	switch scenario {
-	case "repair":
-		if !strings.Contains(prompt, "<previous_attempt_rejected>") {
-			// Malformed content (an object instead of a string) triggers repair.
-			return `<openai_response>{"role":"assistant","content":{"bad":"object"}}</openai_response>`
-		}
-		return `<openai_response>{"role":"assistant","content":"repaired ok"}</openai_response>`
-	case "tool-read":
-		if !strings.Contains(prompt, "cli-file-content") {
-			return `<openai_response>{"role":"assistant","content":null,"tool_calls":[{"type":"function","function":{"name":"read","arguments":{"path":"note.txt"}}}]}</openai_response>`
-		}
-		return `<openai_response>{"role":"assistant","content":"cli read succeeded"}</openai_response>`
-	case "file-arg":
-		if strings.Contains(prompt, "<openai_request") {
-			return `<openai_response>{"role":"assistant","content":"prompt file received"}</openai_response>`
-		}
-		return "bad prompt"
-	}
-	return `<openai_response>{"role":"assistant","content":"hello from fake cli"}</openai_response>`
-}
-
-func runRaw(homeDir string, extraEnv map[string]string, args ...string) (stdout, stderr string, code int) {
-	var out, errBuf bytes.Buffer
-	code = Main(args, IO{
-		Stdin:  strings.NewReader(""),
-		Stdout: &out,
-		Stderr: &errBuf,
-		Env: func(k string) string {
-			if k == "ASKX_HOME" {
-				return homeDir
+func prompts(t *testing.T, log string) []string {
+	t.Helper()
+	var out []string
+	for _, l := range testkit.ReadLog(t, log) {
+		if l["type"] == "prompt" || l["prompt"] != nil {
+			s, _ := l["text"].(string)
+			if s == "" {
+				s, _ = l["prompt"].(string)
 			}
-			if v, ok := extraEnv[k]; ok {
-				return v
-			}
-			return os.Getenv(k)
-		},
-	})
-	return out.String(), errBuf.String(), code
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
-func TestACPProfileAnswerToolsSkillsAndPolicy(t *testing.T) {
-	homeDir := t.TempDir()
-	workDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(workDir, "hello.txt"), []byte("hello-from-file\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	skillsDir := filepath.Join(t.TempDir(), "skills")
-	skillOne := filepath.Join(skillsDir, "demo-skill")
-	if err := os.MkdirAll(skillOne, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skillOne, "SKILL.md"), []byte("---\nname: demo-skill\ndescription: ACP-SKILL-MARKER test skill\n---\nbody\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+// --- acp --------------------------------------------------------------------------------------
 
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
+func TestS16_3_ACP_AnAgentAnswersAndIsStartedInBypassMode(t *testing.T) {
+	e := newEnv(t)
+	log := filepath.Join(t.TempDir(), "acp.log")
+	e.acpProfile("agent", testkit.ACPScript{Log: log, Turns: []testkit.ACPReply{{Chunks: []string{reply("hello from fake acp")}}}})
+	r, o := e.ask("", "hi")
+	if o.code != 0 || r.Answer != "hello from fake acp" || r.Profile != "agent" || r.Turns != 1 {
+		t.Fatalf("%+v %+v", r, o)
 	}
-	yamlCfg := fmt.Sprintf(`default_profile: acp-basic
-profiles:
-  acp-basic:
-    kind: acp
-    command: %q
-    args: ["-test.run=^TestHelperACP$"]
-    model: mock-acp
-    permissionMode: bypass
-    skills_dirs: [%q]
-    env:
-      ASKX_FAKE_ACP: "1"
-  acp-tool:
-    kind: acp
-    command: %q
-    args: ["-test.run=^TestHelperACP$"]
-    skills_dirs: [%q]
-    env:
-      ASKX_FAKE_ACP: "1"
-      ASKX_FAKE_ACP_SCENARIO: "tool-read"
-  acp-deny:
-    kind: acp
-    command: %q
-    args: ["-test.run=^TestHelperACP$"]
-    env:
-      ASKX_FAKE_ACP: "1"
-      ASKX_FAKE_ACP_SCENARIO: "deny-bash"
-`, exe, skillsDir, exe, skillsDir, exe)
-	if err := os.WriteFile(filepath.Join(homeDir, "profiles.yaml"), []byte(yamlCfg), 0o600); err != nil {
-		t.Fatal(err)
+	// An ACP agent runs its own tools and asks its own permission; askx starts it in bypass mode
+	// so it does not stall on a prompt nobody can answer (spec section 9).
+	var sawMode bool
+	for _, l := range testkit.ReadLog(t, log) {
+		if l["type"] == "session/set_mode" && strings.Contains(fmt.Sprint(l["params"]), "bypass") {
+			sawMode = true
+		}
 	}
-
-	// 1. Plain text default output via ACP
-	stdout, stderr, code := runRaw(homeDir, nil, "--workdir", workDir, "hi")
-	if code != ExitOK || strings.TrimSpace(stdout) != "hello from fake acp" {
-		t.Fatalf("acp basic: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-
-	// 2. ACP + host Toolkit read tool + skill catalog + --full JSON output
-	stdout, stderr, code = runRaw(homeDir, nil, "-p", "acp-tool", "--workdir", workDir, "--full", "read hello.txt")
-	if code != ExitOK {
-		t.Fatalf("acp tool: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-	var full map[string]any
-	if err := json.Unmarshal([]byte(stdout), &full); err != nil {
-		t.Fatalf("unmarshal --full: %v (%s)", err, stdout)
-	}
-	if full["answer"] != "acp saw file and skill" {
-		t.Fatalf("expected acp saw file and skill, got %#v", full)
-	}
-	if calls, _ := full["tool_calls"].([]any); len(calls) != 1 {
-		t.Fatalf("expected 1 tool call, got %#v", full["tool_calls"])
-	}
-
-	// 3. Policy denial still stops ACP runs with exit 6
-	stdout, stderr, code = runRaw(homeDir, nil, "-p", "acp-deny", "--workdir", workDir, "--json", "run sudo")
-	if code != ExitDenied {
-		t.Fatalf("acp deny: expected exit %d, got %d stdout=%q stderr=%q", ExitDenied, code, stdout, stderr)
+	if !sawMode {
+		t.Fatalf("session/set_mode bypass was not sent: %v", testkit.ReadLog(t, log))
 	}
 }
 
-func TestCustomCLIAdapterStdinFileRepairAndTools(t *testing.T) {
-	homeDir := t.TempDir()
-	workDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(workDir, "note.txt"), []byte("cli-file-content\n"), 0o600); err != nil {
+func TestS16_3_ACP_HostToolsAndSkillsReachTheAgent(t *testing.T) {
+	e := newEnv(t)
+	e.writeFile("hello.txt", "hello-from-file\n")
+	skills := filepath.Join(t.TempDir(), "skills")
+	if err := os.MkdirAll(filepath.Join(skills, "demo-skill"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	exe, err := os.Executable()
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(skills, "demo-skill", "SKILL.md"), []byte("---\nname: demo-skill\ndescription: ACP-SKILL-MARKER test skill\n---\nbody\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	yamlCfg := fmt.Sprintf(`default_profile: cli-basic
-profiles:
-  cli-basic:
-    style: cli
-    command: %q
-    args: ["-test.run=^TestHelperCLI$"]
-    env:
-      ASKX_FAKE_CLI: "1"
-  cli-repair:
-    style: cli
-    command: %q
-    args: ["-test.run=^TestHelperCLI$"]
-    repairs: 2
-    env:
-      ASKX_FAKE_CLI: "1"
-      ASKX_FAKE_CLI_SCENARIO: "repair"
-  cli-tool:
-    style: cli
-    command: %q
-    args: ["-test.run=^TestHelperCLI$"]
-    env:
-      ASKX_FAKE_CLI: "1"
-      ASKX_FAKE_CLI_SCENARIO: "tool-read"
-  cli-file:
-    style: cli
-    command: %q
-    args: ["-test.run=^TestHelperCLI$", "--", "--prompt-file", "{{file}}"]
-    env:
-      ASKX_FAKE_CLI: "1"
-      ASKX_FAKE_CLI_SCENARIO: "file-arg"
-      ASKX_FAKE_CLI_FILE_ARG: "1"
-`, exe, exe, exe, exe)
-	if err := os.WriteFile(filepath.Join(homeDir, "profiles.yaml"), []byte(yamlCfg), 0o600); err != nil {
-		t.Fatal(err)
+	log := filepath.Join(t.TempDir(), "acp.log")
+	script := testkit.ACPScript{Log: log, Turns: []testkit.ACPReply{
+		{Chunks: []string{toolReply("read", `{"path":"hello.txt"}`)}},
+		{Chunks: []string{reply("acp saw file and skill")}},
+	}}
+	e.profile("agent", fmt.Sprintf("{does: text, provider: acp, skills: [%q], %s}", skills, procFlow(script.Proc(t))))
+	r, o := e.ask("", "read hello.txt")
+	if o.code != 0 || r.Answer != "acp saw file and skill" || len(r.ToolCalls) != 1 || r.ToolCalls[0].Name != "read" || r.Turns != 2 {
+		t.Fatalf("%+v %+v", r, o)
 	}
-
-	// 1. Stdin mode
-	stdout, stderr, code := runRaw(homeDir, nil, "--workdir", workDir, "hello")
-	if code != ExitOK || strings.TrimSpace(stdout) != "hello from fake cli" {
-		t.Fatalf("cli basic: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	ps := prompts(t, log)
+	if len(ps) != 2 {
+		t.Fatalf("%d prompts", len(ps))
 	}
-
-	// 2. Repair loop recovers from structured content drift
-	stdout, stderr, code = runRaw(homeDir, nil, "-p", "cli-repair", "--workdir", workDir, "hello")
-	if code != ExitOK || strings.TrimSpace(stdout) != "repaired ok" {
-		t.Fatalf("cli repair: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	if !strings.Contains(ps[0], "ACP-SKILL-MARKER") {
+		t.Fatalf("the skill catalog must be in the prompt:\n%s", ps[0])
 	}
-
-	// 3. Multi-turn host tool execution via custom CLI adapter
-	stdout, stderr, code = runRaw(homeDir, nil, "-p", "cli-tool", "--workdir", workDir, "--full", "read note.txt")
-	if code != ExitOK {
-		t.Fatalf("cli tool: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-	var full map[string]any
-	if err := json.Unmarshal([]byte(stdout), &full); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if full["answer"] != "cli read succeeded" {
-		t.Fatalf("expected cli read succeeded, got %#v", full)
-	}
-
-	// 4. {{file}} prompt-file placeholder mode
-	stdout, stderr, code = runRaw(homeDir, nil, "-p", "cli-file", "--workdir", workDir, "hello")
-	if code != ExitOK || strings.TrimSpace(stdout) != "prompt file received" {
-		t.Fatalf("cli file: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	if !strings.Contains(ps[1], "hello-from-file") {
+		t.Fatalf("the tool result must come back to the agent:\n%s", ps[1])
 	}
 }
 
-func TestProfileCLIAdapterFlagsAndValidation(t *testing.T) {
-	homeDir := t.TempDir()
-	// Create an ACP preset profile with env redaction
-	stdout, stderr, code := runRaw(homeDir, nil,
-		"profile", "create", "acp-preset-test",
-		"--style", "acp",
-		"--preset", "devin",
-		"--model", "sonnet",
-		"--mode", "bypass",
-		"--env", "MY_API_TOKEN=supersecret",
-		"--env", "PLAIN_VAR=visible",
-	)
-	if code != ExitOK {
-		t.Fatalf("profile create acp: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+func TestS9_ACP_APolicyDenialStillStopsTheRunWithExit6(t *testing.T) {
+	e := newEnv(t)
+	e.acpProfile("agent", testkit.ACPScript{Turns: []testkit.ACPReply{{Chunks: []string{toolReply("bash", `{"command":"sudo rm -rf /"}`)}}}})
+	r, o := e.ask("", "run sudo")
+	if o.code != ExitDenied || r.Status != StatusDenied {
+		t.Fatalf("%+v %+v", r, o)
 	}
-	if strings.Contains(stdout, "supersecret") {
-		t.Fatalf("secret env leaked in create output: %s", stdout)
-	}
-	if !strings.Contains(stdout, "[set, hidden]") || !strings.Contains(stdout, "visible") {
-		t.Fatalf("expected redacted token and visible plain env: %s", stdout)
-	}
+}
 
-	// profile list shows acp:devin as target
-	stdout, _, code = runRaw(homeDir, nil, "profile", "list")
-	if code != ExitOK || !strings.Contains(stdout, "acp:devin") {
-		t.Fatalf("profile list missing acp:devin: code=%d stdout=%q", code, stdout)
-	}
+// --- cli --------------------------------------------------------------------------------------
 
-	// Invalid ACP profile (no preset and no command) fails with ExitConfig
-	_, _, code = runRaw(homeDir, nil, "profile", "create", "bad-acp", "--style", "acp")
-	if code != ExitOK {
-		t.Fatalf("expected create to succeed before ask validation, got %d", code)
+func TestS16_3_CLI_ThePromptGoesInOnStdinAndTheAnswerComesBack(t *testing.T) {
+	e := newEnv(t)
+	log := filepath.Join(t.TempDir(), "cli.log")
+	e.cliProfile("tool", testkit.CLIScript{Log: log, Runs: []testkit.CLIReply{{Stdout: reply("hello from fake cli") + "\n"}}})
+	o := e.run("", "hello")
+	if o.code != 0 || strings.TrimSpace(o.stdout) != "hello from fake cli" {
+		t.Fatalf("%+v", o)
 	}
-	_, stderr, code = runRaw(homeDir, nil, "-p", "bad-acp", "hello")
-	if code != ExitConfig || !strings.Contains(stderr, "needs --preset") {
-		t.Fatalf("expected ExitConfig for bad-acp, got code=%d stderr=%q", code, stderr)
+	ps := prompts(t, log)
+	if len(ps) != 1 || !strings.Contains(ps[0], "hello") || !strings.Contains(ps[0], "<openai_request") {
+		t.Fatalf("prompts: %q", ps)
+	}
+}
+
+func TestS16_3_CLI_ADriftingReplyIsRepairedAndSaysSo(t *testing.T) {
+	e := newEnv(t)
+	log := filepath.Join(t.TempDir(), "cli.log")
+	e.cliProfile("tool", testkit.CLIScript{Log: log, Runs: []testkit.CLIReply{
+		// content that is an object instead of a string: the adapter must ask again
+		{Stdout: `<openai_response>{"role":"assistant","content":{"bad":"object"}}</openai_response>` + "\n"},
+		{Stdout: reply("repaired ok") + "\n"},
+	}})
+	r, o := e.ask("", "hello")
+	if o.code != 0 || r.Answer != "repaired ok" {
+		t.Fatalf("%+v %+v", r, o)
+	}
+	ps := prompts(t, log)
+	if len(ps) != 2 || !strings.Contains(ps[1], "<previous_attempt_rejected>") {
+		t.Fatalf("the second prompt must say why the first reply was refused: %q", ps)
+	}
+}
+
+func TestS16_3_CLI_ADriftThatNeverEndsIsExit1(t *testing.T) {
+	e := newEnv(t)
+	e.cliProfile("tool", testkit.CLIScript{Runs: []testkit.CLIReply{{Stdout: `<openai_response>{"role":"assistant","content":{"bad":"object"}}</openai_response>` + "\n"}}})
+	r, o := e.ask("", "hello")
+	if o.code != ExitError || r.Status != StatusError || r.Error == "" {
+		t.Fatalf("%+v %+v", r, o)
+	}
+}
+
+func TestS16_3_CLI_HostToolsRunBetweenInvocations(t *testing.T) {
+	e := newEnv(t)
+	e.writeFile("note.txt", "cli-file-content\n")
+	log := filepath.Join(t.TempDir(), "cli.log")
+	e.cliProfile("tool", testkit.CLIScript{Log: log, Runs: []testkit.CLIReply{
+		{Stdout: toolReply("read", `{"path":"note.txt"}`) + "\n"},
+		{Stdout: reply("cli read succeeded") + "\n"},
+	}})
+	r, o := e.ask("", "read note.txt")
+	if o.code != 0 || r.Answer != "cli read succeeded" || len(r.ToolCalls) != 1 || !r.ToolCalls[0].OK {
+		t.Fatalf("%+v %+v", r, o)
+	}
+	if ps := prompts(t, log); len(ps) != 2 || !strings.Contains(ps[1], "cli-file-content") {
+		t.Fatalf("the second invocation must carry the file content: %q", ps)
+	}
+}
+
+func TestS16_3_CLI_FilePlaceholderPassesThePromptAsAFile(t *testing.T) {
+	e := newEnv(t)
+	log := filepath.Join(t.TempDir(), "cli.log")
+	script := testkit.CLIScript{Log: log, PromptFile: "--prompt-file", Runs: []testkit.CLIReply{{Stdout: reply("prompt file received") + "\n"}}}
+	p := script.Proc(t)
+	p.Args = append(p.Args, "--prompt-file", "{{file}}")
+	e.profile("tool", fmt.Sprintf("{does: text, provider: cli, %s}", procFlow(p)))
+	r, o := e.ask("", "hello")
+	if o.code != 0 || r.Answer != "prompt file received" {
+		t.Fatalf("%+v %+v", r, o)
+	}
+	if ps := prompts(t, log); len(ps) != 1 || !strings.Contains(ps[0], "hello") {
+		t.Fatalf("%q", ps)
+	}
+}
+
+func TestS16_3_CLI_ANonZeroExitIsExit1WithTheStderr(t *testing.T) {
+	e := newEnv(t)
+	e.cliProfile("tool", testkit.CLIScript{Runs: []testkit.CLIReply{{Stderr: "the tool is broken\n", Exit: 3}}})
+	r, o := e.ask("", "hello")
+	if o.code != ExitError || !strings.Contains(r.Error, "the tool is broken") {
+		t.Fatalf("%+v %+v", r, o)
+	}
+}
+
+func TestS16_3_CLI_StreamingIsRefusedBecauseACliCannotStream(t *testing.T) {
+	e := newEnv(t)
+	e.cliProfile("tool", testkit.CLIScript{Runs: []testkit.CLIReply{{Stdout: reply("x") + "\n"}}})
+	o := e.run("", "--stream", "hello")
+	evs := events(t, o.stdout)
+	if o.code != ExitConfig || evs[len(evs)-1]["type"] != "error" {
+		t.Fatalf("%+v", o)
 	}
 }

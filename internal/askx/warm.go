@@ -10,14 +10,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -78,7 +76,7 @@ type warmEndpoint struct {
 
 type warmGenerateRequest struct {
 	ProfileName string              `json:"profile_name"`
-	Profile     Profile             `json:"profile"`
+	Profile     backend             `json:"profile"`
 	Cwd         string              `json:"cwd"`
 	Request     tn.InProcessRequest `json:"request"`
 }
@@ -133,7 +131,7 @@ func newWarmToken() string {
 // isWarmCLIProfile reports whether a style=cli profile supports a persistent
 // stream-json warm subprocess (currently the claude preset or any CLI profile
 // whose args include stream-json).
-func isWarmCLIProfile(p Profile) bool {
+func isWarmCLIProfile(p backend) bool {
 	if !strings.EqualFold(strings.TrimSpace(p.Style), "cli") {
 		return false
 	}
@@ -177,7 +175,7 @@ type warmStreamCLIAdapter struct {
 	waitCh  chan error
 }
 
-func buildWarmStreamCLIAdapter(p Profile, cwd string) (*warmStreamCLIAdapter, string, error) {
+func buildWarmStreamCLIAdapter(p backend, cwd string) (*warmStreamCLIAdapter, string, error) {
 	preset := strings.ToLower(strings.TrimSpace(p.Preset))
 	var bin string
 	var args []string
@@ -386,7 +384,7 @@ type WarmServer struct {
 	doneCh   chan struct{}
 }
 
-func warmSessionKey(profileName string, p Profile, cwd string) string {
+func warmSessionKey(profileName string, p backend, cwd string) string {
 	absCwd, err := filepath.Abs(cwd)
 	if err != nil {
 		absCwd = cwd
@@ -695,7 +693,7 @@ func (ws *WarmServer) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	defer entry.mu.Unlock()
 
 	if entry.backend == nil {
-		backend, modelLabel, err := startWarmBackend(r.Context(), req.Profile, req.Cwd)
+		wb, modelLabel, err := startWarmBackend(r.Context(), req.Profile, req.Cwd)
 		if err != nil {
 			ws.evictEntry(key, entry)
 			w.Header().Set("Content-Type", "application/json")
@@ -703,7 +701,7 @@ func (ws *WarmServer) handleGenerate(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(warmGenerateResponse{Error: err.Error()})
 			return
 		}
-		entry.backend = backend
+		entry.backend = wb
 		entry.modelLabel = modelLabel
 	}
 
@@ -728,7 +726,7 @@ func (ws *WarmServer) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func startWarmBackend(ctx context.Context, p Profile, cwd string) (warmSessionBackend, string, error) {
+func startWarmBackend(ctx context.Context, p backend, cwd string) (warmSessionBackend, string, error) {
 	style := strings.ToLower(strings.TrimSpace(p.Style))
 	switch style {
 	case "acp":
@@ -849,84 +847,11 @@ func WarmStopLib(ctx context.Context, homeDir string) (*WarmStopResult, error) {
 	return &WarmStopResult{Stopped: stopped, Running: false, PID: ep.PID}, nil
 }
 
-// warmDaemonSpawnFunc is injectable for tests to spawn the daemon subprocess.
-var warmDaemonSpawnFunc func(homeDir string, ttl time.Duration, env func(string) string) (*exec.Cmd, error)
-
-func defaultSpawnWarmDaemon(homeDir string, ttl time.Duration, env func(string) string) (*exec.Cmd, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, fmt.Errorf("locate askx executable: %w", err)
-	}
-	cmd := exec.Command(exe, "warm", "serve", "--ttl", ttl.String())
-	cmd.Env = append(os.Environ(), "ASKX_HOME="+homeDir)
-	cmd.Stdin = nil
-	cmd.Stdout = nil
-	cmd.Stderr = nil
-	configureDaemonCmd(cmd)
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start warm daemon: %w", err)
-	}
-	return cmd, nil
-}
-
-// WarmStartLib ensures a background warm daemon is running for opts.Home.
-func WarmStartLib(ctx context.Context, opts WarmOptions) (*WarmStatus, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	env := opts.Env
-	if env == nil {
-		env = os.Getenv
-	}
-	h := opts.Home
-	if h == "" {
-		h = home(env)
-	}
-	ttl := opts.TTL
-	if ttl <= 0 {
-		ttl = defaultWarmTTL
-	}
-	if st, _ := WarmStatusLib(ctx, h); st != nil && st.Running {
-		return st, nil
-	}
-	if err := os.MkdirAll(h, 0o700); err != nil {
-		return nil, fmt.Errorf("create askx home: %w", err)
-	}
-	spawner := warmDaemonSpawnFunc
-	if spawner == nil {
-		spawner = defaultSpawnWarmDaemon
-	}
-	cmd, err := spawner(h, ttl, env)
-	if err != nil {
-		return nil, err
-	}
-	// Reap the child in the background if the caller stays alive (e.g. Go library
-	// or tests) so it never becomes a zombie; if the CLI process exits first, the
-	// detached daemon is reparented to init/PID 1 and keeps running.
-	if cmd != nil && cmd.Process != nil {
-		go func() { _ = cmd.Wait() }()
-	}
-
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		st, _ := WarmStatusLib(ctx, h)
-		if st != nil && st.Running {
-			return st, nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(40 * time.Millisecond):
-		}
-	}
-	return nil, errors.New("warm daemon did not become ready in time")
-}
-
 // tryWarmGenerate checks if a warm daemon is running for homeDir and, if so,
 // returns a Generate function that routes requests over the local IPC socket.
 // When the daemon is not running, it returns (nil, "", false) so callers
 // transparently fall back to cold spawn with zero user error.
-func tryWarmGenerate(ctx context.Context, homeDir, profileName string, p Profile, cwd string) (func(tn.InProcessRequest) (tn.InProcessResponse, error), string, bool) {
+func tryWarmGenerate(ctx context.Context, homeDir, profileName string, p backend, cwd string) (func(tn.InProcessRequest) (tn.InProcessResponse, error), string, bool) {
 	style := strings.ToLower(strings.TrimSpace(p.Style))
 	if style != "acp" && !isWarmCLIProfile(p) {
 		return nil, "", false
@@ -1000,108 +925,11 @@ func tryWarmGenerate(ctx context.Context, homeDir, profileName string, p Profile
 	return gen, modelLabel, true
 }
 
-func warmModelLabel(p Profile) string {
+func warmModelLabel(p backend) string {
 	preset := strings.ToLower(strings.TrimSpace(p.Preset))
 	base := ""
 	if p.Command != "" {
 		base = filepath.Base(p.Command)
 	}
 	return firstNonEmpty(p.Model, preset, base, p.Style)
-}
-
-// warmCmd handles: askx warm start [--ttl 10m] [--foreground] | stop | status | serve [--ttl 10m].
-func warmCmd(args []string, o IO) int {
-	h := home(o.Env)
-	if len(args) == 0 {
-		args = []string{"status"}
-	}
-	switch args[0] {
-	case "status":
-		st, err := WarmStatusLib(context.Background(), h)
-		if err != nil {
-			return fail(o, ExitError, "warm status: %v", err)
-		}
-		return out(o, map[string]any{
-			"status":      "ok",
-			"running":     st.Running,
-			"pid":         st.PID,
-			"network":     st.Network,
-			"address":     st.Address,
-			"ttl":         st.TTL,
-			"started_at":  st.StartedAt,
-			"idle_for_ms": st.IdleForMs,
-			"sessions":    st.Sessions,
-		})
-	case "stop":
-		res, err := WarmStopLib(context.Background(), h)
-		if err != nil {
-			return fail(o, ExitError, "warm stop: %v", err)
-		}
-		return out(o, map[string]any{
-			"status":  "ok",
-			"stopped": res.Stopped,
-			"running": res.Running,
-			"pid":     res.PID,
-		})
-	case "start":
-		fs := flag.NewFlagSet("warm start", flag.ContinueOnError)
-		fs.SetOutput(o.Stderr)
-		var ttlStr string
-		var foreground bool
-		fs.StringVar(&ttlStr, "ttl", defaultWarmTTL.String(), "idle auto-shutdown duration (e.g. 10m)")
-		fs.BoolVar(&foreground, "foreground", false, "run daemon in the foreground instead of detaching")
-		if err := fs.Parse(args[1:]); err != nil {
-			return fail(o, ExitUsage, "%v", err)
-		}
-		ttl, err := time.ParseDuration(ttlStr)
-		if err != nil || ttl <= 0 {
-			return fail(o, ExitUsage, "invalid --ttl %q (use e.g. 10m, 30s)", ttlStr)
-		}
-		if foreground {
-			return serveWarmForeground(h, ttl, o)
-		}
-		st, err := WarmStartLib(context.Background(), WarmOptions{Home: h, TTL: ttl, Env: o.Env})
-		if err != nil {
-			return fail(o, ExitError, "warm start: %v", err)
-		}
-		return out(o, map[string]any{
-			"status":     "ok",
-			"running":    st.Running,
-			"pid":        st.PID,
-			"network":    st.Network,
-			"address":    st.Address,
-			"ttl":        st.TTL,
-			"started_at": st.StartedAt,
-		})
-	case "serve":
-		fs := flag.NewFlagSet("warm serve", flag.ContinueOnError)
-		fs.SetOutput(o.Stderr)
-		var ttlStr string
-		fs.StringVar(&ttlStr, "ttl", defaultWarmTTL.String(), "idle auto-shutdown duration")
-		if err := fs.Parse(args[1:]); err != nil {
-			return fail(o, ExitUsage, "%v", err)
-		}
-		ttl, err := time.ParseDuration(ttlStr)
-		if err != nil || ttl <= 0 {
-			return fail(o, ExitUsage, "invalid --ttl %q", ttlStr)
-		}
-		return serveWarmForeground(h, ttl, o)
-	default:
-		return fail(o, ExitUsage, "unknown: askx warm %s (start|stop|status)", args[0])
-	}
-}
-
-func serveWarmForeground(homeDir string, ttl time.Duration, o IO) int {
-	releaseJob := setupDaemonProcessGroup()
-	defer releaseJob()
-
-	ctx, stop := signal.NotifyContext(context.Background(), warmSignals()...)
-	defer stop()
-
-	ws, err := StartWarmServer(ctx, WarmOptions{Home: homeDir, TTL: ttl, Env: o.Env})
-	if err != nil {
-		return fail(o, ExitError, "warm serve: %v", err)
-	}
-	<-ws.Done()
-	return ExitOK
 }

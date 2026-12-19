@@ -282,6 +282,12 @@ func (l *LLM) routeOK(path string) bool {
 
 // ServeHTTP implements http.Handler.
 func (l *LLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && l.wire == OpenAI && strings.HasSuffix(r.URL.Path, "/models") {
+		// what a local server answers when asked which models it has
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"mock-small"}]}`)
+		return
+	}
 	if !l.routeOK(r.URL.Path) {
 		http.NotFound(w, r)
 		return

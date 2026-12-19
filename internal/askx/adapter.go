@@ -23,51 +23,6 @@ const (
 	placeholderPrompt = "{{prompt}}"
 )
 
-func isAdapterStyle(style string) bool {
-	s := strings.ToLower(strings.TrimSpace(style))
-	return s == "acp" || s == "cli" || s == "devin"
-}
-
-func adapterEndpointLabel(p Profile) string {
-	style := strings.ToLower(strings.TrimSpace(p.Style))
-	target := firstNonEmpty(p.Preset, filepath.Base(p.Command))
-	if target == "" || target == "." {
-		return style
-	}
-	return style + ":" + target
-}
-
-func validateAdapterProfile(name string, p Profile) error {
-	style := strings.ToLower(strings.TrimSpace(p.Style))
-	preset := strings.ToLower(strings.TrimSpace(p.Preset))
-	switch style {
-	case "acp":
-		if preset == "" && p.Command == "" {
-			return fmt.Errorf("profile %q (style acp) needs --preset devin|opencode or --command CMD", name)
-		}
-		if preset != "" && preset != "devin" && preset != "opencode" && preset != "freehand" {
-			return fmt.Errorf("profile %q: unknown acp preset %q (use devin, opencode, freehand, or --command)", name, p.Preset)
-		}
-		return nil
-	case "cli":
-		if preset == "" && p.Command == "" {
-			return fmt.Errorf("profile %q (style cli) needs --preset claude|devin|opencode|copilot|gemini|freehand or --command CMD", name)
-		}
-		switch preset {
-		case "", "claude", "devin", "opencode", "copilot", "gemini", "codex", "freehand":
-			return nil
-		default:
-			return fmt.Errorf("profile %q: unknown cli preset %q (use claude, devin, opencode, copilot, gemini, codex, freehand, or --command)", name, p.Preset)
-		}
-	case "devin":
-		// Native backend: credentials come from Devin's own store, so no
-		// base_url/model/key_env is required.
-		return nil
-	default:
-		return nil
-	}
-}
-
 func envMapToSlice(m map[string]string) []string {
 	if len(m) == 0 {
 		return nil
@@ -224,7 +179,7 @@ func (a *acpAdapter) GenerateStream(ctx context.Context, req tn.InProcessRequest
 // buildACPClient starts a warm ToolNexus ACP session from a profile.
 // Tools, MCP servers, and skills stay on the host ToolNexus Toolkit so askx's
 // permissions and audit hooks govern every tool call.
-func buildACPClient(ctx context.Context, p Profile, cwd string, stderr io.Writer) (*acpAdapter, string, error) {
+func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer) (*acpAdapter, string, error) {
 	preset := strings.ToLower(strings.TrimSpace(p.Preset))
 	var (
 		command  string
@@ -312,7 +267,7 @@ var claudePresetArgs = []string{
 	"--no-session-persistence",
 }
 
-func buildCLIAdapter(p Profile, cwd string) (*cliAdapter, string, error) {
+func buildCLIAdapter(p backend, cwd string) (*cliAdapter, string, error) {
 	preset := strings.ToLower(strings.TrimSpace(p.Preset))
 	var (
 		bin   string

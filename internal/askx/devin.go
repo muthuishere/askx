@@ -87,7 +87,7 @@ func truthyEnv(v string) bool {
 
 // probeDevin runs one minimal turn against the backend, for `askx doctor --live`.
 // It spends a token or two of the account's quota, so it is opt-in.
-func probeDevin(ctx context.Context, p Profile) error {
+func probeDevin(ctx context.Context, p backend) error {
 	d, err := newDevinClient(p)
 	if err != nil {
 		return err
@@ -114,10 +114,10 @@ type devinClient struct {
 	http    *http.Client
 }
 
-// newDevinClient resolves credentials and endpoint for a `style: devin` profile.
-// Precedence for the key: profile token/key_env → WINDSURF_API_KEY → Devin's
+// newDevinClient resolves credentials and endpoint for a `provider: devin` profile.
+// Precedence for the key: the profile's key_env → WINDSURF_API_KEY → Devin's
 // own credentials file (what `devin /login` writes).
-func newDevinClient(p Profile) (*devinClient, error) {
+func newDevinClient(p backend) (*devinClient, error) {
 	key := resolveDevinToken(p)
 	var apiServer string
 
@@ -161,14 +161,7 @@ func newDevinClient(p Profile) (*devinClient, error) {
 	}, nil
 }
 
-func resolveDevinToken(p Profile) string {
-	tok := strings.TrimSpace(p.Token)
-	if strings.HasPrefix(tok, "${") && strings.HasSuffix(tok, "}") {
-		tok = os.Getenv(strings.TrimSuffix(strings.TrimPrefix(tok, "${"), "}"))
-	}
-	if tok != "" {
-		return tok
-	}
+func resolveDevinToken(p backend) string {
 	if p.KeyEnv != "" {
 		return os.Getenv(p.KeyEnv)
 	}
