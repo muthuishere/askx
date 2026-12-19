@@ -394,7 +394,7 @@ func TestS16_4_Agent_AProjectAgentOverridesAGlobalOneAndListShowsTheWinner(t *te
 	m, _ := e.cmd("agent", "list")
 	rows := agentRows(t, m)
 	proj, glob := rowFor(rows, "reviewer", "project"), rowFor(rows, "reviewer", "global")
-	if proj == nil || glob == nil || proj["active"] != true || glob["active"] != false || proj["path"] != p || glob["path"] != g {
+	if proj == nil || glob == nil || proj["active"] != true || glob["active"] != false || !samePath(proj["path"], p) || !samePath(glob["path"], g) {
 		t.Fatalf("list must show both files and which won: %v", rows)
 	}
 	if proj["description"] != "project one" || proj["profile"] != "m" {
@@ -405,12 +405,19 @@ func TestS16_4_Agent_AProjectAgentOverridesAGlobalOneAndListShowsTheWinner(t *te
 	}
 
 	show, o := e.cmd("agent", "show", "reviewer")
-	if o.code != 0 || show["source"] != "project" || show["body"] != "PROJECT body" || show["path"] != p {
+	if o.code != 0 || show["source"] != "project" || show["body"] != "PROJECT body" || !samePath(show["path"], p) {
 		t.Fatalf("%v", show)
 	}
-	if sh, _ := show["shadows"].([]any); len(sh) != 1 || sh[0] != g {
+	if sh, _ := show["shadows"].([]any); len(sh) != 1 || !samePath(sh[0], g) {
 		t.Fatalf("show says what the winner overrides: %v", show)
 	}
+}
+
+// samePath is true when got, a path askx printed, names the file want names. askx prints real
+// paths, and a temp directory can sit below a symlink (macOS /var is /private/var).
+func samePath(got any, want string) bool {
+	s, ok := got.(string)
+	return ok && realPath(s) == realPath(want)
 }
 
 func TestS16_1_Agent_ProjectAgentsAreFoundByWalkingUpFromTheWorkdir(t *testing.T) {

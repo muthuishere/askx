@@ -132,9 +132,9 @@ func TestS16_0_Profile_AddListShowRemove(t *testing.T) {
 		t.Fatalf("a duplicate: %+v", o)
 	}
 	for _, bad := range [][]string{
-		{"add", "p3", "--does", "text"},                         // no provider
-		{"add", "p3", "--does", "poem", "--provider", "openai"}, // bad does
-		{"add", "p3", "--does", "text", "--provider", "nosuch"}, // bad provider
+		{"add", "p3", "--does", "text"},                                                                                      // no provider
+		{"add", "p3", "--does", "poem", "--provider", "openai"},                                                              // bad does
+		{"add", "p3", "--does", "text", "--provider", "nosuch"},                                                              // bad provider
 		{"add", "p3", "--does", "text", "--provider", "openai", "--url", llm.URL(), "--key-env", "sk-live-abcdefghijklmnop"}, // a key, not a name
 		{"add", "p3", "--does", "text", "--provider", "openai", "--url", llm.URL(), "--fallback", "nobody"},
 	} {
