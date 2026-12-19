@@ -182,7 +182,16 @@ func TestS18_E2E_TheBinaryAsAUserDrivesIt(t *testing.T) {
 			p = 0.97
 		}
 		out := map[string]testkit.Answer{}
-		for name := range r.Questions {
+		for name, q := range r.Questions {
+			if crit, _ := q["criteria"].(map[string]any); q["type"] == "choice" && len(crit) > 0 {
+				probs := map[string]float64{}
+				for opt := range crit {
+					probs[opt] = 0.1 / float64(len(crit))
+				}
+				probs["green"] += 0.9
+				out[name] = testkit.Choice("green", probs, 0.9)
+				continue
+			}
 			out[name] = testkit.Noul(p)
 		}
 		return out, 0
@@ -193,7 +202,11 @@ profiles:
   m: {does: text, provider: openai, url: %s, model: mock-small}
   a: {does: text, provider: anthropic, url: %s, model: mock-small}
   g: {does: decision, provider: custom, url: %s, model: mock-classifier, key_env: ASKX_E2E_DECIDE_KEY}
-`, llm.URL(), claude.URL(), classifier.URL()))
+  c: {does: text, provider: cli, %s}
+  n: {does: text, provider: acp, %s}
+`, llm.URL(), claude.URL(), classifier.URL(),
+		procFlow(testkit.CLIScript{Runs: []testkit.CLIReply{{Stdout: reply("from the cli") + "\n"}}}.Proc(t)),
+		procFlow(testkit.ACPScript{NoModes: true, Turns: []testkit.ACPReply{{Chunks: []string{reply("hello without modes")}}}}.Proc(t))))
 	w.put(filepath.Join(w.home, "agents", "pirate.md"),
 		"---\ndoes: text\ndescription: Answer as a pirate\ntools: none\n---\nPIRATE-AGENT: answer as a pirate.\n")
 	w.put(filepath.Join(w.home, "agents", "child.md"),
@@ -424,6 +437,123 @@ profiles:
 		}
 		if c, _ := post("e2e-token"); c != 0 {
 			t.Fatalf("the server still answers after it stopped: %d", c)
+		}
+	})
+
+	t.Run("session", func(t *testing.T) {
+		w.want(ExitOK, "--session", "e2esess", "--tools", "none", "E2E-FIRST-TURN")
+		w.want(ExitOK, "--session", "e2esess", "--tools", "none", "second turn")
+		raw, _ := json.Marshal(llm.Last().Messages())
+		if !strings.Contains(string(raw), "E2E-FIRST-TURN") {
+			t.Fatalf("the second request carries the first turn: %s", raw)
+		}
+		if out := w.want(ExitOK, "session", "list").stdout; !strings.Contains(out, "e2esess") {
+			t.Fatalf("session list: %q", out)
+		}
+	})
+
+	t.Run("attachment", func(t *testing.T) {
+		w.put(filepath.Join(w.work, "notes.md"), "E2E-ATTACHED-TEXT\n")
+		w.want(ExitOK, "--tools", "none", "-f", "notes.md", "what is in the file?")
+		raw, _ := json.Marshal(llm.Last().Messages())
+		if !strings.Contains(string(raw), "E2E-ATTACHED-TEXT") {
+			t.Fatalf("the model sees the file: %s", raw)
+		}
+	})
+
+	t.Run("stdin", func(t *testing.T) {
+		cmd := w.cmd("--tools", "none")
+		cmd.Stdin = strings.NewReader("E2E-FROM-STDIN")
+		out, err := cmd.Output()
+		if err != nil || strings.TrimSpace(string(out)) != "plain answer" {
+			t.Fatalf("%v %q", err, out)
+		}
+		raw, _ := json.Marshal(llm.Last().Messages())
+		if !strings.Contains(string(raw), "E2E-FROM-STDIN") {
+			t.Fatalf("the piped prompt reaches the model: %s", raw)
+		}
+	})
+
+	t.Run("output file", func(t *testing.T) {
+		f := filepath.Join(w.work, "answer.txt")
+		w.want(ExitOK, "--tools", "none", "-o", f, "write it down")
+		if b, err := os.ReadFile(f); err != nil || strings.TrimSpace(string(b)) != "plain answer" {
+			t.Fatalf("%v %q", err, b)
+		}
+	})
+
+	t.Run("stream", func(t *testing.T) {
+		r := w.want(ExitOK, "--stream", "--tools", "none", "say", "something")
+		var last map[string]any
+		var text string
+		for _, line := range strings.Split(strings.TrimSpace(r.stdout), "\n") {
+			var ev map[string]any
+			if err := json.Unmarshal([]byte(line), &ev); err != nil {
+				t.Fatalf("a stream line is one JSON object: %q", line)
+			}
+			if ev["type"] == "text" {
+				text += fmt.Sprint(ev["delta"])
+			}
+			last = ev
+		}
+		res, _ := last["result"].(map[string]any)
+		if last["type"] != "done" || res["status"] != "ok" || !strings.Contains(text, "plain answer") {
+			t.Fatalf("text deltas then done: %q\n%s", text, r.stdout)
+		}
+	})
+
+	t.Run("agent add", func(t *testing.T) {
+		w.want(ExitOK, "agent", "add", "e2ebot", "--does", "text", "--description", "A bot made by the test",
+			"--tools", "none", "--body", "E2E-BOT-BODY: answer briefly.")
+		w.want(ExitOK, "@e2ebot", "hello")
+		if sys := llm.Last().System(); !strings.Contains(sys, "E2E-BOT-BODY") {
+			t.Fatalf("the body of the new agent is the system prompt: %q", sys)
+		}
+	})
+
+	t.Run("audit list", func(t *testing.T) {
+		r := w.want(ExitOK, "audit", "list")
+		if strings.TrimSpace(r.stdout) == "" || strings.Contains(r.stdout, "no audit records yet") {
+			t.Fatalf("the earlier calls are listed: %q", r.stdout)
+		}
+	})
+
+	t.Run("decide pick", func(t *testing.T) {
+		r := w.want(ExitOK, "decide", "--pick", "red,green,blue", "Which colour is grass?")
+		if !strings.Contains(r.stdout, "green") {
+			t.Fatalf("%q", r.stdout)
+		}
+	})
+
+	t.Run("acp agent with no modes", func(t *testing.T) {
+		m := w.want(ExitOK, "-p", "n", "--json", "hi").obj(t)
+		if m["status"] != "ok" || m["answer"] != "hello without modes" {
+			t.Fatalf("an agent that refuses session/set_mode still answers: %v", m)
+		}
+	})
+
+	t.Run("unmetered budget stop", func(t *testing.T) {
+		m := w.want(ExitIncomplete, "-p", "c", "--budget", "5", "--json", "hello there").obj(t)
+		u, _ := m["usage"].(map[string]any)
+		if e2eNum(u, "out") <= 0 {
+			t.Fatalf("the stopped reply is counted: %v", m)
+		}
+	})
+
+	t.Run("old config", func(t *testing.T) {
+		old := *w
+		old.home = t.TempDir()
+		old.env = nil
+		for _, kv := range w.env {
+			if !strings.HasPrefix(kv, "ASKX_HOME=") && !strings.HasPrefix(kv, "HOME=") {
+				old.env = append(old.env, kv)
+			}
+		}
+		old.env = append(old.env, "ASKX_HOME="+old.home, "HOME="+old.home)
+		old.put(filepath.Join(old.home, "profiles.yaml"), "profiles: {}\n")
+		r := old.want(ExitConfig, "--tools", "none", "hello")
+		if !strings.Contains(r.stderr, "askx init") {
+			t.Fatalf("the message tells the user to run askx init: %q", r.stderr)
 		}
 	})
 
