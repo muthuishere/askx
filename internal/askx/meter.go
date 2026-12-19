@@ -341,6 +341,14 @@ func (m *meter) afterLLM(ev tn.AfterLLMEvent) error {
 		return m.fail(err)
 	}
 	if why := m.over(st, false); why != "" {
+		if estimated { // the run stops here, so no later turn shows this reply: count it now
+			m.pending = false
+			if n := ceilDiv(replyBytes(ev.Response), 4); n > 0 {
+				if _, err := m.spend(0, n, 0, true, 0); err != nil {
+					return m.fail(err)
+				}
+			}
+		}
 		m.stopped = why
 		return errBudgetExceeded
 	}
@@ -549,6 +557,16 @@ func asString(v any) string {
 
 // assistantBytes is what the model has said in a transcript, in bytes: the text of its
 // messages and the names and arguments of the tools it called, on either wire.
+// replyBytes is the size of the assistant message in a provider response, OpenAI's (choices) or
+// Anthropic's (content blocks), counted as assistantBytes counts a transcript.
+func replyBytes(resp map[string]any) int64 {
+	if ch, ok := resp["choices"].([]any); ok && len(ch) > 0 {
+		msg := asMap(asMap(ch[0])["message"])
+		return assistantBytes([]any{map[string]any{"role": "assistant", "content": msg["content"], "tool_calls": msg["tool_calls"]}})
+	}
+	return assistantBytes([]any{map[string]any{"role": "assistant", "content": resp["content"]}})
+}
+
 func assistantBytes(msgs []any) int64 {
 	var n int64
 	for _, raw := range msgs {

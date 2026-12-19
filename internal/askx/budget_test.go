@@ -77,6 +77,30 @@ func TestS8_Budget_AStoppedRunKeepsItsPartialUsageInTheLedgerAndTheAuditRecord(t
 	})
 }
 
+// A one-shot CLI reports no usage, so its reply is counted after the run. When the budget stops the
+// run on that very turn, the reply was still paid for: it is counted before the run stops.
+func TestS8_Estimate_AnUnmeteredReplyThatPassesTheLimitIsStillCounted(t *testing.T) {
+	const answer = "a long reply the provider was paid to write, and which the budget then stopped"
+	forEachWire(t, []testkit.Turn{{Text: answer, NoUsage: true}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		r, o := e.ask("", "--tools", "none", "--budget", "5", "go")
+		if o.code != ExitIncomplete || !r.Usage.Estimated {
+			t.Fatalf("%+v %+v", r, o)
+		}
+		if want := estimateOf(len(answer)); r.Usage.Out != want || r.Usage.Total != r.Usage.In+want {
+			t.Fatalf("the stopped reply is counted: out %d, want %d (%+v)", r.Usage.Out, want, r.Usage)
+		}
+		var sum int64
+		for _, l := range e.ledgerLines(r.RunID)[1:] {
+			var en struct{ Tokens int64 }
+			_ = json.Unmarshal([]byte(l), &en)
+			sum += en.Tokens
+		}
+		if sum != r.Usage.Total {
+			t.Fatalf("the ledger holds it too: %d against %+v", sum, r.Usage)
+		}
+	})
+}
+
 // --- estimates --------------------------------------------------------------------------------
 
 func TestS8_Estimate_AnUnmeteredReplyIsEstimatedFromTheBytesSentAndReceivedAndMarkedSo(t *testing.T) {
