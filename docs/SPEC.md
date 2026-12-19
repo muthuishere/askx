@@ -491,8 +491,10 @@ MCP elicitation uses the same request and answer types, so it follows the same t
 
 ### ACP agents
 
-ACP profiles do not take part in suspend and resume. An ACP session is always started in
-bypass mode and its permission requests are answered with allow, as today. This is a
+ACP profiles do not take part in suspend and resume. An ACP session is started in
+bypass mode when the agent has one (an agent that lists no modes, such as OpenCode, Freehand
+or Grok, refuses `session/set_mode` with -32601 or -32602 and is started again without a mode)
+and its permission requests are answered with allow, as today. This is a
 deliberate limit for now: an ACP agent keeps its own context, so stopping it in one process
 and resuming it in another is hard to get right.
 

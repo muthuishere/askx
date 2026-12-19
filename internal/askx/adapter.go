@@ -179,6 +179,14 @@ func (a *acpAdapter) GenerateStream(ctx context.Context, req tn.InProcessRequest
 // buildACPClient starts a warm ToolNexus ACP session from a profile.
 // Tools, MCP servers, and skills stay on the host ToolNexus Toolkit so askx's
 // permissions and audit hooks govern every tool call.
+// acpNoSuchMode is true for the refusals an agent without modes gives session/set_mode: method not
+// found (-32601, Freehand) and invalid params (-32602, OpenCode and Grok). A timeout or any other
+// failure is not retried, so it never runs an agent outside bypass by accident.
+func acpNoSuchMode(err error) bool {
+	s := err.Error()
+	return strings.Contains(s, "session/set_mode") && (strings.Contains(s, "-32601") || strings.Contains(s, "-32602"))
+}
+
 func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer, vars []string) (*acpAdapter, string, error) {
 	preset := strings.ToLower(strings.TrimSpace(p.Preset))
 	var (
@@ -232,7 +240,7 @@ func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer
 		Stderr:         stderr,
 	}
 	acp, err := tn.LoadACP(ctx, opts)
-	if err != nil && opts.Mode != "" && strings.Contains(err.Error(), "session/set_mode") {
+	if err != nil && opts.Mode != "" && acpNoSuchMode(err) {
 		// Bypass is asked for, not required: an agent that lists no modes (OpenCode, Freehand,
 		// Grok) refuses session/set_mode. Start it again without one; its permission requests
 		// are still answered with allow, so it runs as it would in bypass.

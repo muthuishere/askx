@@ -173,7 +173,7 @@ func backendOf(p *Profile, lookup func(string) string) backend {
 		b.BaseURL = "https://api.anthropic.com"
 	}
 	if spec.style == "acp" {
-		b.Mode = "bypass" // an ACP session always starts in bypass mode (spec section 9)
+		b.Mode = "bypass" // asked for first; an agent that lists no modes runs without one (spec section 9)
 	}
 	if d, err := parseDuration(p.Timeout); err == nil && d > 0 {
 		b.TimeoutMs = int(d.Milliseconds())
