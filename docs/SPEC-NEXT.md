@@ -204,10 +204,13 @@ final answer, so the estimate can undercount heavily.
 
 ### USD and the price hook
 
-USD is resolved per call, first match wins:
+askx ships no price table. The user supplies prices; askx asks for them, caches them and does
+the arithmetic.
 
-1. the cost the provider reported,
-2. the **price hook**,
+The rate for a call is resolved in this order, first match wins:
+
+1. the cost the provider reported for that call (used as is),
+2. the **price hook**, through the cache,
 3. the profile's `price`,
 4. the global `default_price`.
 
@@ -215,32 +218,36 @@ Nothing is counted as free, so an unpriced profile cannot slip under a USD limit
 
 ```yaml
 price_hook: ~/.config/askx/price.sh        # global config only
+price_ttl: 24h                             # how long a hook answer is cached
 default_price: { in: 0, out: 0 }           # USD per 1M tokens; set real numbers yourself
 profiles:
   claude: { ..., price: { in: 0, out: 0 } }
   fal:    { ..., price: { unit: 0 } }       # per image or per second
 ```
 
-The hook is any executable. askx writes one JSON object to its stdin and reads one from its
-stdout:
+The hook is any executable the user writes. askx writes one JSON object to its stdin saying
+what it is about to price, and reads the rates from its stdout:
 
 ```json
-{"profile":"claude","provider":"anthropic","model":"MODEL_ID","does":"text",
- "usage":{"in":3465,"out":33,"cached":1738,"units":0},"estimated":false}
+{"provider":"anthropic","model":"MODEL_ID","does":"text","profile":"claude","url":""}
 ```
 
 ```json
-{"usd":0.0112}
+{"in":3.00,"out":15.00,"cached":0.30}
 ```
 
-- It lets prices come from wherever they are current: a file you update, a billing API, a
-  provider's price list.
-- It has a short timeout. On error, timeout or bad output askx falls through to step 3 and
-  records the failure in the audit log.
-- It can only be set in the global config, never by an agent or a project file.
-- The library takes the same thing as a function: `askx.Price(func(Call) (usd float64, ok bool))`.
+For image and video the answer is `{"unit":0.04}`: USD per image or per second. Token rates
+are USD per 1M tokens; `cached` is optional and defaults to `in`. (Numbers here are examples.)
 
-askx ships no price table.
+- **Cache:** the answer is stored per provider, model and type for `price_ttl`, so the hook
+  runs once per model, not once per call. `askx config price --refresh` clears it;
+  `askx config price` shows what is cached and where each rate came from.
+- **Failure:** the hook has a short timeout. On error, timeout or bad output askx uses the
+  last cached answer if there is one, otherwise falls through to step 3, and records the
+  failure in the audit log.
+- **Trust:** it can only be set in the global config, never by an agent or a project file.
+- **Library:** the same thing as a function,
+  `askx.Price(func(Model) (Rates, bool))`, with the same cache.
 
 ## 9. Policy and approval
 
