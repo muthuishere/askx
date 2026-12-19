@@ -60,13 +60,13 @@ docs and in a prompt.
 ### Decide
 
 ```sh
-askx decide "does this log show a failure?" -f ci.log     # yes or no; exit 0 or 1
+askx decide "does this log show a failure?" -f ci.log     # yes, no or unsure; exit 0, 8 or 9
 askx decide "which fix is safest?" --pick a.patch,b.patch
 askx decide "order by urgency" --rank bug1,bug2,bug3
 cat items.txt | askx decide "is this about billing?" --filter
 ```
 
-Built on the ToolNexus classifier (see section 13). Mapping:
+Built on the ToolNexus classifier (see section 14). Mapping:
 
 | askx | ToolNexus question | Answer |
 |---|---|---|
@@ -76,8 +76,8 @@ Built on the ToolNexus classifier (see section 13). Mapping:
 | `--filter` | noul per item, batched | the items that pass |
 
 A yes-or-no answer has three outcomes, not two. ToolNexus bands a probability as yes at 0.8
-or above, no at 0.2 or below, and **unsure** in between. `askx decide` exits 0 for yes, 1 for
-no, and a separate code for unsure, so a script never mistakes "not sure" for "no". The bands
+or above, no at 0.2 or below, and **unsure** in between. `askx decide` exits 0 for yes, 8 for
+no and 9 for unsure, so a script never mistakes "not sure" or an error for "no". The bands
 are configurable.
 
 A `does: decision` profile names a classifier backend: `typesafe`, `openrouter`,
@@ -102,6 +102,7 @@ is configured.
 # ~/.config/askx/askx.yaml   (mode 0600)
 budget: { tokens: 1m, usd: none }   # per run, shared by the whole agent tree
 approve: deny                       # deny | ask | bypass
+approve_ttl: 1h                     # how long a stopped run waits for an approval
 tools: standard                     # standard | none | freehand | code
 depth: 3                            # how deep agents may call agents
 audit: { content: false, keep_days: 30 }
@@ -180,7 +181,7 @@ Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `s
 | `code` | writes JavaScript that calls the tools |
 
 Image, video and decision calls ignore `tools`. Whether a `native` mode (an external CLI
-running its own agent, outside askx policy) survives is open; see section 12.
+running its own agent, outside askx policy) survives is open; see section 13.
 
 ## 7. Composition
 
@@ -281,26 +282,63 @@ Rules:
 - Secure operations: destructive shell commands, writes outside the workdir, and paid
   generation.
 
-`ask` is one mechanism, the ToolNexus suspension protocol (section 13), with three ways to
-answer it:
+`--approve deny|ask|bypass` sets the mode for one call. It can tighten the global setting but
+not loosen it unless the caller is the user at the top of the run.
 
-1. **Terminal:** askx answers the suspension by prompting on the TTY.
-2. **Library and stream:** the caller supplies the resolver (`askx.OnApproval`); `--stream`
-   emits a `pending` event carrying the request before waiting.
-3. **Stop and resume:** with no resolver the run halts with status `pending`. askx exits with
-   a "needs approval" code and prints the request ID; `askx --session S --approve ID` resumes.
+### How `ask` works
 
-With no terminal, no resolver and no session, `ask` behaves as `deny`.
+`ask` is the ToolNexus suspension protocol (section 14). askx's before-tool hook already
+decides allow or deny for every tool call; under `ask` it returns a pending `approval`
+request instead of a denial. The tool has not run at that point. There are two ways it is
+answered.
 
-The request and answer use the ToolNexus shapes unchanged
-(`{id, kind, prompt, url, data, expiresAt}` and `{id, ok, data, reason}`), so MCP elicitation
-and ACP permission requests go through the same `approve` setting instead of being
-auto-allowed.
+**Inline: someone is there to answer.** askx gives the ToolNexus client a resolver.
 
-**Resume re-runs work.** ToolNexus re-executes the suspended tool on resume, and a durable
-resume replays the whole turn, so every tool in that turn runs again. askx asks *before* the
-tool runs, which keeps the asked-about call safe, but sibling calls in the same turn can
-repeat. The spec must either run secure calls alone in their turn or accept and document it.
+1. **Terminal:** the resolver prompts on the TTY.
+2. **Library and stream:** the resolver is the caller's `askx.OnApproval`; `--stream` emits a
+   `pending` event carrying the request before waiting.
+
+On yes, ToolNexus runs the tool itself, once, without going back through the hook. On no, the
+model sees a declined result and carries on. Other tool calls in the same turn are unaffected.
+
+**Stop and resume: nobody is there.** With no resolver the run halts with status `pending`,
+the transcript and the request.
+
+```sh
+askx --session build "deploy the staging branch"
+# exit 7; prints {"status":"pending","session":"build","request":{"id":"...","kind":"approval",
+#                 "prompt":"Approve the call to bash?","data":{"tool":"bash","arguments":{...}}}}
+askx session approve build REQUEST_ID          # or: askx session decline build REQUEST_ID "reason"
+```
+
+- A session is required; without one, `ask` with no resolver behaves as `deny` (exit 6).
+- The request has a lifetime (`approve_ttl`, default 1h). After it, the approval is refused.
+- The request ID must match the one stored, so a stale or misrouted approval cannot be
+  applied to a different call.
+
+What askx must do to resume correctly, because of how ToolNexus resumes (section 14):
+
+- ToolNexus does **not** run the tool on a stored-transcript resume. The host supplies the
+  output. So on `session approve`, askx runs the approved call itself, under the same workdir and
+  deny-list rules, and hands the output back.
+- On resume ToolNexus discards every tool result of the halted turn and rebuilds them from
+  what the host supplies. Tool calls in that turn run concurrently, so siblings of the halted
+  call have already run. askx must therefore **store every tool result of the turn by call
+  ID** as it happens and supply all of them on resume. A missing one becomes an error result,
+  and the model would likely repeat the call.
+- A plain decline marks every call of the turn as declined, including siblings that
+  succeeded. askx instead answers with the real sibling results and an error result for the
+  declined call only.
+- If a turn holds several calls needing approval, only the first halts the run. The rest
+  halt again on the following resume, one approval per round.
+
+Nothing is executed twice on this path.
+
+MCP elicitation uses the same request and answer types, so it follows the same two paths.
+ACP agents are different: ToolNexus answers their permission requests inline through an
+`OnPermission` hook and auto-allows when none is set. askx sets that hook from `approve`.
+An ACP permission request cannot be stopped and resumed across processes, so with no
+resolver it is denied.
 
 ### Optional risk guard
 
@@ -356,28 +394,68 @@ ok,  _ := c.Decide(ctx, "does this log show a failure?", askx.File("ci.log"))
 
 One client holds config, budget, policy and the price function, so nested calls share them.
 
-## 12. Open
+## 12. Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | ok; for `decide`, yes |
+| 1 | model, endpoint or tool failure |
+| 2 | bad flags or no input |
+| 3 | config or profile problem |
+| 4 | a limit stopped the run (budget, turns, depth) |
+| 5 | reading input or writing output failed |
+| 6 | policy denied a tool call |
+| 7 | needs approval; resume with `askx session approve` or `decline` |
+| 8 | `decide`: no |
+| 9 | `decide`: unsure |
+
+0 to 6 are unchanged from today. `if askx decide ...; then` is true only for yes; no, unsure
+and errors all fall to the else branch, and the code says which.
+
+## 13. Open
 
 - **Daemon:** whether `askx serve` gets a background mode, or that stays with systemd,
   launchd or a container.
 - **Native mode:** keep an external CLI's own agent as a fifth `tools` value, or drop it.
 - **Sessions:** whether a follow-up continues the last session by default or only with
   `--session`.
-- **Exit codes:** the code for "needs approval", and the full table.
-- **Resume and repeated tool calls:** see section 9.
-- **Resume API:** ToolNexus halts cleanly with status `pending`; the exact call askx uses to
-  resume a stored conversation with an answer has not been traced yet.
+- **Resume on ACP and warm backends:** stop and resume replays a stored transcript. That is
+  checked in the ToolNexus source for API profiles. Whether an ACP agent, which keeps its own
+  context, continues correctly from a replayed transcript in a new process is not verified.
 - **Routing:** ToolNexus has agent-router, model-router and is-complete roles. They could pick
   an agent or the cheapest capable model automatically. Not in scope yet.
 
-## 13. What ToolNexus already provides (read 2026-12-19, v0.32.0, source only, not run)
+## 14. What ToolNexus already provides (read 2026-12-19, v0.32.0, source only, not run)
 
-**Suspension (asks).** Any tool or before-tool hook can return a result carrying a pending
-`Request` of kind `authorization`, `approval` or `input`. The client calls the host's
-`WaitFor` resolver; on an ok `Answer` it re-executes the tool once with the answer attached.
-With no resolver the run halts with status `pending` and the request, instead of hanging.
-Streams emit a `pending` event first. MCP elicitation is bridged to the same two types. ACP
-permission requests have their own `OnPermission` hook and are otherwise auto-allowed.
+**Suspension.** Any tool or before-tool hook can return a result carrying a pending `Request`
+(`{id, kind, prompt, url, data, expiresAt}`; kind is `authorization`, `approval`, `input` or
+`tool_call`). It is answered with an `Answer` (`{id, ok, data, reason}`). Three resume paths
+exist, and they behave differently:
+
+| Path | Entry point | Who runs the tool | Repeats work |
+|---|---|---|---|
+| Inline | `ClientOptions.WaitFor` | ToolNexus, once, after a yes | no |
+| Stored transcript | `Client.RunWithAnswer(ctx, toolkit, history, request, answer)`; `Client.AskWithAnswer` for a ToolNexus conversation store | the host; the answer carries the outputs | no |
+| Agent runtime | `agents.Runtime.Resume(answer)` | ToolNexus replays the whole turn | yes, every tool in the turn |
+
+askx uses the first two. It does not use the agent runtime, because composition is a child
+process (section 7), so the replay behaviour does not apply.
+
+Details of the stored-transcript path that shape section 9:
+
+- With no resolver, `Run` returns status `pending`, the request and the transcript so far.
+- The answer must echo the request ID or the resume is refused.
+- A yes must carry outputs: `AnswerOutput(id, output)` for one call, or
+  `RelayAnswer(id, results)` with one result per call ID. A yes with no output is an error.
+- All results after the halted assistant turn are dropped and rebuilt from the answer. A
+  single output is applied to the **first** call of the turn, not to the call that halted, so
+  askx always uses the per-call form.
+- `AnswerDeclined(id, reason)` gives every call of the turn a declined result.
+- The run then continues from the transcript with no new user message.
+
+All askx backends, including agent CLIs, ACP and native Devin, run through this same client
+loop, so the hook-raised halt applies to all of them. ACP permission requests are separate:
+an inline `OnPermission` hook, auto-allowed when unset.
 
 **Classifier.** A judgment call with typed questions (noul, choice, score) and calibrated
 answers, no free text. Backends: TypeSafe, OpenRouter, Cloudflare, Vercel, OpenAI Decisions,
@@ -388,3 +466,5 @@ answer cache, and batching. An older mode that emulates it over a chat model is 
 an uncertain answer escalates as an `input` request rather than deciding), and ready-made
 checks: tool guard, tool and skill relevance, tool-result filter, is-complete, plus role
 prompts for agent routing, model routing and content screening.
+
+**Media.** See section 3.
