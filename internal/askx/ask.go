@@ -115,8 +115,13 @@ func (r *run) warn(format string, a ...any) {
 
 // emit sends one event to OnEvent, one at a time.
 func (r *run) emit(ev StreamEvent) {
-	if ev.Type == "text" && r.meter != nil {
-		r.meter.sawText(len(ev.Delta))
+	if r.meter != nil {
+		switch ev.Type {
+		case "text":
+			r.meter.sawText(len(ev.Delta))
+		case "tool_call", "tool_result":
+			r.meter.sawTool()
+		}
 	}
 	if r.o.onEvent == nil {
 		return

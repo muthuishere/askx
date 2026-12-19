@@ -63,9 +63,10 @@ type meter struct {
 	usdSource string
 
 	// the turn in flight
-	sent     int64      // bytes the turn sends: system prompt, messages and tool definitions
-	metric   turnMetric // what the provider reported for it
-	streamed int64      // bytes of reply text the turn has streamed so far
+	sent         int64      // bytes the turn sends: system prompt, messages and tool definitions
+	metric       turnMetric // what the provider reported for it
+	streamed     int64      // bytes of reply text streamed since the last tool event: the last turn's text
+	stopStreamed bool       // a limit stopped a streamed, unmetered turn; runEnded charges what it streamed
 
 	// An unmetered turn is charged for what it sent when it ends. What it received is charged
 	// when the transcript shows it: at the next turn, or, for the last turn, when the run ends.
@@ -154,7 +155,6 @@ func (m *meter) beforeLLM(ev tn.BeforeLLMEvent) error {
 		return errBudgetExceeded
 	}
 	m.sent = jsonSize(ev.Messages)
-	m.streamed = 0
 	if len(ev.Tools) > 0 {
 		m.sent += jsonSize(ev.Tools)
 	}
@@ -344,10 +344,12 @@ func (m *meter) afterLLM(ev tn.AfterLLMEvent) error {
 	}
 	if why := m.over(st, false); why != "" {
 		if estimated { // the run stops here, so no later turn shows this reply: count it now
-			m.pending = false
 			b := replyBytes(ev.Response)
-			if b == 0 { // a streamed response does not carry its text: count what was streamed
-				b = m.streamed
+			if b == 0 { // a streamed response does not carry its text; the stream may still be
+				// delivering it, so runEnded counts what was streamed once the run is over
+				m.stopStreamed = true
+			} else {
+				m.pending = false
 			}
 			if n := ceilDiv(b, 4); n > 0 {
 				st2, err := m.spend(0, n, 0, true, 0)
@@ -373,6 +375,9 @@ func (m *meter) runEnded(final string) {
 	}
 	m.pending = false
 	out := ceilDiv(int64(len(final)), 4)
+	if out == 0 && m.stopStreamed {
+		out = ceilDiv(m.streamed, 4)
+	}
 	if out == 0 {
 		return
 	}
@@ -385,8 +390,8 @@ func (m *meter) runEnded(final string) {
 		m.fail(err)
 		return
 	}
-	if why := m.over(st, false); why != "" && m.stopped == "" {
-		m.stopped = why
+	if why := m.over(st, false); why != "" && (m.stopped == "" || m.stopStreamed) {
+		m.stopped = why // a stopped streamed turn: the reason names what was really spent
 	}
 }
 
@@ -565,11 +570,18 @@ func asString(v any) string {
 
 // assistantBytes is what the model has said in a transcript, in bytes: the text of its
 // messages and the names and arguments of the tools it called, on either wire.
-// sawText notes reply text a streamed turn delivered. A turn that a limit stops is charged for it,
-// because its response does not carry the streamed text.
+// sawText notes reply text a stream delivered, and sawTool a tool event, which ends a turn's text.
+// What streamed after the last tool event is the last turn's text: a turn that a limit stops is
+// charged for it at runEnded, because its response does not carry the streamed text.
 func (m *meter) sawText(n int) {
 	m.mu.Lock()
 	m.streamed += int64(n)
+	m.mu.Unlock()
+}
+
+func (m *meter) sawTool() {
+	m.mu.Lock()
+	m.streamed = 0
 	m.mu.Unlock()
 }
 
