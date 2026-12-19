@@ -177,6 +177,19 @@ func TestS8_Estimate_ATurnThatCallsAToolIsChargedForTheCallAndTheNextForItsText(
 	})
 }
 
+func TestS8_Estimate_AStreamedUnmeteredReplyThatPassesTheLimitIsStillCounted(t *testing.T) {
+	const answer = "a long streamed reply the provider was paid to write, and which the budget stopped"
+	forEachWire(t, []testkit.Turn{{Text: answer, NoUsage: true}}, func(t *testing.T, e *env, llm *testkit.LLM) {
+		o := e.run("", "--stream", "--tools", "none", "--budget", "5", "go")
+		evs := events(t, o.stdout)
+		res, _ := evs[len(evs)-1]["result"].(map[string]any)
+		usage, _ := res["usage"].(map[string]any)
+		if o.code != ExitIncomplete || usage["estimated"] != true || usage["out"] != float64(estimateOf(len(answer))) {
+			t.Fatalf("the stopped streamed reply is counted: %+v %v", o, evs[len(evs)-1])
+		}
+	})
+}
+
 func TestS8_Estimate_AStreamedUnmeteredReplyIsEstimatedToo(t *testing.T) {
 	forEachWire(t, []testkit.Turn{{Text: "a streamed reply", NoUsage: true}}, func(t *testing.T, e *env, llm *testkit.LLM) {
 		o := e.run("", "--stream", "--tools", "none", "go")

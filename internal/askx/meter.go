@@ -63,8 +63,9 @@ type meter struct {
 	usdSource string
 
 	// the turn in flight
-	sent   int64      // bytes the turn sends: system prompt, messages and tool definitions
-	metric turnMetric // what the provider reported for it
+	sent     int64      // bytes the turn sends: system prompt, messages and tool definitions
+	metric   turnMetric // what the provider reported for it
+	streamed int64      // bytes of reply text the turn has streamed so far
 
 	// An unmetered turn is charged for what it sent when it ends. What it received is charged
 	// when the transcript shows it: at the next turn, or, for the last turn, when the run ends.
@@ -153,6 +154,7 @@ func (m *meter) beforeLLM(ev tn.BeforeLLMEvent) error {
 		return errBudgetExceeded
 	}
 	m.sent = jsonSize(ev.Messages)
+	m.streamed = 0
 	if len(ev.Tools) > 0 {
 		m.sent += jsonSize(ev.Tools)
 	}
@@ -343,7 +345,11 @@ func (m *meter) afterLLM(ev tn.AfterLLMEvent) error {
 	if why := m.over(st, false); why != "" {
 		if estimated { // the run stops here, so no later turn shows this reply: count it now
 			m.pending = false
-			if n := ceilDiv(replyBytes(ev.Response), 4); n > 0 {
+			b := replyBytes(ev.Response)
+			if b == 0 { // a streamed response does not carry its text: count what was streamed
+				b = m.streamed
+			}
+			if n := ceilDiv(b, 4); n > 0 {
 				st2, err := m.spend(0, n, 0, true, 0)
 				if err != nil {
 					return m.fail(err)
@@ -559,6 +565,14 @@ func asString(v any) string {
 
 // assistantBytes is what the model has said in a transcript, in bytes: the text of its
 // messages and the names and arguments of the tools it called, on either wire.
+// sawText notes reply text a streamed turn delivered. A turn that a limit stops is charged for it,
+// because its response does not carry the streamed text.
+func (m *meter) sawText(n int) {
+	m.mu.Lock()
+	m.streamed += int64(n)
+	m.mu.Unlock()
+}
+
 // replyBytes is the size of the assistant message in a provider response, OpenAI's (choices) or
 // Anthropic's (content blocks), counted as assistantBytes counts a transcript.
 func replyBytes(resp map[string]any) int64 {
