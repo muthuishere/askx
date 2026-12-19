@@ -52,6 +52,10 @@ type Turn struct {
 	Usage *Usage
 	// NoUsage reports no usage at all, like an unmetered endpoint.
 	NoUsage bool
+	// Cost is the USD cost the provider reports for the call, as usage.cost on the
+	// OpenAI wire (the shape OpenRouter uses). Zero reports none; the Anthropic wire
+	// has no such field and ignores it.
+	Cost float64
 
 	// Status, when non-zero, answers with that HTTP status and a
 	// provider-shaped error body carrying Error (default "mock upstream failure").
@@ -377,6 +381,21 @@ func openAIUsage(u Usage) map[string]any {
 	return m
 }
 
+// openAIUsageOf is the usage object of a turn on the OpenAI wire, or nil when it reports none.
+func (l *LLM) openAIUsageOf(turn Turn) map[string]any {
+	var usage map[string]any
+	if u, ok := l.usageOf(turn); ok {
+		usage = openAIUsage(u)
+	}
+	if turn.Cost > 0 {
+		if usage == nil {
+			usage = map[string]any{}
+		}
+		usage["cost"] = turn.Cost
+	}
+	return usage
+}
+
 func (l *LLM) jsonOpenAI(w http.ResponseWriter, req Request, turn Turn, model string) {
 	msg := map[string]any{"role": "assistant", "content": turn.Text}
 	finish := "stop"
@@ -396,8 +415,8 @@ func (l *LLM) jsonOpenAI(w http.ResponseWriter, req Request, turn Turn, model st
 		"id": "chatcmpl-mock", "object": "chat.completion", "model": model,
 		"choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": finish}},
 	}
-	if u, ok := l.usageOf(turn); ok {
-		out["usage"] = openAIUsage(u)
+	if usage := l.openAIUsageOf(turn); usage != nil {
+		out["usage"] = usage
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
@@ -437,11 +456,7 @@ func (l *LLM) streamOpenAI(w http.ResponseWriter, req Request, turn Turn, model 
 	if len(turn.Calls) > 0 {
 		finish = "tool_calls"
 	}
-	var usage map[string]any
-	if u, ok := l.usageOf(turn); ok {
-		usage = openAIUsage(u)
-	}
-	chunk(map[string]any{}, finish, usage)
+	chunk(map[string]any{}, finish, l.openAIUsageOf(turn))
 	fmt.Fprint(w, "data: [DONE]\n\n")
 	if fl != nil {
 		fl.Flush()

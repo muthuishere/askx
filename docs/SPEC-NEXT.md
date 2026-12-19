@@ -231,6 +231,8 @@ askx config set budget.usd 10
   are estimated from the text sent and received and marked `estimated`.
 - Media profiles charge `cost` tokens per image or per second when the provider reports none.
 - Reaching either limit stops the run with exit 4, keeping partial usage in the audit record.
+  The total is checked before each turn (a total already at the limit leaves no room for
+  another) and after it (a turn that ends over the limit stops the run before its tools run).
 - A limit is unlimited only when set to `none` explicitly.
 
 Known gap: when an external CLI runs its own tool turns, askx sees only the prompt and the
@@ -248,7 +250,16 @@ The rate for a call is resolved in this order, first match wins:
 3. the profile's `price`,
 4. the global `default_price`.
 
-Nothing is counted as free, so an unpriced profile cannot slip under a USD limit.
+Nothing is counted as free, so an unpriced profile cannot slip under a USD limit. A rate of
+zero is not a price: `default_price` as shipped and a profile left at placeholder zeros price
+nothing. A call that nothing prices reports `usd: 0` with `usd_source: none`, and when a USD
+limit is in force askx refuses it before the first turn (exit 3, naming the profile), even
+where the provider would report a cost, because it could not otherwise know that the limit
+holds. Every profile of a `fallback` chain is checked. The cost a provider reports is read
+from the reply to a call that is not streamed, on the OpenAI wire (the `usage.cost` field some
+gateways add); a streamed call and the Anthropic wire show askx no cost, so they are priced
+from rates. A turn costs `(in - cached) x in-rate + cached x cached-rate + out x out-rate`
+per 1M tokens, and cache writes count as input.
 
 ```yaml
 price_hook: ~/.config/askx/price.sh        # global config only
@@ -278,7 +289,7 @@ are USD per 1M tokens; `cached` is optional and defaults to `in`. (Numbers here 
   `askx config price` shows what is cached and where each rate came from.
 - **Failure:** the hook has a short timeout. On error, timeout or bad output askx uses the
   last cached answer if there is one, otherwise falls through to step 3, and records the
-  failure in the audit log.
+  failure in the audit log. A failure is not cached, so the next call asks again.
 - **Trust:** it can only be set in the global config, never by an agent or a project file.
 - **Library:** the same thing as a function,
   `askx.Price(func(Model) (Rates, bool))`, with the same cache.
@@ -579,6 +590,14 @@ Decisions taken while building, each the safer reading of the text above:
 | `agent add` and `agent remove` on project agents | Not built: they write only global agents. A command that a model can run does not plant files in a repository. |
 | A word starting with `@` that is not an agent name | Exit 2 (16.0), not a prompt. |
 | An agent whose `does` is not `text`, before the milestone that builds that type | Exit 2 "cannot run yet". Replaced when decision (M6) and image and video (M7) are built. |
+| A rate of zero as a price | Not a price (section 8): a USD limit with only zeros to price a profile by is exit 3, so a placeholder cannot make a call free. To run a free local model, run without a USD limit. |
+| A USD limit and a profile no step prices | Exit 3 before any call, even where the provider would report a cost on the reply. Less spend over convenience. |
+| The ledger cannot be created, locked or written | The call does not run unmetered: exit 5 before the model is asked (16.6). |
+| When a ledger is deleted | Never at the end of a run, because a detached child or a run resumed after approval may still write to it. A run that starts deletes ledgers that nothing has written to for `audit.keep_days` days (16.6). |
+| `price_hook` as a bare name | Exit 3 when the config is read: an absolute path or `~/` only, so the hook is never looked up on `PATH` (16.11). |
+| What a failing hook costs a call | Up to the 5 s timeout on every call that has no fresh cached answer, because a failure is not cached. |
+| A call that mixes sources of price (some turns reported by the provider, some priced from rates) | `usd_source` is that of the last turn that was priced; `usd` is the sum. |
+| What an estimate counts | The JSON of the messages and tool definitions of each turn, plus the system prompt where the wire sends it separately, and what the model said (16.7). The framing an adapter wraps around the request is not counted, so the estimate is a floor. |
 
 ## 15. What ToolNexus already provides (read 2026-12-19, v0.32.0; each claim has a Layer 1 test)
 
@@ -630,6 +649,16 @@ cached part and `CacheReadTokens` repeats it. For Anthropic, `PromptTokens` is `
 which leaves out cache reads and writes, and `TotalTokens` is input plus output only, so a
 cached run looks smaller than it is; the context actually sent is `PromptTokens +
 CacheReadTokens + CacheWriteTokens`. Section 16.7 says how askx counts.
+
+**Hooks around a model call.** `BeforeLLM` runs before every model call with the transcript so
+far (on the OpenAI wire the system prompt is its first message; on the Anthropic wire it is
+carried outside the messages, so the hook does not see it) and the tool definitions; an error
+it returns ends the run before the model is asked. The usage metric of a call is emitted
+before that call's `AfterLLM`, and an error from `AfterLLM` ends the run without undoing the
+metric, so what the turn spent has been reported. `AfterLLM` gets the decoded provider reply
+for a call that is not streamed (on the OpenAI wire its `usage` may carry a `cost`) and only
+`{"streamed": true}` for a streamed one. An in-process client (CLI, ACP, native Devin) is
+OpenAI-shaped to the hooks, reports no usage, and gives `AfterLLM` the assistant message.
 
 **Classifier.** A judgment call with typed questions (noul, choice, score) and calibrated
 answers, no free text. Backends: TypeSafe, OpenRouter, Cloudflare, Vercel, OpenAI Decisions,
@@ -728,6 +757,13 @@ Details the table does not show:
   `askx doctor` checks every profile without calling a provider; `profile test NAME` checks one
   and makes one live call.
 - `askx audit list` shows the last 20 records.
+- `askx config price [--refresh]` prints one object: `hook` (the configured path, or ""),
+  `ttl`, `cache` (one entry per cached answer: `provider`, `model`, `does`, `rates`,
+  `fetched_at`, `expires_at`, `fresh`), `profiles` (one row per profile: `profile`, `does`,
+  `provider`, `model`, `source` of `hook`, `profile`, `default` or `none`, and the `rates` a
+  call would be charged at) and, when the hook failed for a model, `warnings`. A model with
+  no fresh cached answer is asked of the hook, as a call would be. `--refresh` clears the
+  cache first. Any other argument is exit 2.
 - `@AGENT` is the first word of the prompt when it starts with `@`. A word that starts with
   `@` and is not a valid agent name is exit 2, not a prompt: a typo must not spend a call on
   the default profile. An `@` anywhere else is prompt text.
@@ -792,9 +828,9 @@ the user to run `askx init`. Do not migrate.
 | `deny_list` | `on` `off` | `on` | the destructive-command list |
 | `audit.content` | bool | `false` | |
 | `audit.keep_days` | int | `30` | |
-| `price_hook` | path | none | |
+| `price_hook` | path | none | absolute, or starting with `~/`; run as given (16.11) |
 | `price_ttl` | duration | `24h` | |
-| `default_price` | `{in, out}` | `{0, 0}` | USD per 1M tokens |
+| `default_price` | `{in, out}` | `{0, 0}` | USD per 1M tokens; zero prices nothing (section 8) |
 | `decide.yes` / `decide.no` | number | `0.8` / `0.2` | bands |
 | `defaults.text` `.image` `.video` `.decision` | profile name | none | |
 | `profiles.NAME` | profile | | see below |
@@ -899,6 +935,15 @@ Windows) to append and to read the total. Check the total before each LLM turn a
 generation; over either limit is exit 4. The limits are written once, in the first line of
 the ledger, by the top run: `{"limits":{"tokens":1000000,"usd":null}}`.
 
+`null` is no limit. The file is created, limits line first, when the first turn is about to
+start, so a call that never reaches a model leaves none. A call that cannot create, lock or
+write the ledger does not run unmetered: it stops with exit 5 before the model is asked. A
+total at the limit leaves no room for a new turn; a turn that ends over the limit stops the
+run before its tools run (section 8). `call` is the call that spent the line and `parent` the
+call that started that one (empty at the top). Nothing deletes a ledger when a run ends,
+because a detached child or a run resumed after approval may still write to it; a run that
+starts deletes the ledgers that nothing has written to for `audit.keep_days` days.
+
 ### 16.7 Token counts
 
 - Metered: prompt plus completion tokens, where prompt counts the cached part on both wires:
@@ -906,8 +951,14 @@ the ledger, by the top run: `{"limits":{"tokens":1000000,"usd":null}}`.
   `PromptTokens` leaves the cache out there; section 15). `usage.in` is that prompt count,
   `usage.cached` the cache-read part, and `usage.total` is `in + out`.
 - Unmetered (provider reports zero): `ceil(utf8_bytes / 4)` of everything sent in the turn
-  plus everything received, `estimated: true`. Today `budget.go` skips the check when usage
-  is zero; that special case is removed.
+  plus everything received, `estimated: true`; a provider is never counted as zero. Sent is
+  the JSON of the messages and the tool definitions the turn carries, plus the system prompt
+  where the wire carries it outside the messages (Anthropic); the framing an adapter wraps
+  around a request is not counted. Received is the text of the reply and the names and
+  arguments of its tool calls. A turn is charged for what it sent when it ends, and for what
+  it received when the transcript shows it: at the next turn, or, for the last turn, from the
+  final text. (A streamed reply is not shown to the hooks, so the transcript is the one way
+  to see it that works on every path.) A run is stopped by an estimate as by a count.
 - Media: provider-reported tokens if present, else the profile's `cost` times the unit count
   (1 per image; seconds for video), else 0 with a warning in the audit record.
 
@@ -928,7 +979,8 @@ A failed call adds `"error":"..."`, the reason in one line. A `tool_calls` entry
 failed tool said), all with secrets scrubbed. `status` is `ok`, `error`, `incomplete`,
 `denied` or `pending`. For `decide`, `data` is
 `{"answer":"yes|no|unsure","probability":0.93,"calibrated":true}`, or the pick, ranking or
-filtered list. `usd_source` is `reported`, `hook`, `profile`, `default` or `none`.
+filtered list. `usd_source` is `reported`, `hook`, `profile`, `default` or `none`: the source of the last
+turn that was priced.
 `--stream` emits NDJSON events `text` (`{"type":"text","delta":"..."}`), `tool_call`,
 `tool_result`, `denied` and `pending`, and ends with one more line. For status `ok`,
 `incomplete`, `denied` or `pending` that line is `{"type":"done","result":{...}}`; when the call
@@ -968,17 +1020,24 @@ One JSONL line per call:
 ```
 
 `decision` is `allow`, `deny` or `ask`. `prompt` and `answer` are added only with
-`audit.content: true`. When a profile's `fallback` was followed, the record names the profile
+`audit.content: true`. `warnings`, a list of one-line strings, is added only when something
+went wrong that did not stop the call: a price hook that failed, a media generation with no
+cost. It is how section 8 and 16.7 "record the failure in the audit log". When a profile's `fallback` was followed, the record names the profile
 that answered and adds `"fallback_attempts":[{"profile","model","error"}]`, one entry for each
 profile that failed first (all of them when none answered). Keep today's secret and base64
 scrubbing; an attachment appears as its name and MIME type, never its bytes.
 
 ### 16.11 Price hook
 
-Input on stdin: `{"provider","model","does","profile","url"}`. Output on stdout:
-`{"in","out","cached"}` or `{"unit"}`. Timeout 5s. Run with a clean environment plus `PATH`
-and `HOME`. Cache key is `provider|model|does`; cache file `cache/prices.json` maps key to
-`{rates, fetched_at}`.
+`price_hook` is an absolute path, or one that starts with `~/`. It is run as given and never
+looked up on `PATH`; any other value is exit 3 when the config is read. Input on stdin is one
+JSON object: `{"provider","model","does","profile","url"}`, where `url` is the profile's `url`
+as written (empty for a default endpoint). Output on stdout is one JSON object of at most 64
+KB: `{"in","out","cached"}` for text and decision models (`in` and `out` required, `cached`
+optional) or `{"unit"}` for image and video, all non-negative numbers. Timeout 5s. Run with a
+clean environment plus `PATH` and `HOME`. Cache key is `provider|model|does`; cache file
+`cache/prices.json` maps key to `{rates, fetched_at}`. An answer of all zeros is cached and is
+not a price, so the next step applies. A failure is not cached.
 
 ### 16.12 `askx serve`
 
@@ -1009,7 +1068,14 @@ func (c *Client) Decline(ctx context.Context, session, requestID, reason string)
 // Options: Home, Workdir, Agent, Profile, Model, Tools, Budget, BudgetUSD, Approve,
 // Session, Schema, File, Attach, Out, System, OnEvent, OnApproval, Price,
 // Pick, Rank, Filter.
+
+type Model struct{ Provider, Model, Does, Profile, URL string }
+type Rates struct{ In, Out, Cached, Unit float64 } // USD per 1M tokens, or per image or second
+func Price(fn func(Model) (Rates, bool)) Option    // in place of the price hook, same cache
 ```
+
+`Price` returns false for a model it cannot price, which falls through to the profile's price.
+A `Cached` of 0 means the `In` rate; zero rates are not a price (section 8).
 
 `Result` is the object in 16.8. `Ask` always returns the `Result`; its error wraps the sentinel
 of the exit code (`ErrUsage` for 2, `ErrConfig` for 3, `ErrIncomplete` for 4, `ErrIO` for 5,

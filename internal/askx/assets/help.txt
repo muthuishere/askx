@@ -4,14 +4,14 @@ USAGE
   askx [flags] [@AGENT] PROMPT...        one call; @AGENT runs an agent
   askx init                              find local servers, agent CLIs and key variables; write askx.yaml
   askx doctor                            check every profile without calling a provider
-  askx config [get KEY | set KEY VALUE]  show or change askx.yaml
+  askx config [get KEY | set KEY VALUE | price [--refresh]]   show or change askx.yaml; show prices
   askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME
   askx agent list | add NAME | show NAME | remove NAME | export [--dir D]
   askx session list | show ID | rewind | drop | branch | backups | restore | delete ID
   askx audit [list | show RUN_ID]
   askx install | uninstall               the skill and exported agents into every detected host
   askx help [TOPIC] | version
-  topics: output tools permissions profiles agents config audit exit
+  topics: output tools permissions profiles agents budget config audit exit
 
 FLAGS
   -p NAME            profile
@@ -112,11 +112,35 @@ AGENTS
   OpenCode that run askx @NAME. Without --dir they go to each installed host and cover the
   global agents; with --dir they cover the agents visible from here, and the path picks the format.
 
+BUDGET
+  Tokens are the recommended budget: askx --budget 200k "..."   USD is optional: --budget '$0.50'.
+  The default is 1m tokens per run, covering every call nested under it; none is no limit. A
+  profile or an agent may lower the budget, never raise it. Reaching a limit stops the run with
+  exit 4 and keeps the usage so far.
+  Metered backends use the counts the provider reports. A backend that reports none (agent CLIs,
+  ACP, native Devin) is estimated, ceil(bytes / 4) of what was sent and received, and marked
+  usage.estimated. An external CLI's own tool turns are not seen, so its estimate can undercount.
+  Every call of a run tree appends to $ASKX_HOME/runs/RUN_ID.ledger under a file lock, and the
+  total is checked before each turn. A call that cannot write it stops with exit 5.
+  USD needs prices; askx ships none. A call is priced by the first of: the cost the provider
+  reported for it, the price hook, the profile's price, default_price. A rate of zero is not a
+  price, so a profile with none cannot run under a USD limit (exit 3, nothing is sent).
+    default_price: {in: 3, out: 15}              USD per 1M tokens
+    profiles: {claude: {..., price: {in: 3, out: 15, cached: 0.3}}, fal: {..., price: {unit: 0.04}}}
+    price_hook: ~/.config/askx/price.sh          global config only; price_ttl: 24h
+  The hook reads {"provider","model","does","profile","url"} on stdin and prints {"in","out","cached"}
+  (cached optional) or {"unit"}: USD per 1M tokens, or per image or second. It has 5 seconds and
+  runs with PATH and HOME only. Answers are cached per provider, model and type in cache/prices.json;
+  a hook that fails falls back to the last answer, else the profile's price, and the failure is
+  written to the audit record. askx config price shows the cache and where each rate came from;
+  --refresh clears the cache. The result has usd and usd_source (reported, hook, profile, default
+  or none).
+
 CONFIG
   $ASKX_HOME/askx.yaml (default ~/.config/askx, mode 0600). askx config shows every setting with
   its default; config set KEY VALUE changes one (dotted keys: budget.tokens, defaults.text).
     budget: {tokens: 1m, usd: none}   approve: deny   tools: standard   depth: 3
-    deny_list: on   guard: off   audit: {content: false, keep_days: 30}
+    deny_list: on   guard: off   audit: {content: false, keep_days: 30}   price_ttl: 24h
   Unknown keys are an error (exit 3) that names the key. Precedence: flag, agent, profile, global.
   A profiles.yaml from an older askx is not read; run askx init.
 
@@ -133,4 +157,4 @@ EXIT
   7 needs approval   8 decide: no   9 decide: unsure
 
 FILES
-  $ASKX_HOME: askx.yaml, agents/, sessions/, audit/        project: .askx/agents/
+  $ASKX_HOME: askx.yaml, agents/, sessions/, audit/, runs/ (ledgers), cache/ (prices)   project: .askx/agents/

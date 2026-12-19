@@ -663,14 +663,6 @@ func TestS16_2_Budget_ANoneBudgetIsNoLimit(t *testing.T) {
 	}
 }
 
-func TestS16_0_Budget_UsdIsRefusedUntilPricesExist(t *testing.T) {
-	e := newEnv(t)
-	llm := e.mock("m", testkit.OpenAI, say("x"))
-	if r, _ := e.ask("", "--budget", "$0.50", "hi"); r.ExitCode != ExitConfig || llm.Hits() != 0 {
-		t.Fatalf("%+v", r)
-	}
-}
-
 func TestS12_Exit_AStreamingRunWithAnImageIsExit2(t *testing.T) {
 	e := newEnv(t)
 	llm := e.mock("m", testkit.OpenAI, say("x"))

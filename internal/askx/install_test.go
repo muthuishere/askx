@@ -48,7 +48,7 @@ func TestS17_Skill_CopiesMatch(t *testing.T) {
 }
 
 func TestS16_0_Help_TopicsExist(t *testing.T) {
-	for _, tp := range []string{"output", "tools", "permissions", "profiles", "agents", "config", "audit", "exit"} {
+	for _, tp := range []string{"output", "tools", "permissions", "profiles", "agents", "budget", "config", "audit", "exit"} {
 		if s, ok := helpTopic(tp); !ok || len(s) < 20 {
 			t.Errorf("help %s missing", tp)
 		}

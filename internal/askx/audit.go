@@ -43,8 +43,9 @@ type Record struct {
 	Approvals  []Approval `json:"approvals"`
 	Files      []string   `json:"files"`
 	Error      string     `json:"error"`
-	Prompt     string     `json:"prompt,omitempty"` // only with audit.content
-	Answer     string     `json:"answer,omitempty"` // only with audit.content
+	Warnings   []string   `json:"warnings,omitempty"` // price hook failures, a missing media cost
+	Prompt     string     `json:"prompt,omitempty"`   // only with audit.content
+	Answer     string     `json:"answer,omitempty"`   // only with audit.content
 
 	FallbackAttempts []FallbackAttempt `json:"fallback_attempts,omitempty"`
 }

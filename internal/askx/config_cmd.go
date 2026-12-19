@@ -62,7 +62,7 @@ func configCmd(args []string, o IO) int {
 		}
 		return out(o, map[string]any{"status": "ok", "key": args[1], "value": args[2]})
 	case "price":
-		return fail(o, ExitUsage, "askx config price is not built yet")
+		return priceCmd(args[1:], o, h, cfg)
 	}
 	return fail(o, ExitUsage, "unknown: askx config %s (get|set|price)", args[0])
 }

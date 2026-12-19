@@ -31,8 +31,10 @@ type run struct {
 	agent    *Agent // the agent called with @name, nil without one
 	input    promptInput
 	schema   *loadedSchema
-	outPath  string // absolute -o path, empty without -o
-	tokens   int64  // token limit of the whole call; 0 means none
+	outPath  string  // absolute -o path, empty without -o
+	tokens   int64   // token limit of the whole call; 0 means none
+	usdLimit float64 // USD limit of the whole call; 0 means none
+	pricer   *pricer
 	provider string
 	tools    string
 	approve  string
@@ -54,7 +56,7 @@ func (c *Client) ask(ctx context.Context, o *callOpts) *Result {
 	}
 	r := &run{cfg: c.cfg, o: o, start: time.Now(), changed: map[string]bool{}}
 	r.res = &Result{Type: DoesText, Session: o.session, RunID: newID(), CallID: newID()}
-	r.meter = newMeter("", 0)
+	r.meter = newMeter(meterConfig{})
 	r.exec(ctx)
 	return r.finish()
 }
@@ -107,6 +109,9 @@ func (r *run) finish() *Result {
 		Type: res.Type, Tools: r.tools, Approve: r.approve, DurationMs: res.DurationMs, Status: res.Status,
 		Exit: res.ExitCode, Turns: res.Turns, Usage: res.Usage, USD: res.USD, USDSource: res.USDSource,
 		ToolCalls: res.ToolCalls, Files: res.Files, Error: res.Error, FallbackAttempts: attempts,
+	}
+	if r.pricer != nil {
+		rec.Warnings = r.pricer.warnings()
 	}
 	if r.cfg.auditContent() {
 		rec.Prompt = r.input.auditPrompt()
@@ -212,14 +217,20 @@ func (r *run) exec(ctx context.Context) {
 	if o.budgetUSD.set {
 		usd = o.budgetUSD
 	}
-	if usd.set && !usd.none {
-		r.fail(ExitConfig, "a USD budget needs prices, which this build does not read yet; use a token budget")
-		return
-	}
+	lim := ledgerLimits{}
 	if !tok.none {
 		r.tokens = int64(tok.n)
+		lim.Tokens = &r.tokens
 	}
-	r.meter = newMeter("", r.tokens)
+	if usd.set && !usd.none {
+		r.usdLimit = usd.n
+		lim.USD = &r.usdLimit
+	}
+	r.pricer = newPricer(o.home, cfg, o.env, o.price)
+	r.meter = newMeter(meterConfig{
+		home: o.home, runID: res.RunID, call: res.CallID, tokens: r.tokens, usd: r.usdLimit,
+		limits: lim, keepDays: cfg.auditKeepDays(),
+	})
 
 	// paths and the schema: the flag, else the agent's
 	r.outPath = r.expand(o.out)
@@ -265,6 +276,17 @@ func (r *run) exec(ctx context.Context) {
 		return
 	}
 
+	// A USD limit can only hold a call that can be priced. Nothing is counted as free, so a
+	// profile with no price is refused before it spends anything.
+	if r.usdLimit > 0 {
+		for i, pn := range chain {
+			if _, src := r.pricer.resolve(ctx, r.modelOf(pn, i == 0), cfg.Profiles[pn]); src == SourceNone {
+				r.fail(ExitConfig, "profile %q has no price, and a USD budget needs one: set profiles.%s.price, default_price or price_hook (or use a token budget)", pn, pn)
+				return
+			}
+		}
+	}
+
 	for i, pn := range chain {
 		last := i == len(chain)-1
 		code, model, msg := r.attempt(ctx, pn, i == 0)
@@ -279,6 +301,16 @@ func (r *run) exec(ctx context.Context) {
 		r.attempts = append(r.attempts, FallbackAttempt{Profile: pn, Model: model, Error: msg})
 		r.resetAttempt()
 	}
+}
+
+// modelOf names what a profile of the chain is about to call, for pricing it.
+func (r *run) modelOf(name string, primary bool) Model {
+	p := r.cfg.Profiles[name]
+	model := backendOf(p, r.lookup).Model
+	if m := r.modelFor(name, primary); m != "" {
+		model = r.expand(m)
+	}
+	return Model{Provider: p.Provider, Model: model, Does: p.Does, Profile: name, URL: r.expand(p.URL)}
 }
 
 // resetAttempt clears what a failed attempt recorded, before the next profile in the chain runs.
@@ -303,7 +335,6 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	}
 	model = b.Model
 	res.Model = b.Model
-	r.meter.setWire(b.Style)
 
 	tools := r.toolsFor(&p)
 	r.tools = tools
@@ -363,7 +394,10 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		return nil, errPolicyDenied
 	}
 	hooks := &tn.Hooks{
-		AfterLLM: func(_ context.Context, _ tn.AfterLLMEvent) error { return r.meter.afterLLM() },
+		BeforeLLM: func(_ context.Context, ev tn.BeforeLLMEvent) (*tn.LLMOverride, error) {
+			return nil, r.meter.beforeLLM(ev)
+		},
+		AfterLLM: func(_ context.Context, ev tn.AfterLLMEvent) error { return r.meter.afterLLM(ev) },
 		BeforeTool: func(_ context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
 			if isDestructive(ev) {
 				r.mu.Lock()
@@ -423,6 +457,8 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	if r.schema != nil {
 		sys += "\n\n" + r.schema.systemInstruction()
 	}
+	rates, source := r.pricer.resolve(ctx, r.modelOf(name, primary), &p)
+	r.meter.setAttempt(b.Style, sys, rates, source)
 
 	var store tn.ConversationStore
 	if o.session != "" {
@@ -534,6 +570,10 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		rr, err = runClientInput(ctx, client, r.input, tk, o.session)
 	}
 	res.Turns, res.Usage = r.meter.settle(rr)
+	res.USD, res.USDSource = r.meter.cost()
+	if f := r.meter.failure(); f != nil {
+		return ExitIO, model, "budget ledger: " + f.Error()
+	}
 
 	r.mu.Lock()
 	dn := append([]Denial{}, r.denied...)
@@ -571,6 +611,10 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 				r2, rerr = client.Run(ctx, rp, nil)
 			}
 			res.Turns, res.Usage = r.meter.settle(r2)
+			res.USD, res.USDSource = r.meter.cost()
+			if f := r.meter.failure(); f != nil {
+				return ExitIO, model, "budget ledger: " + f.Error()
+			}
 			if errors.Is(rerr, errBudgetExceeded) || r.meter.stoppedReason() != "" {
 				return ExitIncomplete, model, r.meter.stoppedReason()
 			}

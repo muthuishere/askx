@@ -26,6 +26,7 @@ type callOpts struct {
 
 	budgetTokens limit // a limit given for this call; not set means the config decides
 	budgetUSD    limit
+	price        func(Model) (Rates, bool) // stands in for the price hook
 
 	files  []string
 	attach []string // an image or PDF as path, URL, data: URI, - or b64:FILE
@@ -78,6 +79,10 @@ func WithBudget(tokens int64) Option {
 func WithBudgetUSD(usd float64) Option {
 	return func(o *callOpts) { o.budgetUSD = limit{set: true, n: usd} }
 }
+
+// WithPrice gives the price of a model in place of the price hook: the same answer, cached the
+// same way. It returns false for a model it cannot price.
+func WithPrice(fn func(Model) (Rates, bool)) Option { return func(o *callOpts) { o.price = fn } }
 
 // WithApprove sets the approval mode: deny, ask or bypass.
 func WithApprove(mode string) Option { return func(o *callOpts) { o.approve = mode } }

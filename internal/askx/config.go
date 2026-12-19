@@ -322,6 +322,9 @@ func (c *Config) validate() error {
 	if _, err := parseDuration(c.PriceTTL); err != nil {
 		return fmt.Errorf("price_ttl: %v", err)
 	}
+	if c.PriceHook != "" && !hookPathOK(c.PriceHook) {
+		return fmt.Errorf("price_hook: %q must be an absolute path or start with ~/ (the hook is run as given, never looked up on PATH)", c.PriceHook)
+	}
 	if c.Depth != nil && *c.Depth < 0 {
 		return fmt.Errorf("depth: must be 0 or more")
 	}
