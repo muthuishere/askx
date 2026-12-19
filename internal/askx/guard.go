@@ -35,7 +35,7 @@ func (r *run) newGuard(ctx context.Context, tk *tn.Toolkit) (*guard, error) {
 	if name == "" {
 		return nil, fmt.Errorf("guard: on needs defaults.decision, the profile that rates each tool call (askx config set defaults.decision NAME)")
 	}
-	ds, err := r.decisionSource(ctx, name)
+	ds, err := r.decisionSource(ctx, name, "", false)
 	if err != nil {
 		return nil, fmt.Errorf("guard: %v", err)
 	}
@@ -68,7 +68,7 @@ func (g *guard) check(ctx context.Context, ev tn.BeforeToolEvent) (guardVerdict,
 	if g.ds.reportsTokens {
 		in, out, reported := used.get()
 		sent := jsonSize(call.Arguments) + int64(len(call.Name)+len(call.Description))
-		if err := r.meter.chargeDecision(in, out, reported, sent, g.ds.rates, g.ds.source); err != nil {
+		if err := r.meter.chargeDecision(decisionCharge{in: in, out: out, reported: reported, sent: sent}, g.ds.rates, g.ds.source); err != nil {
 			return guardVerdict{}, err
 		}
 	} else if err := r.meter.room(false); err != nil { // a call of its own was charged: is there room still?

@@ -99,8 +99,35 @@ end), so askx applies `Thresholds` itself and does not use those helpers for `de
 
 A `does: decision` profile names a classifier backend: `typesafe`, `openrouter`,
 `cloudflare`, `vercel`, `openai` or `custom`. `defaults.decision` may also point at a text
-profile; askx then gets the answer shape through a schema. That path is uncalibrated (the
-probabilities are not real), and the result says so with `calibrated: false`.
+profile, and `-p` may name one; askx then gets the answer shape through a schema. That path is
+uncalibrated (the probabilities are not real), and the result says so with `calibrated: false`.
+
+How the four forms are called:
+
+- The prompt is the question. `-f` files and text piped in are what it is about, except for
+  `--filter`, where they are the items, one per line (blank lines are skipped). With no prompt,
+  text piped in is the question; `--filter` always needs a prompt.
+- `--pick A,B` takes at least two distinct options and `--rank A,B` at least two distinct
+  items. A name that is a file in the working directory stands for the text of the file (read as
+  `-f` reads it); any other name stands for itself. A ranking rates each item on a fixed scale
+  of five levels, from "does not fit what the question asks for at all" to "fits it
+  completely", and prints the items best fit first; items with equal scores keep the order
+  given.
+- A pick is **sure** when its confidence is 0.6 or more and its probabilities are not flat
+  (ToolNexus's `Thresholds` do not demote a flat pick, so askx reads `NearUniform` itself). A
+  pick that is not sure prints `unsure`, exits 9, and keeps its best guess in `data`. A ranking
+  and a filter exit 0. A filter keeps the items that are yes: a no and an unsure are both
+  dropped, and `data` says which each was.
+- At most one of `--pick`, `--rank` and `--filter`. Images and PDFs are refused (exit 2): a
+  decision reads text. `--session`, `--schema` and `--system` are exit 2, because a decision
+  has no conversation, answer shape or system prompt of its own; `--tools` and `--approve` are
+  accepted and do nothing, because a decision has no tools.
+- Each item is a question to the classifier, so a ranking or filter takes at most 1,000 items
+  and a pick at most 255 options (ToolNexus's limit), at most 16 questions are in flight, each
+  answer is counted in the budget as it arrives, and a spent budget stops the rest (exit 4).
+  Any one question that fails fails the call (exit 1), naming the item by its number.
+- An agent that does `decision` is called as `askx @NAME "..."` (a yes or no) or `askx decide
+  [flags] @NAME "..."`. Its body is the role of the classifier.
 
 ### Media
 
@@ -525,7 +552,8 @@ One client holds config, budget, policy and the price function, so nested calls 
 | 9 | `decide`: unsure |
 
 0 to 6 are unchanged from today. `if askx decide ...; then` is true only for yes; no, unsure
-and errors all fall to the else branch, and the code says which.
+and errors all fall to the else branch, and the code says which. A `--pick` that is not sure is
+9; a ranking and a filter are 0 (an empty filter is 0 with nothing printed).
 
 ## 13. Tests
 
@@ -653,14 +681,24 @@ Decisions taken while building, each the safer reading of the text above:
 | The deny list when an approved call runs | Checked again, because the pending file may have been edited and the list is the one rule nobody can waive. |
 | The guard under `bypass` | It raises there too (section 9): turning it on is the choice to be asked. Where nobody can answer, an ask is a denial. |
 | `guard: on` without `defaults.decision` | Exit 3 when the config is read, naming the key, so `config set guard on` fails until a decision profile is set. |
-| The key of a decision profile | Read from the process environment by name, as ToolNexus's classifier reads it, so a key that is only in askx's `.env` is not found: exit 3 before any call, naming the variable. |
+| The key of a decision profile | Read from the process environment by name, as ToolNexus's classifier reads it, so a key that is only in askx's `.env` is not found: exit 3 before any call, naming the variable. `askx doctor` and `profile test` look in the same place, so they never call a profile healthy that a call would refuse. |
 | A guard check on a text profile | A nested `tools: none` call under a schema, a child of the call it rates (its own audit record, depth plus one), so it needs room in `depth`; its answer is not calibrated. A check that cannot run is a denial. |
 | A profile that fails its checks (a `cli`, `acp` or `claude-acp` with no `command`) | `profile add` and every command that loads the config refuse it with exit 3, naming the key. |
 | How far up the walk for project agents goes | To the first directory with a `.git`, or the home directory (16.1). Less reach than "to the root". |
 | Which agents `agent export` and `install` write into the person's own host directories | The global ones. A project agent is exported only with `--dir`, into the directory named (16.0). |
 | `agent add` and `agent remove` on project agents | Not built: they write only global agents. A command that a model can run does not plant files in a repository. |
 | A word starting with `@` that is not an agent name | Exit 2 (16.0), not a prompt. |
-| An agent whose `does` is not `text`, before the milestone that builds that type | Exit 2 "cannot run yet". Replaced when decision (M6) and image and video (M7) are built. |
+| An agent whose `does` is `image` or `video`, before the milestone that builds those types | Exit 2 "cannot run yet". Replaced when image and video (M7) are built. |
+| `askx decide @AGENT` | Built, for a `does: decision` agent only (a text agent is exit 2), because the library has `Decide` with `Agent` and `Pick` together and the CLI has no other way to pick with an agent (16.0). |
+| What a name given to `--pick` or `--rank` stands for | A name that is a regular file in the working directory stands for its text, read as `-f` reads it (an image, a PDF or a file that is not text is exit 2); any other name stands for itself. A choice question tells its options apart only by their descriptions, so a plain name is described as `Pick "NAME": it is the answer.` and not left as its own id (ToolNexus warns that such a choice ranks at chance). |
+| How many items a decision takes | At most 1,000 for `--rank` and `--filter`, 255 for `--pick` (ToolNexus's limit), at least two distinct for `--pick` and `--rank`. Each item is a call, so the cap is the number of calls one command can make; the budget stops a run sooner. Less spend over convenience. |
+| When a pick is sure | Confidence of 0.6 or more (ToolNexus's `Thresholds`) and probabilities that are not flat (`NearUniform`, which `Thresholds` ignores). Anything else is exit 9 with the best guess in `data`, never a pick presented as certain. |
+| What a filter keeps | The items that band as yes. A no and an unsure are both dropped; `data.items` says which each was, so a script that wants the unsure ones can have them. |
+| What `-f` and stdin are to a decision | What the question is about, except for `--filter`, where they are the items. With no prompt words, text piped in is the question. A decision attachment (`-f` image or PDF, `Attach`, `Media`) is exit 2. |
+| `--session`, `--schema` and `--system` on a decision | Exit 2. A decision has no conversation, no answer shape of its own to validate and no system prompt to replace: its role is the body of the decision agent. `--tools` and `--approve` are accepted and ignored (section 6). |
+| A decision agent's `schema` | Not used: a decision answers in the shape of its question. The audit record has a warning saying so, so it does not look as if it were applied. |
+| How a ranking and a filter are run | askx runs its own fan-out of at most 16 questions in flight (the bound `EvaluateBatch` has) and counts each answer as it arrives, because `EvaluateBatch` returns only when all are done and could not stop a spent budget; the answers are still checked fail closed with `ValidateDecision`. In-flight answers are still counted when one stops the run, so a call can pass its limit by at most 16 questions. |
+| A decision on a text profile | One nested `tools: none` call per question, under a schema in the shape of the question, joined to the run of the decision (depth plus one, so it needs room in `depth`, and exit 4 when it has none). Its tokens, turns and cost are adopted into the decision's own result and record, and it writes no audit record of its own; a guard check on a text profile keeps its record (above). Not calibrated. |
 | A rate of zero as a price | Not a price (section 8): a USD limit with only zeros to price a profile by is exit 3, so a placeholder cannot make a call free. To run a free local model, run without a USD limit. |
 | A USD limit and a profile no step prices | Exit 3 before any call, even where the provider would report a cost on the reply. Less spend over convenience. |
 | The ledger cannot be created, locked or written | The call does not run unmetered: exit 5 before the model is asked (16.6). |
@@ -757,7 +795,8 @@ What askx relies on:
 - The static mode answers only from recordings, matched on the exact questions and state. A
   request with no recording is an error, and nothing touches the network.
 - A batch returns one decision per state, in order, with at most 16 in flight. One failure
-  fails the batch and names the state.
+  fails the batch and names the state. askx keeps the bound and runs the fan-out itself, so
+  each answer can be charged as it arrives (section 14).
 - `Calibrated` is true unless the backend, or a custom evaluator, says otherwise.
 
 **On top of the classifier.** `Ask` (banded answers), `Gate` and `Policy` (rules over answers;
@@ -785,7 +824,7 @@ Names here are final. Use them as written.
 ### 16.0 Commands and flags
 
 ```
-askx [flags] [@AGENT] PROMPT          askx decide [flags] PROMPT
+askx [flags] [@AGENT] PROMPT          askx decide [flags] [@AGENT] PROMPT
 askx init | doctor | version | help [TOPIC]
 askx config [get KEY | set KEY VALUE | price [--refresh]]
 askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME
@@ -812,7 +851,7 @@ askx install | uninstall              the skill and exported agents into detecte
 | `--workdir DIR` | working directory for tools |
 | `--json` | print the object in 16.8 |
 | `--stream` | NDJSON events |
-| `--pick A,B` `--rank A,B` `--filter` | `decide` only |
+| `--pick A,B` `--rank A,B` `--filter` | `decide` only; at most one (section 3) |
 
 Prompt text also comes from stdin when piped. Session subcommands other than `approve` and
 `decline` keep today's behaviour. Nothing else is a command or a flag.
@@ -840,6 +879,15 @@ Details the table does not show:
   keeps the ones it stopped with). The exit code is that of the run that was continued, so one
   that needs another approval is exit 7 with a new request. A name ending in `.pending` is not a
   session (16.1): every other session subcommand refuses it with exit 2.
+- `askx decide` takes the flags of an ask. `--session`, `--schema` and `--system` are exit 2;
+  `--tools` and `--approve` are accepted and have no effect; `-f` and stdin are what the
+  question is about, or the items of `--filter` (section 3). It prints the answer word (`yes`,
+  `no` or `unsure`; the pick, which is `unsure` when not sure; the items of a ranking or a
+  filter, one per line) and exits 0, 8 or 9 (section 12); with `--json` it prints the object of
+  16.8, with `--stream` one `done` line. `-o PATH` writes the printed answer to the file.
+  `--pick` and `--rank` take a comma-separated list, and each may be given more than once.
+  `askx profile test NAME` of a decision profile asks one yes-or-no question and says the profile
+  works when it answers yes, no or unsure.
 - `askx init` takes no argument, adds what it finds and never overwrites a profile.
   `askx doctor` checks every profile without calling a provider; `profile test NAME` checks one
   and makes one live call.
@@ -954,7 +1002,7 @@ Unknown keys are an error (exit 3) naming the key. Precedence is flag, agent, pr
 | text | `devin-acp`, `opencode-acp`, `freehand-acp`, `grok-acp`, `claude-acp`, `copilot-acp`, `acp` | style `acp` plus preset; `claude-acp`, `copilot-acp` and `acp` take `command` and `args` |
 | image, video | `openai`, `openrouter` (image only), `fal`, `a2e`, `grok-cli`, `codex-cli`, `agy-cli` | ToolNexus media clients and CLI styles |
 | decision | `typesafe`, `openrouter`, `cloudflare`, `vercel`, `openai`, `custom` | ToolNexus classifier backends |
-| decision | any text profile named in `defaults.decision` | schema fallback, `calibrated: false` |
+| decision | any text profile named in `defaults.decision` or with `-p` | schema fallback, `calibrated: false` |
 
 Keep the existing adapter code for each text provider; only the naming and config change.
 
@@ -1093,9 +1141,15 @@ A failed call adds `"error":"..."`, the reason in one line. A `tool_calls` entry
 failed tool said), all with secrets scrubbed. `status` is `ok`, `error`, `incomplete`,
 `denied` or `pending`. A call that ends `pending` (exit 7) prints this object on stdout whether or
 not `--json` is given, with the request in `pending` as `{id, kind, prompt, data}` (secrets
-scrubbed), and says on stderr which commands answer it. For `decide`, `data` is
-`{"answer":"yes|no|unsure","probability":0.93,"calibrated":true}`, or the pick, ranking or
-filtered list. `usd_source` is `reported`, `hook`, `profile`, `default` or `none`: the source of the last
+scrubbed), and says on stderr which commands answer it. For `decide`, `type` is `decision`, `answer` is what is printed (section 3), and `data` is, for a yes or no,
+`{"answer":"yes|no|unsure","probability":0.93,"calibrated":true}`; for `--pick`
+`{"pick":"b.patch","probability":0.71,"probabilities":{"a.patch":0.29,"b.patch":0.71},"confidence":0.71,"sure":true,"calibrated":true}`
+(`pick` is the best guess even when `sure` is false); for `--rank`
+`{"ranking":[{"item":"bug2","score":3.6},{"item":"bug3","score":2.2}],"calibrated":true}` (best
+first, `score` from 0 to 4); for `--filter`
+`{"kept":["a","d"],"items":[{"item":"a","probability":0.95,"answer":"yes"}],"calibrated":true}`
+(one entry in `items` for each item, in the order given). `calibrated` is true only when every
+answer was. `turns` is the number of questions asked, and `usage` and `usd` count all of them. `usd_source` is `reported`, `hook`, `profile`, `default` or `none`: the source of the last
 turn that was priced.
 `--stream` emits NDJSON events `text` (`{"type":"text","delta":"..."}`), `tool_call`,
 `tool_result`, `denied` and `pending`, and ends with one more line. For status `ok`,
@@ -1202,6 +1256,8 @@ func (c *Client) Decline(ctx context.Context, session, requestID, reason string,
 // Options: Home, Workdir, Agent, Profile, Model, Tools, Budget, BudgetUSD, Approve,
 // Session, Schema, File, Attach, Out, System, OnEvent, OnApproval, Price,
 // Pick, Rank, Filter.
+// Pick(options ...string), Rank(items ...string) and Filter() belong to Decide: Ask with one of
+// them is ErrUsage, and so is Decide with Session, Schema, System, Attach or Media.
 
 type PendingRequest struct {
 	ID, Kind, Prompt string
@@ -1224,7 +1280,8 @@ never stops for approval. `Approve` and `Decline` continue a run that stopped (`
 set, `ErrPending`); they take the options of `Ask`, because the continued run may stream, or need
 another approval, and its `Result` says so. `ErrPending` is the error of a run that stopped.
 
-`Result` is the object in 16.8. `Ask` always returns the `Result`; its error wraps the sentinel
+`Result` is the object in 16.8. A `Decide` that answers no (exit 8) or unsure (exit 9) returns the
+`Result` and a nil error: those are answers, and `Result.ExitCode` says which. `Ask` always returns the `Result`; its error wraps the sentinel
 of the exit code (`ErrUsage` for 2, `ErrConfig` for 3, `ErrIncomplete` for 4, `ErrIO` for 5,
 `ErrDenied` for 6, `ErrPending` for 7) so `errors.Is` works; exit 1 has no sentinel and its
 error carries the reason. `New` fails with `ErrConfig` when `askx.yaml` cannot be used. A

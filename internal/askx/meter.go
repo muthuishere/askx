@@ -181,28 +181,47 @@ func (m *meter) room(before bool) error {
 	return nil
 }
 
-// chargeDecision adds one decision call, a check of the risk guard, to the call's count and to
-// the ledger. rates price it as the decision profile is priced; a check the backend reported
-// nothing for is counted from what was sent and marked estimated.
-func (m *meter) chargeDecision(in, out int64, reported bool, sent int64, rates Rates, source string) error {
+// decisionCharge is what one call to a classifier cost: a check of the risk guard, or one
+// evaluation of a decide call.
+type decisionCharge struct {
+	in, out  int64
+	reported bool    // the classifier said what it used
+	usd      float64 // the cost it reported, 0 when it did not
+	sent     int64   // what was sent, in bytes: the estimate when nothing was reported
+	turn     bool    // counts as a turn of the call; a check of the guard does not
+}
+
+// chargeDecision adds one call to a classifier to the call's count and to the ledger. rates price
+// it as the decision profile is priced, after the cost the classifier reported, which is used as
+// it is; a call the backend reported no tokens for is counted from what was sent and marked
+// estimated.
+func (m *meter) chargeDecision(c decisionCharge, rates Rates, source string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.begin(); err != nil {
 		return m.fail(err)
 	}
-	estimated := !reported
+	in, out := c.in, c.out
+	estimated := !c.reported
 	if estimated {
-		in, out = ceilDiv(sent, 4), 0
+		in, out = ceilDiv(c.sent, 4), 0
 	}
 	m.in += in
 	m.out += out
 	m.estimated = m.estimated || estimated
+	if c.turn {
+		m.turns++
+	}
 	var usd float64
-	if source != SourceNone {
+	switch {
+	case c.usd > 0:
+		usd = c.usd
+		m.usdSource = SourceReported
+	case source != SourceNone:
 		usd = rates.tokenUSD(in, out, 0)
-		m.usd += usd
 		m.usdSource = source
 	}
+	m.usd += usd
 	st, err := m.led.add(ledgerEntry{Call: m.cfg.call, Parent: m.cfg.parent, Tokens: in + out, USD: usd, Estimated: estimated})
 	if err != nil {
 		return m.fail(err)
@@ -212,6 +231,22 @@ func (m *meter) chargeDecision(in, out int64, reported bool, sent int64, rates R
 		return errBudgetExceeded
 	}
 	return nil
+}
+
+// adopt counts what a call made for this one spent as this call's own: its turns, tokens and cost.
+// The ledger is not written again, because that call wrote it as it ran.
+func (m *meter) adopt(res *Result) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.turns += res.Turns
+	m.in += res.Usage.In
+	m.out += res.Usage.Out
+	m.cached += res.Usage.Cached
+	m.estimated = m.estimated || res.Usage.Estimated
+	if res.USDSource != "" && res.USDSource != SourceNone {
+		m.usd += res.USD
+		m.usdSource = res.USDSource
+	}
 }
 
 // onMetric is the ToolNexus metric callback: it keeps what the provider reported for the turn

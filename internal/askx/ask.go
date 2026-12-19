@@ -39,6 +39,11 @@ type run struct {
 	tools    string
 	approve  string
 
+	// a decision (decide.go): what it asks, and what to tell the audit record about it
+	decision bool
+	dc       *decideCall
+	warnings []string
+
 	// the run tree the call belongs to (spec section 16.5)
 	inh   inherited
 	depth int           // how deep this call is: 0 at the top
@@ -75,6 +80,9 @@ func (c *Client) ask(ctx context.Context, o *callOpts) *Result {
 	r := &run{cfg: c.cfg, o: o, start: time.Now(), changed: map[string]bool{}}
 	r.resetApproval()
 	r.res = &Result{Type: DoesText, Session: o.session, RunID: newID(), CallID: newID()}
+	if o.decide {
+		r.res.Type = DoesDecision
+	}
 	r.meter = newMeter(meterConfig{})
 	r.exec(ctx)
 	return r.finish()
@@ -83,6 +91,19 @@ func (c *Client) ask(ctx context.Context, o *callOpts) *Result {
 func (r *run) fail(code int, format string, a ...any) {
 	r.res.ExitCode = code
 	r.res.Error = fmt.Sprintf(format, a...)
+}
+
+// warn notes something for the audit record that did not stop the call.
+func (r *run) warn(format string, a ...any) {
+	msg := fmt.Sprintf(format, a...)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, w := range r.warnings {
+		if w == msg {
+			return
+		}
+	}
+	r.warnings = append(r.warnings, msg)
 }
 
 // emit sends one event to OnEvent, one at a time.
@@ -140,16 +161,19 @@ func (r *run) finish() *Result {
 	}
 	r.mu.Lock()
 	rec.Approvals = append([]Approval{}, r.approvals...)
+	rec.Warnings = append(rec.Warnings, r.warnings...)
 	r.mu.Unlock()
 	if r.pricer != nil {
-		rec.Warnings = r.pricer.warnings()
+		rec.Warnings = append(rec.Warnings, r.pricer.warnings()...)
 	}
 	if r.cfg.auditContent() {
 		rec.Prompt = r.input.auditPrompt()
 		rec.Answer = res.Answer
 	}
-	if err := writeAudit(r.o.home, r.cfg.auditKeepDays(), rec); err != nil && r.o.stderr != nil {
-		fmt.Fprintln(r.o.stderr, "askx: audit write failed:", err)
+	if !r.o.inner { // a call made for another is recorded by the call that made it
+		if err := writeAudit(r.o.home, r.cfg.auditKeepDays(), rec); err != nil && r.o.stderr != nil {
+			fmt.Fprintln(r.o.stderr, "askx: audit write failed:", err)
+		}
 	}
 
 	if r.o.onEvent != nil {
@@ -178,6 +202,20 @@ func (r *run) exec(ctx context.Context) {
 	o, cfg, res := r.o, r.cfg, r.res
 	r.lookup = envLookup(o.env, loadEnvFiles(o.env))
 
+	if !o.decide && (len(o.pick) > 0 || len(o.rank) > 0 || o.filter) {
+		r.fail(ExitUsage, "pick, rank and filter are for a decision: use Decide, or askx decide")
+		return
+	}
+	if o.decide && o.session != "" {
+		r.fail(ExitUsage, "a decision has no conversation: --session is for text calls")
+		return
+	}
+	if o.decide { // a bad combination of flags is known before any config is read
+		if _, err := o.decideMode(); err != nil {
+			r.fail(ExitUsage, "%v", err)
+			return
+		}
+	}
 	if o.tools != "" && !oneOf(o.tools, toolModes) {
 		r.fail(ExitUsage, "--tools takes %s, not %q", strings.Join(toolModes, ", "), o.tools)
 		return
@@ -254,14 +292,37 @@ func (r *run) exec(ctx context.Context) {
 		}
 		r.agent = e.Agent
 		res.Agent = e.Name
-		if r.agent.Does != DoesText {
+		switch {
+		case o.decide && r.agent.Does != DoesDecision:
+			r.fail(ExitUsage, "agent %q does %s: a decision is made by an agent that does decision", e.Name, r.agent.Does)
+			return
+		case r.agent.Does != DoesText && r.agent.Does != DoesDecision:
 			r.fail(ExitUsage, "agent %q does %s, which this build cannot run yet", e.Name, r.agent.Does)
 			return
 		}
 	}
-	name := firstNonEmpty(o.profile, r.agentProfile(), cfg.Defaults.Text)
+	r.decision = o.decide || r.agent != nil && r.agent.Does == DoesDecision
+	if r.decision {
+		res.Type = DoesDecision
+		switch {
+		case o.session != "":
+			r.fail(ExitUsage, "a decision has no conversation: --session is for text calls")
+			return
+		case o.schema != "":
+			r.fail(ExitUsage, "a decision has its own answer: --schema is for text calls")
+			return
+		case o.system != "":
+			r.fail(ExitUsage, "a decision has no system prompt to replace: --system is for text calls (the body of a decision agent is its role)")
+			return
+		}
+	}
+	defName, defKey := cfg.Defaults.Text, "defaults.text"
+	if r.decision {
+		defName, defKey = cfg.Defaults.Decision, "defaults.decision"
+	}
+	name := firstNonEmpty(o.profile, r.agentProfile(), defName)
 	if name == "" {
-		r.fail(ExitConfig, "no profile to use: pass -p NAME, or set a default with: askx config set defaults.text NAME (askx init finds one)")
+		r.fail(ExitConfig, "no profile to use: pass -p NAME, or set a default with: askx config set %s NAME (askx init finds one)", defKey)
 		return
 	}
 	chain, err := resolveFallbackChain(cfg, name)
@@ -274,7 +335,12 @@ func (r *run) exec(ctx context.Context) {
 		chain = chain[:1]
 	}
 	for _, pn := range chain {
-		if d := cfg.Profiles[pn].Does; d != DoesText {
+		d := cfg.Profiles[pn].Does
+		switch {
+		case r.decision && d != DoesDecision && d != DoesText:
+			r.fail(ExitConfig, "profile %q does %s; a decision is made by a decision profile or a text profile", pn, d)
+			return
+		case !r.decision && d != DoesText:
 			r.fail(ExitConfig, "profile %q does %s; this call is text", pn, d)
 			return
 		}
@@ -282,6 +348,9 @@ func (r *run) exec(ctx context.Context) {
 	primary := cfg.Profiles[chain[0]]
 	r.provider = primary.Provider
 	r.tools = r.toolsFor(primary)
+	if r.decision {
+		r.tools = ToolsNone // a decision has no tools (spec section 6)
+	}
 	if r.resume != nil && r.tools != ToolsStandard {
 		r.fail(ExitConfig, "session %s stopped in a run with standard tools, and profile %q now runs with tools %s: askx cannot carry it on", o.session, chain[0], r.tools)
 		return
@@ -355,6 +424,14 @@ func (r *run) exec(ctx context.Context) {
 	if schemaSpec == "" && r.agent != nil {
 		schemaSpec = r.agent.Schema
 	}
+	if r.decision {
+		// a decision answers in the shape of its question, so an agent's schema has nothing to
+		// validate; say so in the record rather than let it look as if it were applied
+		if schemaSpec != "" {
+			r.warn("the schema of agent %q was not used: a decision answers in the shape of its question", res.Agent)
+		}
+		schemaSpec = ""
+	}
 	sc, scErr := loadSchema(schemaSpec)
 	if scErr != nil {
 		r.fail(ExitConfig, "%v", scErr)
@@ -362,7 +439,15 @@ func (r *run) exec(ctx context.Context) {
 	}
 	r.schema = sc
 
-	if r.resume == nil { // a continued run has its prompt already, in the stored conversation
+	if r.decision {
+		dc, in, derr := r.readDecision()
+		if derr != nil {
+			code, msg := errCode(derr, ExitUsage)
+			r.fail(code, "%s", msg)
+			return
+		}
+		r.dc, r.input = dc, in
+	} else if r.resume == nil { // a continued run has its prompt already, in the stored conversation
 		files := make([]string, 0, len(o.files)+len(o.attach)+len(o.media))
 		for _, f := range o.files {
 			files = append(files, r.expand(f))
@@ -403,9 +488,15 @@ func (r *run) exec(ctx context.Context) {
 
 	for i, pn := range chain {
 		last := i == len(chain)-1
-		code, model, msg := r.attempt(ctx, pn, i == 0)
-		if code == ExitOK {
-			res.ExitCode = ExitOK
+		var code int
+		var model, msg string
+		if r.decision {
+			code, model, msg = r.decideAttempt(ctx, pn, i == 0)
+		} else {
+			code, model, msg = r.attempt(ctx, pn, i == 0)
+		}
+		if code == ExitOK || code == ExitNo || code == ExitUnsure { // a no and an unsure are answers
+			res.ExitCode = code
 			return
 		}
 		if code != ExitError || last {

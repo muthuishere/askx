@@ -71,7 +71,9 @@ func Main(args []string, o IO) int {
 			return sessionCmd(args[1:], o)
 		case "agent":
 			return agentCmd(args[1:], o)
-		case "decide", "serve":
+		case "decide":
+			return runCall(args[1:], o, true)
+		case "serve":
 			return fail(o, ExitUsage, "askx %s is not built yet", args[0])
 		case "help", "-h", "--help":
 			t := ""
@@ -94,17 +96,31 @@ func Main(args []string, o IO) int {
 			return ExitOK
 		}
 	}
-	return askCmd(args, o)
+	return runCall(args, o, false)
 }
 
-// askFlags are the flags of an ask (spec section 16.0). Nothing else is a flag.
+// listFlag is a flag that takes a comma-separated list. It can be given more than once.
+type listFlag struct{ items []string }
+
+func (l *listFlag) String() string { return strings.Join(l.items, ",") }
+
+func (l *listFlag) Set(s string) error {
+	for _, it := range strings.Split(s, ",") {
+		l.items = append(l.items, strings.TrimSpace(it))
+	}
+	return nil
+}
+
+// askFlags are the flags of an ask and of a decide (spec section 16.0). Nothing else is a flag.
 type askFlags struct {
 	profile, out, tools, budget, approve, session, schema, model, system, workdir string
 	files                                                                         multi
 	json, stream                                                                  bool
+	pick, rank                                                                    listFlag // decide only
+	filter                                                                        bool     // decide only
 }
 
-func askFlagSet(f *askFlags) *flag.FlagSet {
+func askFlagSet(f *askFlags, decide bool) *flag.FlagSet {
 	fs := flag.NewFlagSet("askx", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&f.profile, "p", "", "profile")
@@ -120,13 +136,18 @@ func askFlagSet(f *askFlags) *flag.FlagSet {
 	fs.StringVar(&f.workdir, "workdir", "", "working directory for tools")
 	fs.BoolVar(&f.json, "json", false, "print the result object")
 	fs.BoolVar(&f.stream, "stream", false, "print events as NDJSON")
+	if decide {
+		fs.Var(&f.pick, "pick", "choose one of these options (comma separated)")
+		fs.Var(&f.rank, "rank", "put these items in order (comma separated)")
+		fs.BoolVar(&f.filter, "filter", false, "keep the items that pass: the lines of -f files or stdin")
+	}
 	return fs
 }
 
-// askCmd is askx [flags] [@AGENT] PROMPT.
-func askCmd(args []string, o IO) int {
+// runCall is askx [flags] [@AGENT] PROMPT, and with decide, askx decide [flags] [@AGENT] PROMPT.
+func runCall(args []string, o IO, decide bool) int {
 	var f askFlags
-	fs := askFlagSet(&f)
+	fs := askFlagSet(&f, decide)
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -144,6 +165,7 @@ func askCmd(args []string, o IO) int {
 		tools: f.tools, approve: f.approve, session: f.session, schema: f.schema, out: f.out,
 		system: f.system, files: append([]string(nil), f.files...), media: o.media,
 		stdin: o.Stdin, stdinPiped: o.StdinPiped, stderr: o.Stderr,
+		decide: decide, pick: f.pick.items, rank: f.rank.items, filter: f.filter,
 	}
 	if f.stream {
 		co.onEvent = func(ev StreamEvent) { emitStreamEvent(o.Stdout, ev) }
@@ -154,7 +176,11 @@ func askCmd(args []string, o IO) int {
 
 	// the early failures answer in the same form as a finished call
 	early := func(code int, format string, a ...any) int {
-		res := &Result{Type: DoesText, Agent: co.agent, Profile: co.profile, Session: co.session, ExitCode: code,
+		typ := DoesText
+		if decide {
+			typ = DoesDecision
+		}
+		res := &Result{Type: typ, Agent: co.agent, Profile: co.profile, Session: co.session, ExitCode: code,
 			Status: statusFor(code), Error: fmt.Sprintf(format, a...), RunID: newID(), CallID: newID()}
 		res.normalize()
 		if f.stream {
@@ -210,11 +236,11 @@ func render(o IO, res *Result, asJSON bool) int {
 		}
 		return res.ExitCode
 	}
-	if res.ExitCode == ExitOK {
+	if res.ExitCode == ExitOK || res.ExitCode == ExitNo || res.ExitCode == ExitUnsure { // a no and an unsure are answers
 		if res.Answer != "" {
 			fmt.Fprintln(o.Stdout, res.Answer)
 		}
-		return ExitOK
+		return res.ExitCode
 	}
 	if res.Error != "" {
 		fmt.Fprintln(o.Stderr, "askx:", res.Error)

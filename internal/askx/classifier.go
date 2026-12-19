@@ -27,22 +27,26 @@ type decisionSource struct {
 	profile    *Profile
 	calibrated bool   // false for the text-profile fallback
 	model      string // what the profile calls
+	override   string // the model asked for in place of the profile's, if any
 	rates      Rates  // what a call to it costs
 	source     string // where the rates came from
-	// reportsTokens is true where the classifier says what a check cost (OnMetric). The text
-	// fallback is a call of its own, metered and audited as such, so nothing more is charged.
+	// reportsTokens is true where the classifier says what a call cost. The text fallback is a call
+	// of its own and counts itself: the guard leaves it a record of its own, a decide call adopts
+	// what it spent (inner), so nothing more is charged here.
 	reportsTokens bool
+	inner         bool // the text fallback's call is made for a decide call, which adopts it
 	build         func(onMetric func(tn.MetricEvent)) (*tn.Classifier, error)
 }
 
 // decisionSource resolves a profile to a classifier source. A profile that cannot be used is an
-// error before anything is spent.
-func (r *run) decisionSource(ctx context.Context, name string) (*decisionSource, error) {
+// error before anything is spent. model replaces the profile's model when it is not empty; inner
+// says that a decide call, not the guard, is the one that asks.
+func (r *run) decisionSource(ctx context.Context, name, model string, inner bool) (*decisionSource, error) {
 	p := r.cfg.Profiles[name]
 	if p == nil {
 		return nil, fmt.Errorf("no profile %q", name)
 	}
-	ds := &decisionSource{name: name, profile: p, model: r.expand(p.Model)}
+	ds := &decisionSource{name: name, profile: p, model: firstNonEmpty(r.expand(model), r.expand(p.Model)), override: model, inner: inner}
 	switch p.Does {
 	case DoesDecision:
 		// ToolNexus reads a classifier's key from the process environment at call time, so a
@@ -74,7 +78,7 @@ func (r *run) decisionSource(ctx context.Context, name string) (*decisionSource,
 			return tn.CreateClassifier(tn.ClassifierOptions{
 				Style: tn.StyleCustom,
 				Evaluate: func(ctx context.Context, state any, qs map[string]tn.Question) (tn.Decision, error) {
-					return r.textDecision(ctx, name, state, qs)
+					return r.textDecision(ctx, ds, state, qs)
 				},
 			})
 		}
@@ -114,9 +118,9 @@ const decisionSystem = "You answer questions about the situation you are given. 
 
 // textDecision answers a classifier's questions with a text profile: a call of its own with no
 // tools and a schema in the shape of the answers. It joins the run tree of the call that needs
-// the answer, so what it costs is counted in the same budget and it is written to the audit
-// log as a record of its own.
-func (r *run) textDecision(ctx context.Context, profile string, state any, qs map[string]tn.Question) (tn.Decision, error) {
+// the answer, so what it costs is counted in the same budget. A check of the guard leaves a record
+// of its own in the audit log; a decide call adopts what the call spent, and the call writes none.
+func (r *run) textDecision(ctx context.Context, ds *decisionSource, state any, qs map[string]tn.Question) (tn.Decision, error) {
 	system, prompt, schema, err := questionPrompt(state, qs)
 	if err != nil {
 		return tn.Decision{}, err
@@ -132,12 +136,15 @@ func (r *run) textDecision(ctx context.Context, profile string, state any, qs ma
 		return outer(k)
 	}
 	o := callOpts{
-		home: r.o.home, env: env, workdir: r.o.workdir, profile: profile, tools: ToolsNone,
-		schema: schema, system: system, prompt: prompt, price: r.o.price, stderr: r.o.stderr,
+		home: r.o.home, env: env, workdir: r.o.workdir, profile: ds.name, model: ds.override, tools: ToolsNone,
+		schema: schema, system: system, prompt: prompt, price: r.o.price, stderr: r.o.stderr, inner: ds.inner,
 	}
 	res := (&Client{cfg: r.cfg}).ask(ctx, &o)
+	if ds.inner {
+		r.meter.adopt(res) // what a call spent is spent, whether it answered or not
+	}
 	if res.ExitCode != ExitOK {
-		return tn.Decision{}, fmt.Errorf("profile %q could not answer: %s", profile, firstLine(res.Error, 200))
+		return tn.Decision{}, &callError{code: res.ExitCode, msg: fmt.Sprintf("profile %q could not answer: %s", ds.name, firstLine(res.Error, 200))}
 	}
 	return decisionFromData(res.Data, qs, res.Model)
 }

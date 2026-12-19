@@ -255,6 +255,29 @@ func profileTest(h string, cfg *Config, name string, o IO) int {
 		out(o, body)
 		return ExitConfig
 	}
+	if p.Does == DoesDecision {
+		// one question with a plain answer: the call is a decision, so it answers yes, no or
+		// unsure, and any of the three says the profile works
+		c := &Client{cfg: cfg, base: callOpts{home: h, env: o.Env, stderr: o.Stderr}}
+		co := callOpts{
+			home: h, env: o.Env, profile: name, decide: true, stderr: o.Stderr,
+			prompt: "Is 2 + 2 equal to 4?", budgetTokens: limit{set: true, n: 20000},
+		}
+		res := c.ask(context.Background(), &co)
+		answered := res.ExitCode == ExitOK || res.ExitCode == ExitNo || res.ExitCode == ExitUnsure
+		live := map[string]any{"ok": answered, "reply": res.Answer, "model": res.Model,
+			"duration_ms": res.DurationMs, "usage": res.Usage, "error": res.Error}
+		if d, ok := res.Data.(map[string]any); ok {
+			live["calibrated"] = d["calibrated"]
+		}
+		body["live"] = live
+		body["status"] = res.Status
+		out(o, body)
+		if answered {
+			return ExitOK
+		}
+		return res.ExitCode
+	}
 	if p.Does != DoesText {
 		body["status"] = "ok"
 		body["live"] = "skipped: a live test of a " + p.Does + " profile is not built yet"

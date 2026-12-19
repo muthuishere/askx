@@ -269,8 +269,15 @@ func checkProfile(ctx context.Context, name string, p *Profile, lookup func(stri
 				problem(fmt.Sprintf("skills directory %q not found", sd), fmt.Sprintf("create %s or update skills", sd))
 			}
 		}
+	case DoesDecision:
+		// A classifier reads its key from the process environment, as ToolNexus does, so a key
+		// that is only in an .env file is not found by a call: doctor must not say it is.
+		if p.KeyEnv != "" && os.Getenv(p.KeyEnv) == "" {
+			problem(fmt.Sprintf("env var %s is not set in the process environment", p.KeyEnv),
+				fmt.Sprintf("export %s=... or run under: sec run %s -- askx ...", p.KeyEnv, p.KeyEnv))
+		}
 	default:
-		if bin := mediaBinaries[p.Provider]; bin != "" && p.Does != DoesDecision {
+		if bin := mediaBinaries[p.Provider]; bin != "" {
 			binary(firstNonEmpty(p.Command, bin))
 		} else {
 			missingKey()

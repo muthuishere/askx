@@ -40,12 +40,26 @@ type callOpts struct {
 
 	approver   Approver // answers an approval request inline: the caller's, or the terminal
 	approverBy string   // who the audit record says answered: callback or terminal
+
+	// A decision (spec section 3). decide is set by Decide and askx decide; an agent that does:
+	// decision makes the call a decision too. pick, rank and filter say what a decision is asked
+	// for beyond a yes or no, and belong to Decide.
+	decide bool
+	pick   []string
+	rank   []string
+	filter bool
+
+	// inner marks a call made for another call, which adopts what it spent and writes the record:
+	// it writes no audit record of its own.
+	inner bool
 }
 
 func (o callOpts) clone() callOpts {
 	o.files = append([]string(nil), o.files...)
 	o.attach = append([]string(nil), o.attach...)
 	o.media = append([]MemMedia(nil), o.media...)
+	o.pick = append([]string(nil), o.pick...)
+	o.rank = append([]string(nil), o.rank...)
 	return o
 }
 
@@ -118,6 +132,22 @@ func WithOut(path string) Option { return func(o *callOpts) { o.out = path } }
 // WithSystem replaces the system prompt.
 func WithSystem(text string) Option { return func(o *callOpts) { o.system = text } }
 
+// WithPick makes a Decide call choose one of the options. A name that is a file stands for the
+// text of the file. At least two, at most 255.
+func WithPick(options ...string) Option {
+	return func(o *callOpts) { o.pick = append(o.pick, options...) }
+}
+
+// WithRank makes a Decide call put the items in order, the best fit for the question first. A name
+// that is a file stands for the text of the file. At least two, at most 1000.
+func WithRank(items ...string) Option {
+	return func(o *callOpts) { o.rank = append(o.rank, items...) }
+}
+
+// WithFilter makes a Decide call keep the items that pass: the lines of the files given with
+// WithFile, one item each.
+func WithFilter() Option { return func(o *callOpts) { o.filter = true } }
+
 // WithOnEvent streams events while the call runs and ends with a done or error event.
 func WithOnEvent(fn func(StreamEvent)) Option { return func(o *callOpts) { o.onEvent = fn } }
 
@@ -156,6 +186,21 @@ func (c *Client) Ask(ctx context.Context, prompt string, opts ...Option) (*Resul
 		f(&o)
 	}
 	o.prompt = prompt
+	res := c.ask(ctx, &o)
+	return res, res.err()
+}
+
+// Decide asks a yes-or-no question, or with WithPick, WithRank or WithFilter a pick, a ranking or a
+// filter. The Result is as Ask returns it, and its ExitCode is the answer: 0 for yes, 8 for no and 9
+// for unsure; none of these is an error. A pick that is not sure is 9, a ranking and a filter are 0.
+// Result.Answer holds the words printed, Result.Data the object of spec section 16.8.
+func (c *Client) Decide(ctx context.Context, prompt string, opts ...Option) (*Result, error) {
+	o := c.base.clone()
+	for _, f := range opts {
+		f(&o)
+	}
+	o.prompt = prompt
+	o.decide = true
 	res := c.ask(ctx, &o)
 	return res, res.err()
 }

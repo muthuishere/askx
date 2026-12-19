@@ -48,21 +48,24 @@ func floats(m map[string]float64) map[string]any {
 // Response is a recorded classifier response body for the given answers,
 // calibrated, as the System One wire returns it.
 func Response(answers map[string]Answer) []byte {
-	return response(answers, nil)
+	return response(answers, nil, nil)
 }
 
 // UncalibratedResponse is Response for a backend that says its probabilities
 // are not calibrated.
 func UncalibratedResponse(answers map[string]Answer) []byte {
 	f := false
-	return response(answers, &f)
+	return response(answers, &f, nil)
 }
 
-func response(answers map[string]Answer, calibrated *bool) []byte {
+func response(answers map[string]Answer, calibrated *bool, usage map[string]any) []byte {
+	if usage == nil {
+		usage = map[string]any{"input_tokens": 12, "output_tokens": 3}
+	}
 	body := map[string]any{
 		"model":   "mock-classifier",
 		"answers": answers,
-		"usage":   map[string]any{"input_tokens": 12, "output_tokens": 3},
+		"usage":   usage,
 	}
 	if calibrated != nil {
 		body["calibrated"] = *calibrated
@@ -169,6 +172,28 @@ type ClassifierServer struct {
 
 	mu    sync.Mutex
 	calls []ClassifierRequest
+	usage map[string]any
+	uncal bool
+}
+
+// ReportUsage sets the usage the server reports with every answer: the tokens in and out and,
+// when cost is above 0, a cost in USD. Zero tokens report nothing, as a backend does that does not
+// say what a call used. Without it each answer reports 12 in and 3 out.
+func (s *ClassifierServer) ReportUsage(in, out int, cost float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.usage = map[string]any{"input_tokens": in, "output_tokens": out}
+	if cost > 0 {
+		s.usage["cost"] = cost
+	}
+}
+
+// Uncalibrated makes the server say that its probabilities are not calibrated, as the OpenAI
+// Decisions backend does.
+func (s *ClassifierServer) Uncalibrated() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.uncal = true
 }
 
 // NewClassifierServer starts the server. answer returns the answers by question name and a status:
@@ -212,6 +237,14 @@ func (s *ClassifierServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"mock classifier failure"}`))
 		return
 	}
+	s.mu.Lock()
+	usage, uncal := s.usage, s.uncal
+	s.mu.Unlock()
+	var cal *bool
+	if uncal {
+		f := false
+		cal = &f
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(Response(answers))
+	_, _ = w.Write(response(answers, cal, usage))
 }

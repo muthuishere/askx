@@ -32,6 +32,14 @@ yourself answers.
     askx --session notes "draft the intro"                 # the same --session continues the conversation
     askx agent list                                        # the agents you can call, and what each does
 
+For a yes, no or "not sure", use `askx decide`. It prints `yes`, `no` or `unsure` and says which
+in the exit code, so a script never takes "not sure" or an error for "no":
+
+    askx decide "does this log show a failure?" -f ci.log     # exit 0 yes, 8 no, 9 unsure
+    askx decide "which fix is safest?" --pick a.patch,b.patch  # prints one of them, or unsure (exit 9)
+    askx decide "order by urgency" --rank bug1,bug2,bug3       # the items, best fit first
+    cat items.txt | askx decide "is this about billing?" --filter   # the items that are yes
+
 The prompt is the words, then each `-f` file (text is inlined; images and PDFs are sent as
 they are), then anything piped in. `askx help` lists every flag and topic.
 
@@ -51,6 +59,8 @@ when there is a schema), `files`, `usage`, `usd`, `tool_calls` and, on failure, 
 | 5 | reading input or writing output failed | check the paths |
 | 6 | a policy denied a tool call | do not retry the same action |
 | 7 | the call is waiting for a person to approve something | stop; tell the person what it waits for |
+| 8 | `askx decide`: no | the answer is no; it is not an error |
+| 9 | `askx decide`: unsure | do not treat it as a yes or a no; check it yourself or ask a person |
 
 ## Permissions
 
