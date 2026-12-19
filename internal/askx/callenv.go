@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -21,6 +22,10 @@ const (
 	envDepth    = "ASKX_DEPTH"     // the depth of the process that reads it; 0 at the top
 	envApprove  = "ASKX_APPROVE"   // the approval mode of the call that started this one
 	envHome     = "ASKX_HOME"      // the askx home, passed through
+	// envCallFile is set by askx serve in the environment of a warm ACP or CLI process, which is
+	// started before the call it serves and so cannot be given that call's variables. It names a
+	// file, rewritten before each call the process serves, that holds them (16.5).
+	envCallFile = "ASKX_CALL_FILE"
 )
 
 // idRe is what an ID in the contract may look like. A run ID names a file under runs/, so
@@ -39,7 +44,22 @@ func (in inherited) nested() bool { return in.runID != "" }
 
 // readInherited reads the contract from the environment of the process. Variables that are
 // set but make no sense are an error, never a reason to run as if the call were at the top.
+// A process that askx serve keeps warm has no run of its own to name: it points at the file that
+// holds the variables of the call it is serving, and a call made from it reads them from there.
 func readInherited(env func(string) string) (inherited, error) {
+	if strings.TrimSpace(env(envRunID)) == "" {
+		if f := strings.TrimSpace(env(envCallFile)); f != "" {
+			vars, err := readCallFile(home(env), f)
+			if err != nil {
+				return inherited{}, err
+			}
+			return inheritedFrom(func(k string) string { return vars[k] })
+		}
+	}
+	return inheritedFrom(env)
+}
+
+func inheritedFrom(env func(string) string) (inherited, error) {
 	id := strings.TrimSpace(env(envRunID))
 	if id == "" {
 		return inherited{}, nil
@@ -69,6 +89,49 @@ func readInherited(env func(string) string) (inherited, error) {
 		in.approve = a
 	}
 	return in, nil
+}
+
+// callFilePath is where askx serve writes the variables of the call a warm process is serving.
+func callFilePath(h, key string) string { return filepath.Join(h, "warm", key+".call") }
+
+// writeCallFile makes the call file of a warm process: one NAME=value line for each variable of
+// the call it is about to serve. It is replaced whole, so a process that reads it sees one call.
+func writeCallFile(path string, vars []string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	var b strings.Builder
+	for _, kv := range vars {
+		b.WriteString(kv + "\n")
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// readCallFile reads the call file a warm process points at. The file must be one askx serve
+// made, under the warm directory of the home; a process that is between calls has none, and a
+// call it makes is refused rather than run as a top call outside every budget.
+func readCallFile(h, path string) (map[string]string, error) {
+	if filepath.Dir(filepath.Clean(path)) != filepath.Join(h, "warm") || !strings.HasSuffix(path, ".call") {
+		return nil, fmt.Errorf("%s=%q is not a call file askx serve made", envCallFile, path)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("%s names a process that is not serving a call: start the call from the one askx serve is running it for", envCallFile)
+	}
+	if len(b) > 4096 {
+		return nil, fmt.Errorf("%s=%q is too large to be a call file", envCallFile, path)
+	}
+	vars := map[string]string{}
+	for _, line := range strings.Split(string(b), "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+			vars[k] = v
+		}
+	}
+	return vars, nil
 }
 
 // approveRank orders the approval modes from the tightest. A child may only move toward 0.

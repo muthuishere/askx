@@ -44,6 +44,13 @@ func runRole(role string, in io.Reader, out, errw io.Writer, args []string) int 
 			return 2
 		}
 		return ServeCLI(in, out, errw, args, s.Config())
+	case "streamcli":
+		var s StreamCLIScript
+		if err := json.Unmarshal([]byte(raw), &s); err != nil {
+			fmt.Fprintf(errw, "testkit: bad streamcli script: %v\n", err)
+			return 2
+		}
+		return ServeStreamCLI(in, out, s)
 	}
 	fmt.Fprintf(errw, "testkit: unknown helper role %q\n", role)
 	return 2

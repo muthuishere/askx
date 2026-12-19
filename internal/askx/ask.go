@@ -389,6 +389,10 @@ func (r *run) exec(ctx context.Context) {
 	}
 	primary := cfg.Profiles[chain[0]]
 	r.provider = primary.Provider
+	if base := r.toolsBase(primary); o.request && o.tools != "" && toolRank(o.tools) > toolRank(base) {
+		r.fail(ExitConfig, "tools %s would raise the server's tools mode, which is %s for this call: a request may only lower it", o.tools, base)
+		return
+	}
 	r.tools = r.toolsFor(primary)
 	if r.decision || r.media != "" {
 		r.tools = ToolsNone // a decision, an image and a video have no tools (spec section 6)
@@ -430,11 +434,19 @@ func (r *run) exec(ctx context.Context) {
 			r.fail(ExitConfig, "--budget %s would raise the budget of the run this call belongs to, which is %s tokens: a child may only lower it", o.budgetTokens.tokens(), formatSize(*t.Tokens))
 			return
 		}
+		if o.request && tok.set && !tok.none && (o.budgetTokens.none || o.budgetTokens.n > tok.n) {
+			r.fail(ExitConfig, "budget %s would raise the server's budget, which is %s tokens for this call: a request may only lower it", o.budgetTokens.tokens(), formatSize(int64(tok.n)))
+			return
+		}
 		tok = o.budgetTokens
 	}
 	if o.budgetUSD.set {
 		if t := r.tree; t != nil && t.USD != nil && (o.budgetUSD.none || o.budgetUSD.n > *t.USD) {
 			r.fail(ExitConfig, "--budget %s would raise the budget of the run this call belongs to, which is $%s: a child may only lower it", usdText(o.budgetUSD), strconv.FormatFloat(*t.USD, 'f', -1, 64))
+			return
+		}
+		if o.request && usd.set && !usd.none && (o.budgetUSD.none || o.budgetUSD.n > usd.n) {
+			r.fail(ExitConfig, "budget %s would raise the server's budget, which is $%s for this call: a request may only lower it", usdText(o.budgetUSD), strconv.FormatFloat(usd.n, 'f', -1, 64))
 			return
 		}
 		usd = o.budgetUSD
@@ -799,31 +811,53 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 			OnMetric: r.meter.onMetric,
 		})
 	case "acp":
-		var gen func(tn.InProcessRequest) (tn.InProcessResponse, error)
+		// Only GenerateStream is given: with a Generate too, a run that does not stream would
+		// use that one, which has no context, and a call that was cancelled (the caller of
+		// askx serve left) would stay in the middle of a turn that nothing can end.
 		var genStream func(context.Context, tn.InProcessRequest, func(tn.StreamEvent)) (tn.InProcessResponse, error)
 		var label string
-		// A warm session is a process started before this call, so it cannot be given the
-		// variables of this one: every ACP and CLI call starts its own (spec section 14).
-		ac, ml, err := buildACPClient(ctx, b, dir, o.stderr, vars)
-		if err != nil {
-			return ExitError, model, concise(err)
+		// A call starts its own process, unless it came to askx serve with a session: then the
+		// session's warm process serves it, and learns this call's variables from its call file.
+		lease, lerr := r.warmLease(ctx, name, b, dir, vars)
+		if lerr != nil {
+			return ExitError, model, concise(lerr)
 		}
-		defer ac.Close()
-		gen, genStream, label = ac.Generate, ac.GenerateStream, ml
+		if lease != nil {
+			defer lease.release()
+			genStream, label = lease.GenerateStream, lease.Label
+		} else {
+			ac, ml, err := buildACPClient(ctx, b, dir, o.stderr, vars)
+			if err != nil {
+				return ExitError, model, concise(err)
+			}
+			defer ac.Close()
+			genStream, label = ac.GenerateStream, ml
+		}
 		model, res.Model = label, label
 		client = tn.CreateInProcessClient(tn.InProcessOptions{
-			Model: label, Generate: gen, GenerateStream: genStream,
+			Model: label, GenerateStream: genStream,
 			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait,
 			OnMetric: r.meter.onMetric,
 		})
 	case "cli":
-		ca, label, err := buildCLIAdapter(b, dir, vars)
-		if err != nil {
-			return ExitConfig, model, err.Error()
+		gen, label := (func(tn.InProcessRequest) (tn.InProcessResponse, error))(nil), ""
+		lease, lerr := r.warmLease(ctx, name, b, dir, vars)
+		if lerr != nil {
+			return ExitError, model, concise(lerr)
+		}
+		if lease != nil {
+			defer lease.release()
+			gen, label = lease.Generate, lease.Label
+		} else {
+			ca, l, err := buildCLIAdapter(b, dir, vars)
+			if err != nil {
+				return ExitConfig, model, err.Error()
+			}
+			gen, label = ca.Generate, l
 		}
 		model, res.Model = label, label
 		client = tn.CreateInProcessClient(tn.InProcessOptions{
-			Model: label, Generate: ca.Generate,
+			Model: label, Generate: gen,
 			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait,
 			OnMetric: r.meter.onMetric,
 		})

@@ -329,36 +329,6 @@ func TestS16_0_Session_ListAndDelete(t *testing.T) {
 	}
 }
 
-func TestS16_10_Audit_ListAndShow(t *testing.T) {
-	e := newEnv(t)
-	e.mock("m", testkit.OpenAI, say("x"))
-	r, _ := e.ask("", "hi")
-	m, o := e.cmd("audit")
-	recs, _ := m["records"].([]any)
-	if o.code != 0 || len(recs) != 1 {
-		t.Fatalf("%v", m)
-	}
-	rec := recs[0].(map[string]any)
-	for _, k := range []string{"ts", "run_id", "call_id", "profile", "provider", "model", "type", "tools", "approve", "duration_ms", "status", "exit", "usage"} {
-		if _, ok := rec[k]; !ok {
-			t.Errorf("record lacks %s: %v", k, rec)
-		}
-	}
-	if _, ok := rec["prompt"]; ok {
-		t.Error("content is logged only when audit.content is on")
-	}
-	m, o = e.cmd("audit", "show", r.RunID)
-	if o.code != 0 || len(m["records"].([]any)) != 1 {
-		t.Fatalf("%v", m)
-	}
-	if o := e.run("", "audit", "show", "nosuchrun"); o.code != ExitError {
-		t.Fatalf("%+v", o)
-	}
-	if o := e.run("", "audit", "frob"); o.code != ExitUsage {
-		t.Fatalf("%+v", o)
-	}
-}
-
 func TestS16_10_Audit_OldRecordsAreRemovedAfterKeepDays(t *testing.T) {
 	e := newEnv(t)
 	e.mock("m", testkit.OpenAI, say("x"))

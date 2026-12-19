@@ -350,13 +350,37 @@ func (r *run) agentBudget() *BudgetLimits {
 	return r.agent.Budget
 }
 
-// toolsFor is the tools mode for a profile: the flag, the agent, the profile, the config.
+// toolsFor is the tools mode for a profile: the flag, the agent, the profile, the config. A
+// request to askx serve names a mode that may only be lower than the one the call would have
+// without it, so a profile that asks for less than the request does keeps its own.
 func (r *run) toolsFor(p *Profile) string {
+	base := r.toolsBase(p)
+	if r.o.tools == "" || r.o.request && toolRank(r.o.tools) > toolRank(base) {
+		return base
+	}
+	return r.o.tools
+}
+
+// toolsBase is the tools mode a call has without the one it names itself.
+func (r *run) toolsBase(p *Profile) string {
 	agent := ""
 	if r.agent != nil {
 		agent = r.agent.Tools
 	}
-	return firstNonEmpty(r.o.tools, agent, p.Tools, r.cfg.toolsMode())
+	return firstNonEmpty(agent, p.Tools, r.cfg.toolsMode())
+}
+
+// toolRank orders the tools modes by what they give a model, the least first.
+func toolRank(mode string) int {
+	switch mode {
+	case ToolsNone:
+		return 0
+	case ToolsStandard:
+		return 1
+	case ToolsFreehand:
+		return 2
+	}
+	return 3 // code
 }
 
 // modelFor is the model that replaces the profile's: --model, else the agent's. Only the first

@@ -10,10 +10,11 @@ USAGE
   askx agent list | add NAME | show NAME | remove NAME | export [--dir D]
   askx session list | show ID | rewind | drop | branch | backups | restore | delete ID
   askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
-  askx audit [list | show RUN_ID]
+  askx audit [list | show RUN_ID] [--json]   the last run as a tree; the last 20 runs; one run
+  askx serve [--addr A] [--token-env NAME]   HTTP and MCP on a loopback address, with a bearer token
   askx install | uninstall               the skill and exported agents into every detected host
   askx help [TOPIC] | version
-  topics: output tools permissions profiles agents composition decide media budget config audit exit
+  topics: output tools permissions profiles agents composition decide media budget config audit serve exit
 
 FLAGS
   -p NAME            profile
@@ -145,6 +146,7 @@ COMPOSITION
     ASKX_DEPTH      how deep the child is; refused at the config's depth (default 3) or above, exit 4
     ASKX_APPROVE    the mode the run is in; a child may only tighten it
     ASKX_HOME       the askx home, passed through
+    ASKX_CALL_FILE  set only for a process askx serve keeps warm: the file that holds the others
   Inside a run, --budget and --approve may only lower or tighten: asking for more is exit 3. A
   child's own budget (--budget, an agent's budget) counts what it and the calls below it spend;
   the limits of the run still hold the total. The config's budget is the budget of a run at the
@@ -242,9 +244,41 @@ CONFIG
 AUDIT
   One JSONL record per call in $ASKX_HOME/audit/YYYY-MM-DD.jsonl, always written: ids, profile,
   provider, model, timing, status, exit, turns, usage, tool calls (allow, deny or ask, path, bash
-  command with secrets redacted), approvals (answer and who gave it), changed files, errors. Partial turns and tool calls are kept
-  when a run stops (denial, endpoint error, limit). Prompt and answer only with
-  audit.content: true. audit.keep_days prunes old files. askx audit list | show RUN_ID
+  command with secrets redacted), approvals (answer and who gave it), changed files, errors. Partial
+  turns and tool calls are kept when a run stops (denial, endpoint error, limit). Prompt and answer
+  only with audit.content: true. audit.keep_days prunes old files.
+  A call writes its record when it ends and names its parent, so a run is a tree:
+    askx audit                the last run: who called whom, and what each call spent
+    askx audit list           the last 20 runs, one line each, the newest last
+    askx audit show RUN_ID    one run; a call ID names the run it is in
+    --json                    the records and their total ({"status","run_id","records","total"}),
+                              or for list the runs ({"status","runs"})
+  Each call shows what its own record says it spent; the line above the tree is the sum. A ~ marks
+  a token count that is an estimate; usd - means no price covered the call, which is not zero.
+
+SERVE
+  askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN]
+  Runs in the foreground until SIGINT or SIGTERM. A bearer token is always required: put a secret of
+  your own in the variable (ASKX_SERVE_TOKEN=$(openssl rand -hex 24) askx serve), and every request
+  sends it as Authorization: Bearer TOKEN. Without one it exits 3. The server removes the variable
+  from its own environment and prints it nowhere. An address that is not loopback is served with a
+  warning: this is plain HTTP, so put TLS in front of it.
+    POST /v1/ask      {"prompt","agent","profile","files","schema","tools","budget","session","stream"}
+    POST /v1/decide   {"prompt","files","pick","rank","filter"}
+    GET  /v1/agents   the agents a request can name
+    POST /mcp         MCP: one tool per agent, askx_<agent>
+  The reply is HTTP 200 with the object of --json, whatever the exit code; the exit code is in it.
+  400 is a body that cannot be read (unknown fields included), 401 a missing or wrong token.
+  A request is the same call as the command line makes, under the same policy, and may only lower
+  what the call would have had: a tools mode or a budget above it is exit 3. It has no field for
+  the approval mode, the deny list or the working directory. files are paths inside the directory
+  the server was started in (exit 6 otherwise); schema is the JSON Schema itself, not a path.
+  With a session, a run that needs an approval stops with exit 7 and its request in the object;
+  answer it where the server runs: askx session approve|decline ID REQUEST_ID.
+  A session of an ACP agent or of a stream-json CLI keeps one process warm between calls, closed
+  after 10 minutes idle, when a call on it fails or is cancelled, and when the server stops. Its
+  calls belong to the run of the call it is serving (ASKX_CALL_FILE, see COMPOSITION).
+  Image and video agents are not served. Every request is audited like a call from the shell.
 
 EXIT
   0 ok   1 model, endpoint or tool failure   2 bad flags or no input   3 config or profile problem
@@ -253,4 +287,4 @@ EXIT
 
 FILES
   $ASKX_HOME: askx.yaml, agents/, sessions/, audit/, runs/ (ledgers), media/ (what a model generated),
-  cache/ (prices)   project: .askx/agents/
+  cache/ (prices), warm/ (call files of askx serve)   project: .askx/agents/

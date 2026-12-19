@@ -1,7 +1,9 @@
 package testkit_test
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -360,6 +362,60 @@ func TestMockACP_RecordsNamedEnvironmentVariables(t *testing.T) {
 	t.Fatal("no prompt was logged")
 }
 
+// The mock ACP agent records its process ID with each prompt, and what the files that the
+// variables it names point at held when that prompt arrived.
+func TestMockACP_RecordsItsProcessAndTheFilesNamedByVariables(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "acp.ndjson")
+	file := filepath.Join(dir, "state.txt")
+	if err := os.WriteFile(file, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := loadACP(t, testkit.ACPScript{
+		Turns: []testkit.ACPReply{{Chunks: []string{"ok"}}},
+		Log:   log,
+		Files: []string{"ASKX_MOCK_FILE", "ASKX_MOCK_NONE"},
+	}, func(o *tn.ACPOptions) { o.Env = append(o.Env, "ASKX_MOCK_FILE="+file) })
+	askACP(t, c, "one")
+	if err := os.WriteFile(file, []byte("after"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	askACP(t, c, "two")
+	var seen []map[string]any
+	for _, ev := range testkit.ReadLog(t, log) {
+		if ev["type"] == "prompt" {
+			seen = append(seen, ev)
+		}
+	}
+	if len(seen) != 2 {
+		t.Fatalf("prompts logged: %v", seen)
+	}
+	first, _ := seen[0]["files"].(map[string]any)
+	second, _ := seen[1]["files"].(map[string]any)
+	if first["ASKX_MOCK_FILE"] != "before" || second["ASKX_MOCK_FILE"] != "after" || first["ASKX_MOCK_NONE"] != "" {
+		t.Fatalf("files = %v then %v", first, second)
+	}
+	if pid, _ := seen[0]["pid"].(float64); pid <= 0 || seen[0]["pid"] != seen[1]["pid"] {
+		t.Fatalf("pid = %v then %v", seen[0]["pid"], seen[1]["pid"])
+	}
+}
+
+// A turn with a delay holds its answer back, and the prompt is logged before the wait.
+func TestMockACP_ADelayHoldsTheAnswerBack(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "acp.ndjson")
+	c := loadACP(t, testkit.ACPScript{Turns: []testkit.ACPReply{{Chunks: []string{"late"}, DelayMS: 200}}, Log: log}, nil)
+	start := time.Now()
+	if got := askACP(t, c, "hello"); got != "late" {
+		t.Fatalf("answer = %q", got)
+	}
+	if took := time.Since(start); took < 200*time.Millisecond {
+		t.Fatalf("the answer came after %v, before its delay", took)
+	}
+	if len(testkit.ReadLog(t, log)) == 0 {
+		t.Fatal("the prompt was not logged")
+	}
+}
+
 // ---------------------------------------------------------------- mock CLI
 
 func runCLI(t *testing.T, p testkit.Proc, stdin string, args ...string) (stdout, stderr string, exit int) {
@@ -436,6 +492,76 @@ func TestMockCLI_PromptFile(t *testing.T) {
 	if e := testkit.ReadLog(t, log); len(e) != 1 || e[0]["prompt"] != "from a file" {
 		t.Fatalf("log = %v", e)
 	}
+}
+
+// The mock stream CLI stays up between messages and counts them; started one-shot it answers once.
+func TestMockStreamCLI_StaysUpAndCountsItsMessages(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "stream.ndjson")
+	p := testkit.StreamCLIScript{Replies: []string{"one", "two"}, Log: log, Env: []string{"ASKX_CALL_FILE"}}.Proc(t)
+	cmd := exec.Command(p.Command, "--input-format", "stream-json")
+	cmd.Env = append(os.Environ(), append(p.EnvList(), "ASKX_CALL_FILE=/x/y.call")...)
+	in, _ := cmd.StdinPipe()
+	outPipe, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	watchdog := time.AfterFunc(20*time.Second, func() { _ = cmd.Process.Kill() })
+	defer watchdog.Stop()
+	sc := bufio.NewScanner(outPipe)
+	ask := func(text string) string {
+		b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}})
+		in.Write(append(b, '\n'))
+		if !sc.Scan() {
+			t.Fatal("no answer")
+		}
+		var m map[string]any
+		json.Unmarshal(sc.Bytes(), &m)
+		return m["result"].(string)
+	}
+	if a, b, c := ask("first"), ask("second"), ask("third"); a != "one" || b != "two" || c != "two" {
+		t.Fatalf("%q %q %q", a, b, c)
+	}
+	in.Close()
+	cmd.Wait()
+	entries := testkit.ReadLog(t, log)
+	if len(entries) != 3 || entries[2]["n"] != 3.0 || entries[0]["pid"] != entries[2]["pid"] || entries[1]["text"] != "second" {
+		t.Fatalf("log = %v", entries)
+	}
+	if env, _ := entries[0]["env"].(map[string]any); env["ASKX_CALL_FILE"] != "/x/y.call" {
+		t.Fatalf("env = %v", entries[0]["env"])
+	}
+
+	oneShot := testkit.StreamCLIScript{Replies: []string{"cold answer"}}.Proc(t)
+	c2 := exec.Command(oneShot.Command)
+	c2.Env = append(os.Environ(), oneShot.EnvList()...)
+	c2.Stdin = strings.NewReader("a plain prompt\n")
+	out, err := c2.Output()
+	if err != nil || strings.TrimSpace(string(out)) != "cold answer" {
+		t.Fatalf("one-shot: %q %v", out, err)
+	}
+}
+
+// A mock stream CLI told to leave at its n-th message does so without answering it.
+func TestMockStreamCLI_ExitAtLeavesWithoutAnswering(t *testing.T) {
+	p := testkit.StreamCLIScript{Replies: []string{"one"}, ExitAt: 2}.Proc(t)
+	cmd := exec.Command(p.Command)
+	cmd.Env = append(os.Environ(), p.EnvList()...)
+	in, _ := cmd.StdinPipe()
+	outPipe, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	watchdog := time.AfterFunc(20*time.Second, func() { _ = cmd.Process.Kill() })
+	defer watchdog.Stop()
+	sc := bufio.NewScanner(outPipe)
+	send := func() bool {
+		in.Write([]byte(`{"type":"user","message":{"role":"user","content":"x"}}` + "\n"))
+		return sc.Scan()
+	}
+	if !send() || send() {
+		t.Fatal("the first message is answered and the second is not")
+	}
+	cmd.Wait()
 }
 
 // ---------------------------------------------------------------- mock price hook

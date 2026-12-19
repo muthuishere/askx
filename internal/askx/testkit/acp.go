@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ACPOption is one choice offered in a permission request.
@@ -43,6 +44,9 @@ type ACPReply struct {
 	// Hang never answers the prompt. A session/cancel then ends it with
 	// stopReason "cancelled".
 	Hang bool `json:"hang,omitempty"`
+	// DelayMS holds the answer back for this many milliseconds after the prompt was logged: a
+	// turn that takes time, for a test that needs two calls to overlap.
+	DelayMS int `json:"delay_ms,omitempty"`
 }
 
 // ACPScript scripts a mock ACP agent that runs as a child process.
@@ -57,6 +61,10 @@ type ACPScript struct {
 	// Env names environment variables to record with every prompt, as {"env":{...}}, to
 	// prove what the agent process inherited (for example ASKX_RUN_ID).
 	Env []string `json:"env,omitempty"`
+	// Files names environment variables that hold the path of a file. Every prompt is logged with
+	// {"files":{NAME: content}}, the content when the prompt arrived ("" for a variable that is not
+	// set or a file that is not there): to prove what a file kept for the process held at that time.
+	Files []string `json:"files,omitempty"`
 }
 
 // Proc is the command line that starts this agent.
@@ -64,7 +72,7 @@ func (s ACPScript) Proc(t testing.TB) Proc { return self(t, "acp", s) }
 
 // Config turns the script into the engine's configuration.
 func (s ACPScript) Config() ACPConfig {
-	return ACPConfig{Log: s.Log, Env: s.Env, Reply: func(n int, _ string) ACPReply {
+	return ACPConfig{Log: s.Log, Env: s.Env, Files: s.Files, Reply: func(n int, _ string) ACPReply {
 		if len(s.Turns) == 0 {
 			return ACPReply{}
 		}
@@ -86,6 +94,8 @@ type ACPConfig struct {
 	Log string
 	// Env names environment variables to record with every prompt.
 	Env []string
+	// Files names environment variables that hold a file path; see ACPScript.Files.
+	Files []string
 }
 
 type rpcMsg struct {
@@ -156,7 +166,7 @@ func ServeACP(in io.Reader, out io.Writer, cfg ACPConfig) {
 			for _, b := range p.Prompt {
 				sb.WriteString(b.Text)
 			}
-			line := map[string]any{"type": "prompt", "n": prompts, "text": sb.String()}
+			line := map[string]any{"type": "prompt", "n": prompts, "pid": os.Getpid(), "text": sb.String()}
 			if len(cfg.Env) > 0 {
 				env := map[string]string{}
 				for _, k := range cfg.Env {
@@ -164,11 +174,17 @@ func ServeACP(in io.Reader, out io.Writer, cfg ACPConfig) {
 				}
 				line["env"] = env
 			}
+			if len(cfg.Files) > 0 {
+				line["files"] = readEnvFiles(cfg.Files)
+			}
 			appendLine(cfg.Log, line)
 			r := cfg.Reply(prompts, sb.String())
 			if r.Hang {
 				hung = msg.ID
 				continue
+			}
+			if r.DelayMS > 0 {
+				time.Sleep(time.Duration(r.DelayMS) * time.Millisecond)
 			}
 			if r.Permission != nil {
 				askPermission(enc, next, cfg.Log, sessionID, prompts, r.Permission)
@@ -231,6 +247,20 @@ func askPermission(enc *json.Encoder, next func() (rpcMsg, bool), log, sessionID
 		appendLine(log, map[string]any{"type": "permission-answer", "outcome": res.Outcome.Outcome, "optionId": res.Outcome.OptionID})
 		return
 	}
+}
+
+// readEnvFiles reads, for each variable named, the file its value is the path of.
+func readEnvFiles(names []string) map[string]string {
+	out := map[string]string{}
+	for _, k := range names {
+		out[k] = ""
+		if p := os.Getenv(k); p != "" {
+			if b, err := os.ReadFile(p); err == nil {
+				out[k] = string(b)
+			}
+		}
+	}
+	return out
 }
 
 // appendLine appends v as one JSON line to path, in a single write so that

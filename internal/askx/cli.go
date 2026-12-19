@@ -74,7 +74,7 @@ func Main(args []string, o IO) int {
 		case "decide":
 			return runCall(args[1:], o, true)
 		case "serve":
-			return fail(o, ExitUsage, "askx %s is not built yet", args[0])
+			return serveCmd(args[1:], o)
 		case "help", "-h", "--help":
 			t := ""
 			if len(args) > 1 {

@@ -52,6 +52,12 @@ type callOpts struct {
 	// inner marks a call made for another call, which adopts what it spent and writes the record:
 	// it writes no audit record of its own.
 	inner bool
+
+	// request marks a call that came to askx serve. What it names may only lower what the server
+	// would give the call: its budget and its tools mode (spec section 11).
+	request bool
+	// warm is the server's pool of warm ACP and CLI sessions, which a call with a session uses.
+	warm *warmPool
 }
 
 func (o callOpts) clone() callOpts {

@@ -546,7 +546,8 @@ Always on. An agent cannot disable it.
 
 ```sh
 askx audit                # the last run as a tree: who called whom, what each spent
-askx audit list
+askx audit list           # the last 20 runs, one line each, the newest last
+askx audit show RUN_ID    # one run as a tree; the ID may be that of any call in it
 askx audit show RUN_ID --json
 ```
 
@@ -555,16 +556,44 @@ flag, how the USD was priced (reported, hook, profile, default), every tool call
 allow, deny or ask decision, approvals, files produced, exit code. Keys and base64 payloads
 are never written. `audit.content` controls whether prompts and answers are logged.
 
+A call writes its record when it ends, so the records of the calls below it come before its
+own. A run is the records that share a `run_id`, and a call is the child of the call whose ID is
+its `parent_id`, so a run is a tree. `askx audit` draws it, the top call first and under each
+call the calls it started. Each call shows what its own record says it spent, and the line above
+the tree is the sum:
+
+```
+run 4f2a9c01d3b7e855  3 calls  ~5,020 tokens  $0.0190
+8c1d0e2fa77b3a40  @review (claude)  text  ok(0)  12.4s  3,800 tokens  $0.0150 (profile)
+|  tool bash  allow  askx @lint src/main.go
+|  tool bash  allow  askx -p claude --tools none "is this safe"
++- 1d7b44a0c2e9f301  @lint (cheap)  text  ok(0)  2.1s  ~900 tokens  $0.0040 (profile)
+\- 9a30c5d1e8f24b67  claude  text  error(6)  1.5s  320 tokens  usd -
+      error policy denied: sudo -n true
+```
+
+A `~` says the token count is an estimate (16.7). `usd -` says nothing priced the call, which
+is not a cost of zero (section 8); in the line above the tree it says nothing priced any call
+of the run. Below a call, one line each: its tool calls with the decision about each and the
+reason, its approvals, its files, a fallback that was followed, its warnings and its error. A
+call whose parent wrote no record (it is still running, or was killed) is drawn as a top call.
+With no records, `askx audit` says `no audit records yet` and exits 0. The `--json` shapes are in
+16.10.
+
 ## 11. Server and library
 
 ```sh
-askx serve        # foreground; loopback and token auth by default
+askx serve        # foreground; loopback, and always a bearer token
 ```
 
 - HTTP: the same Ask call as the CLI.
 - MCP: every agent as a tool.
-- Keeps ACP and CLI sessions warm.
-- A request may lower the server's budget and policy, never raise them.
+- Keeps ACP and CLI sessions warm: one process for each askx session, closed after 10 minutes
+  with no call, when a call on it fails or is cancelled, and when the server stops. A call with
+  no `session` starts its own process, as on the command line.
+- A request may lower the server's budget and `tools` mode, never raise them. It has no field
+  for the approval mode, the deny list or the working directory, so it cannot loosen policy, and
+  it names files only inside the directory the server was started in.
 
 ```go
 c := askx.New(askx.Budget(200_000))
@@ -674,10 +703,12 @@ One group per spec section, written against the new surface as it is built.
   marked so in the audit record.
 - **Decide (3):** exit 0, 8 and 9; `--pick`, `--rank`, `--filter`; `calibrated: false` on the
   text-profile fallback.
-- **Audit (10):** the run tree with parent IDs; every decision recorded; keys and base64 never
-  written; an agent cannot disable it.
+- **Audit (10):** the run tree with parent IDs; `list` and `show`; every decision recorded;
+  keys and base64 never written; an agent cannot disable it.
 - **Server (11):** loopback and token by default; a request can lower but not raise budget and
-  policy; agents listed as MCP tools.
+  policy; agents listed as MCP tools; one warm process for each session, closed when idle, when
+  a call on it fails or is cancelled and when the server stops, and a call it makes belongs to
+  the run of the call it is serving.
 
 ### Rules
 
@@ -763,11 +794,22 @@ Decisions taken while building, each the safer reading of the text above:
 | What a child's `--budget`, agent `budget` and profile `budget` hold | A share: what the child and the calls below it spend, not the total of the run, because an agent with a budget of 50k must work when its parent has already spent 600k. The limits of the run still hold the total. The config's budget is the budget of a run at the top, so it is not applied again in a child. A flag above the limit of the run, or `none` where it has one, is exit 3 whatever room is left (16.5). |
 | A mode handed down that is looser than the file's, and a file looser than the mode handed down | The tighter wins. A flag looser than `ASKX_APPROVE` is exit 3; a config looser than it is tightened silently; `ASKX_APPROVE` unset means nothing is handed down. |
 | A run ID, call ID, depth or mode in the environment that makes no sense | Exit 3 naming the variable, never run as if at the top: a run ID names a file, and a call that cannot be placed in its run cannot be held to its budget. |
-| Warm ACP and CLI sessions | A warm process is started before a call and cannot be given that call's variables, so a `cli` or `acp` call starts its own process, and the warm daemon is not consulted until `askx serve` (M8) can carry the variables of each call. |
+| Warm ACP and CLI sessions | A warm process is started before the call it serves, so it cannot be given that call's variables. `askx serve` keeps one process for each askx session (an ACP agent, or a CLI that streams `stream-json`), started with `ASKX_HOME` and `ASKX_CALL_FILE`: the file the server rewrites with the variables of each call before it starts and removes when it ends (16.5). The calls of one session take turns on its process; a call with no session starts its own, as it always did. A process is kept under a key that holds the profile with its command, arguments, model and environment, the working directory, the session and the session's revision, so an edit of the profile or of the session starts a new process and the old one closes when it has been idle. It is closed after 10 minutes with no call, when a call on it fails or is cancelled, and when the server stops. An ACP agent is given only `GenerateStream`: the in-process transport uses a `Generate` that takes no context whenever there is one, and a call cancelled inside a turn that nothing can end would hold its process and its request for good. |
 | Windows | There is no `env` utility, so a call holds its variables in the process environment until it ends and the calls of one process that need that run one at a time. It builds for Windows; no Windows runner exists here to run it. |
 | A model that clears the variables | `env -i askx ...` or `unset ASKX_RUN_ID` in its own shell starts a run at the top with a budget of its own. `bash` is not a sandbox (section 9), the deny list does not try to catch this, and the keys the model would need are in its environment already. The contract holds for calls made as written; use `--tools none` or a container for work that must not be able to. |
 | What the skill's list of agents holds | The agents that win by name and have no problem, at most 30, one line each, the description cut at 200 characters with control characters removed. A project agent's description reaches the model, as any file of the repository the model reads does. |
 | A run with no `tools` | It gets no skill: there is no shell, so it cannot compose. A run that has tools sends the skill line after the system prompt, so the system prompt as a test sees it is the prompt, then ToolNexus's skill list. |
+| The token of `askx serve` | Always required, on a loopback address too. 16.12 said none was needed on loopback with no `--token-env`, while sections 11 and 19 say that a loopback server has a token; the reading that gives less access wins. With none set it is exit 3 naming the variable. It is read from the variable `--token-env` names (default `ASKX_SERVE_TOKEN`), removed from the server's own environment at once, so nothing a call starts can read it with `env`, and printed nowhere. |
+| The address of `askx serve` | A loopback address by default. Another address, a bare `:7711` included, is served, and the banner on stderr says that this is plain HTTP, that the token is the only protection and that TLS belongs in front of it. Nothing is printed on stdout while it runs. A usage error and a failure to start are JSON on stdout like any other command's (exit 2, 3 or 5). SIGINT or SIGTERM stops it: it takes no more requests, waits up to 10 seconds for the calls that are running, cancels what is left, closes every warm process and exits 0. |
+| What a request to `askx serve` may name | A prompt, an agent or a profile, files, a schema, a `tools` mode, a budget and a session, and nothing else: a field the server does not know is HTTP 400, so a misspelt `budget` is not a call with none. There is no field for the approval mode, the deny list, the working directory, a model, a key or a command. `tools` and `budget` may only lower what the call would have had from its agent, its profile and the config: one that would raise it is exit 3 saying what it would raise. A `schema` is the JSON Schema itself (an object, or a string holding one), never a path, because a path would make the server read a file for whoever asks. A body is at most 1 MiB: files are named, not sent. |
+| Which files a request to `askx serve` may name | Those inside the working directory the server was started in, symlinks resolved; a `pick` or `rank` item that is a file stands for its text (as on the command line), so it is held to the same. A path outside is exit 6 with an audit record, as a denied call is. `-`, an empty name, a name with a NUL byte or with a `$` is exit 2: the server has no stdin and no shell. Less reach over convenience. |
+| What a request that needs an approval gets | What the command line gets: with a `session` the run stops (exit 7) and the object carries the request, which a person answers with `askx session approve` or `decline` where the server runs; with none, nobody can be asked and the call is denied (exit 6). |
+| The reply of `/v1/ask` and `/v1/decide` | HTTP 200 with the object of 16.8 whatever its exit code: the status says the request was understood, the object says how the call ended. 400 is a body askx cannot read, 401 a token that is missing or wrong, 404 and 405 a route or a method that is not served, 413 a body over 1 MiB. A stream is `application/x-ndjson`, and a request that ended before its call could send its own `done` or `error` event ends with one `error` line. |
+| What `/v1/ask` can call | What `askx` can on the command line: an agent with `does: decision` decides as `askx @gate "..."` does, and an image or video agent is exit 2 saying that a file needs `-o`, because the server writes no file to a path that a caller names. `GET /v1/agents` and the MCP tools list the agents that win by name, have no problem and make text or a decision. |
+| When `askx serve` reads the config | At start, so a config that does not load is exit 3 and a server that could answer nothing does not run, and again for each request, so a profile, an agent or a budget changed while it runs is what the next call has. |
+| MCP over HTTP | `POST /mcp` speaks JSON-RPC 2.0 in the plain form of the Streamable HTTP transport: one JSON answer to each message (an array for a batch), `202` and no body for a notification, no stream and no `Mcp-Session-Id`, and `GET /mcp` is 405. `initialize` answers with the protocol version the client named when it is 2025-06-18, 2025-03-26 or 2024-11-05, else 2025-06-18, and offers tools only. A call that ran and did not succeed is a result with `isError: true` and the error as its text; an unknown tool or an argument that the tool does not take is a protocol error (-32602), an unknown method is -32601 and a message that is not JSON-RPC 2.0 is -32600 (-32700 with HTTP 400 when it is not JSON). A decision's no and unsure are answers, not errors, and an answer that is a JSON object is also `structuredContent`. A tool name longer than 64 characters is not listed. |
+| `askx audit list` | The last 20 runs, not 20 records (16.0 first said records): a run is what a person asks about, and one run of many calls would fill the list. A run is shown with the agent, profile, type, status and exit of its top call, and with the tokens and USD of all its calls. |
+| What each call of the audit tree shows | What its own record says it spent, and the run's total is their sum, so nothing is counted twice: a call that ran another has the other's spend in the other's record, not in its own. A `~` marks a token count that is an estimate and `usd -` a call that nothing priced, so no call that was not priced is shown as free. |
 
 ## 15. What ToolNexus already provides (read 2026-12-19, v0.32.0; each claim has a Layer 1 test)
 
@@ -886,7 +928,7 @@ askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME
 askx agent   list | add NAME | show NAME | remove NAME | export [--dir D]
 askx session list | show ID | rewind | drop | branch | backups | restore | delete ID
 askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
-askx audit [list | show RUN_ID]
+askx audit [list | show RUN_ID] [--json]
 askx serve [--addr A] [--token-env NAME]
 askx install | uninstall              the skill and exported agents into detected hosts
 ```
@@ -946,7 +988,12 @@ Details the table does not show:
 - `askx init` takes no argument, adds what it finds and never overwrites a profile.
   `askx doctor` checks every profile without calling a provider; `profile test NAME` checks one
   and makes one live call, except for an image or video profile, which makes none (section 14).
-- `askx audit list` shows the last 20 records.
+- `askx audit` prints the last run as a tree (section 10), `askx audit list` the last 20 runs,
+  one line each (run ID, when its last call ended, status and exit, calls, tokens, USD, type
+  and who), and `askx audit show RUN_ID` one run, the ID being a run's or that of any call in
+  it. `--json` prints the object of 16.10 for each. An unknown flag, subcommand or argument is
+  exit 2, an ID that no record has is exit 1, and a log with no record is an answer, not a
+  failure.
 - `askx config price [--refresh]` prints one object: `hook` (the configured path, or ""),
   `ttl`, `cache` (one entry per cached answer: `provider`, `model`, `does`, `rates`,
   `fetched_at`, `expires_at`, `fresh`), `profiles` (one row per profile: `profile`, `does`,
@@ -993,6 +1040,7 @@ $ASKX_HOME/                      default ~/.config/askx (or $XDG_CONFIG_HOME/ask
   runs/RUN_ID.ledger             budget ledger of one run tree
   media/RUN_ID/                  files a model's generate_image and generate_video made, mode 0700
   cache/prices.json              price hook cache
+  warm/KEY.call                  the variables of the call a warm process is serving (16.5), mode 0600
 <project>/.askx/agents/NAME.md   project agents, found by walking up from the workdir
 ```
 
@@ -1109,6 +1157,7 @@ Set by askx for every tool it runs and every child process, and read by a child 
 | `ASKX_DEPTH` | 0 at the top; a child refuses to start at `depth` or above (exit 4) |
 | `ASKX_APPROVE` | the parent's effective mode; a child may only tighten |
 | `ASKX_HOME` | passed through |
+| `ASKX_CALL_FILE` | set by `askx serve`, for a warm process only: the file that holds the variables above for the call the process is serving |
 
 Every variable is written for the process that reads it. A run at the top has none of them and
 is at depth 0. A call sets, for what it starts, `ASKX_RUN_ID` to the ID of its run,
@@ -1134,8 +1183,21 @@ no ledger starts one with its own limits.
 Delivery. On Unix the shell that runs a tool's commands is `env NAME=value ... sh -c`, so the
 variables belong to that call and to nothing else in the process. The adapters of `cli` and
 `acp` profiles and the stdio servers of an MCP config get them in the environment of the
-process askx starts. Where there is no `env` utility (Windows), the call holds them in the
-process environment until it ends, and calls of one process that need that run one at a time.
+process askx starts (a process that stays up between calls gets the file below instead). Where
+there is no `env` utility (Windows), the call holds them in the process environment until it
+ends, and calls of one process that need that run one at a time.
+
+A warm process. `askx serve` keeps some ACP and CLI processes up between calls (section 11), so
+such a process is started before the call it serves and cannot be given that call's variables.
+It is started with `ASKX_HOME` and `ASKX_CALL_FILE` instead: the path of
+`$ASKX_HOME/warm/KEY.call`, which the server replaces whole before each call starts (mode 0600,
+one `NAME=value` line for each variable above) and removes when the call ends. An askx that
+finds `ASKX_RUN_ID` unset and `ASKX_CALL_FILE` set reads the variables from that file, so what
+the process runs through the shell belongs to the call it is serving, as the child of any call
+does. A set `ASKX_RUN_ID` wins and the file is not read. A file that is not directly under
+`$ASKX_HOME/warm/` with a name that ends in `.call`, one larger than 4096 bytes, and one that is
+not there (the process is between calls) are exit 3 naming `ASKX_CALL_FILE`, never a run at the
+top outside every budget. What the file holds is held to the rules above.
 
 ### 16.6 Ledger
 
@@ -1281,6 +1343,16 @@ that answered and adds `"fallback_attempts":[{"profile","model","error"}]`, one 
 profile that failed first (all of them when none answered). Keep today's secret and base64
 scrubbing; an attachment appears as its name and MIME type, never its bytes.
 
+`askx audit --json` and `askx audit show RUN_ID --json` print one object:
+`{"status":"ok","run_id","records":[...],"total":{"calls","turns","usage","usd"}}`. `records` are the
+lines above for the run, in the order they were written, and `total` is their sum (`usd` is 0 when
+no call was priced; the text says `usd -`). With no record in the log, `run_id` is `""` and
+`records` is `[]`. `askx audit list --json` prints
+`{"status":"ok","runs":[{"run_id","ts","status","exit","calls","agent","profile","type","usage","usd"}]}`, one
+entry for each of the last 20 runs, the newest last: `ts` is when the run's last call ended,
+`status`, `exit`, `agent`, `profile` and `type` are those of its top call, and `usage` and `usd` are
+sums over its calls. An error is the object of any noun command (`{"status":"error","error"}`).
+
 ### 16.11 Price hook
 
 `price_hook` is an absolute path, or one that starts with `~/`. It is run as given and never
@@ -1297,16 +1369,53 @@ not a price, so the next step applies. A failure is not cached.
 
 ```
 askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN]
-POST /v1/ask      body: {"prompt","agent","profile","files","schema","tools","budget","session"}
+POST /v1/ask      body: {"prompt","agent","profile","files","schema","tools","budget","session","stream"}
                   reply: the object in 16.8; with "stream":true, NDJSON
 POST /v1/decide   body: {"prompt","files","pick","rank","filter"}
-GET  /v1/agents   list of {name, does, description}
+                  reply: the object in 16.8
+GET  /v1/agents   reply: {"status":"ok","agents":[{"name","does","description"}]}
 POST /mcp         MCP server; one tool per agent, named askx_<agent>
 ```
 
-A bearer token is required unless `--addr` is loopback and `--token-env` is unset. Refuse to
-bind a non-loopback address without a token. `askx warm` is removed; the server keeps ACP and
-CLI sessions warm using the existing warm code.
+A bearer token is always required, on a loopback address too. It is the value of the variable
+`--token-env` names; with none set, `askx serve` is exit 3 and says which variable. A request
+without `Authorization: Bearer TOKEN` (the scheme in any case) is 401 with
+`WWW-Authenticate: Bearer realm="askx"`, whatever route it asks for. The server removes the
+variable from its own environment once it has read it, so nothing a call starts can read it, and
+prints it nowhere. The address is loopback by default; another one, a bare `:7711` included, is
+served, with a warning on stderr that the token is the only protection and that TLS belongs in
+front. The banner goes to stderr and nothing goes to stdout. A usage error, a config that does
+not load and a failure to listen are JSON on stdout, exit 2, 3 and 5. SIGINT or SIGTERM stops the
+server: it takes no more requests, waits up to 10 seconds for the calls that are running,
+cancels what is left, closes every warm process and exits 0.
+
+A request is one JSON object of at most 1 MiB with only the fields above; an unknown field, a
+second value or an empty body is HTTP 400. `files` are paths inside the working directory the
+server was started in. `schema` is the JSON Schema itself, as an object or a string holding
+one, never a path. `tools` is a mode name. `budget` is a whole number of tokens or a string as
+`--budget` takes it (`"200k"`, `"$1"`, `"none"`). `session` is a session name. `stream` asks for
+the NDJSON of `--stream`, with one `error` line at the end if the call ended before it could send
+its own end. `/v1/decide` takes `pick` and `rank` (lists of strings) and `filter` (a boolean) as
+`askx decide` takes them, with `files` what the question is about, or the items of a filter. A
+request has no field for the approval mode, the deny list, the working directory, a model or a
+key. A `tools` or a `budget` that would raise what the call would have had is exit 3 (section
+14). The reply is HTTP 200 and the object of 16.8 whatever its exit code; a body that cannot be
+read is 400, a token that is missing or wrong 401, a route or method that is not there 404 or
+405, a body over the limit 413. The config is read for each request.
+
+`POST /mcp` is JSON-RPC 2.0 in the plain form of the Streamable HTTP transport (section 14). It
+answers `initialize`, `ping`, `tools/list` and `tools/call` and offers tools only. An agent is a
+tool named `askx_<agent>` with an input schema that allows its own fields and no others:
+`prompt` (required) and `files` for every agent, `schema`, `tools`, `budget` and `session` for a
+text agent, and `pick`, `rank` and `filter` for a decision agent. A call is the request of
+`/v1/ask` or `/v1/decide` for that agent. Its result is the answer as text, and also as
+`structuredContent` when the answer is a JSON object; a call that ended with any exit code but 0,
+8 and 9 is `isError: true` with the error as its text and, for a run that is waiting for an
+approval, the request and the two commands that answer it. Image and video agents are not
+offered.
+
+`askx warm` is removed. The server keeps ACP and `stream-json` CLI sessions warm (sections 11
+and 14, and 16.5 for how their calls are told which run they belong to).
 
 ### 16.13 Library
 
@@ -1375,7 +1484,7 @@ collapses them into one function that the CLI, the library and the server all ca
 | `template.go`, `catalog.go` | templates, catalog, subagent export | deleted; replaced by `agent.go`; keep the host-agent export, fed from agents |
 | `coretools.go` | harness selection, `soul` loading | keep harness selection with the new names; drop soul and native |
 | `adapter.go`, `devin.go` | CLI, ACP and Devin backends | kept; ACP always bypass |
-| `warm*.go`, `session_warm.go` | warm daemon | kept as a library; the `warm` command is replaced by `serve` |
+| `warm*.go`, `session_warm.go` | warm daemon | the daemon, its socket and the `warm` command are deleted; the ACP and CLI session adapters stay, and `warm_pool.go` keeps them for `serve` |
 | `budget.go` | per-call budget | replaced by the ledger (16.6) and estimates (16.7) |
 | `permissions.go` | deny list, workdir rules | kept; gains the `ask` decision |
 | `audit.go` | audit records | new record shape (16.10), run tree view |
