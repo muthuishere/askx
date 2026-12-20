@@ -17,3 +17,5 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )
+
+replace github.com/muthuishere/toolnexus/golang => /private/tmp/claude-501/s/979921477815/scratchpad/tn-5816a921/golang
