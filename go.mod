@@ -18,4 +18,4 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 )
 
-replace github.com/muthuishere/toolnexus/golang => /private/tmp/claude-501/s/979921477815/scratchpad/tn-5816a921/golang
+replace github.com/muthuishere/toolnexus/golang => /private/tmp/claude-501/s/979921477815/scratchpad/tn-6304c6ee/golang
