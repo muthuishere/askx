@@ -1046,7 +1046,7 @@ func TestS7_Skill_EveryRunWithToolsIsGivenTheAskxSkillAsOneLine(t *testing.T) {
 					if !hasSkillTool {
 						t.Fatalf("the model has a tool to load it: %v", llm.Last().ToolNames())
 					}
-				case ToolsFreehand: // bash and history only: the line says how to read the rest with bash
+				case ToolsFreehand: // bash only: the line says how to read the rest with bash
 					if hasSkillTool || !strings.Contains(sys, "askx help composition") {
 						t.Fatalf("freehand has no skill tool and the line points at bash: %v %q", llm.Last().ToolNames(), sys)
 					}

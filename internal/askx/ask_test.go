@@ -216,7 +216,7 @@ func TestS6_Tools_EachModeGivesTheModelItsToolList(t *testing.T) {
 	want := map[string][]string{
 		ToolsStandard: standard,
 		ToolsNone:     {},
-		ToolsFreehand: {"bash", "history"}, // FreeHand as designed: one shell tool and history
+		ToolsFreehand: {"bash"}, // FreeHand as designed: one shell tool, the context in a file
 		ToolsCode:     {"Poll", "REPL"},
 	}
 	for mode, names := range want {

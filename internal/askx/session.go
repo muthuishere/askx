@@ -25,6 +25,9 @@ func sessionCmd(args []string, o IO) int {
 		return fail(o, ExitUsage, "%q is not a session: %v", args[1], checkSessionName(args[1]))
 	}
 	if code, ok := sessionHistCmd(args, o); ok {
+		if code == ExitOK && len(args) > 1 && (args[0] == "rewind" || args[0] == "drop" || args[0] == "restore") {
+			forgetFreehandState(h, args[1]) // the history changed: freehand starts its transcript again from it
+		}
 		return code
 	}
 	switch args[0] {
@@ -75,6 +78,7 @@ func sessionCmd(args []string, o IO) int {
 		if err := st.Delete(args[1]); err != nil {
 			return fail(o, ExitIO, "delete session: %v", err)
 		}
+		forgetFreehandState(h, args[1])
 		return out(o, map[string]any{"status": "ok", "deleted": args[1]})
 	}
 	return fail(o, ExitUsage, "unknown: askx session %s (list|show|messages|rewind|drop|branch|backups|restore|delete|remove|approve|decline|path)", args[0])

@@ -3,6 +3,7 @@ package askx
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -10,24 +11,24 @@ import (
 	"github.com/muthuishere/askx/internal/askx/testkit"
 )
 
-// --tools freehand is FreeHand as it was designed (spec section 6): one shell tool, bash, and a
-// history tool for the model to prune its own context, and nothing else.
+// --tools freehand is FreeHand as it was designed (spec section 6): one shell tool, bash, and
+// a context the model manages itself by editing its transcript file, and nothing else.
 
-func TestS6_Freehand_OffersOnlyBashAndHistoryWithTheFreehandPrompt(t *testing.T) {
+func TestS6_Freehand_OffersOnlyBashWithTheFreehandPrompt(t *testing.T) {
 	forEachWire(t, []testkit.Turn{say("x")}, func(t *testing.T, e *env, llm *testkit.LLM) {
 		r, o := e.ask("", "--tools", "freehand", "hi")
 		if o.code != 0 {
 			t.Fatalf("%+v %+v", r, o)
 		}
-		if got := llm.Last().ToolNames(); !slices.Equal(got, []string{"bash", "history"}) {
-			t.Fatalf("freehand offers bash and history only: %v", got)
+		if got := llm.Last().ToolNames(); !slices.Equal(got, []string{"bash"}) {
+			t.Fatalf("freehand offers bash only: %v", got)
 		}
 		sys := llm.Last().System()
-		if !strings.Contains(sys, "You have one tool, bash") || !strings.Contains(sys, "call history with drop=") {
-			t.Fatalf("the model is told it has one tool, bash, and how to prune: %q", sys)
+		if !strings.Contains(sys, "Tool: bash.") || !strings.Contains(sys, "transcript.json") {
+			t.Fatalf("the model is told it has bash and where its context file is: %q", sys)
 		}
-		if strings.Contains(sys, "skill tool") || strings.Contains(sys, "You also have bash") {
-			t.Fatalf("no skill tool and no other tools are promised: %q", sys)
+		if strings.Contains(sys, "skill tool") || strings.Contains(sys, "call history") || strings.Contains(sys, "You also have bash") {
+			t.Fatalf("no skill tool, no history tool and no other tools are promised: %q", sys)
 		}
 		if !strings.Contains(sys, "- **askx**: ") || !strings.Contains(sys, "askx help composition") {
 			t.Fatalf("the askx skill is one line that bash can follow: %q", sys)
@@ -36,7 +37,8 @@ func TestS6_Freehand_OffersOnlyBashAndHistoryWithTheFreehandPrompt(t *testing.T)
 }
 
 // A profile's MCP servers and skills and the default image profile are offered under standard,
-// and under freehand none of them are: the model reaches them through bash, as FreeHand does.
+// and under freehand none of them are: the model has bash alone, as FreeHand does. Nothing is
+// left to bridge, so ToolNexus starts no tn-tool command either.
 func TestS6_Freehand_LeavesOutMcpSkillsAndMediaToolsThatStandardOffers(t *testing.T) {
 	m := newMediaEnv(t)
 	dir := t.TempDir()
@@ -64,41 +66,73 @@ func TestS6_Freehand_LeavesOutMcpSkillsAndMediaToolsThatStandardOffers(t *testin
 	if !slices.Contains(std, "skill") || !slices.Contains(std, "generate_image") || !slices.Contains(std, "read") {
 		t.Fatalf("standard offers the builtins, the skill tool and the media tools: %v", std)
 	}
-	if fh := offered("freehand"); !slices.Equal(fh, []string{"bash", "history"}) {
-		t.Fatalf("freehand offers bash and history only: %v", fh)
+	if fh := offered("freehand"); !slices.Equal(fh, []string{"bash"}) {
+		t.Fatalf("freehand offers bash only: %v", fh)
+	}
+	if sys := llm.Last().System(); strings.Contains(sys, "tn-tool") {
+		t.Fatalf("no tn-tool is promised when there is nothing to bridge: %q", sys)
 	}
 }
 
-// bash runs, history prunes a result the model no longer needs, and the run ends with the answer.
-func TestS6_Freehand_BashRunsAndHistoryStubsAResultTheModelDropped(t *testing.T) {
+var transcriptPath = regexp.MustCompile(`Your context is the file (\S+transcript\.json)`)
+
+// bash runs, the model cuts a result it no longer needs out of its transcript file, the next
+// request carries the edited context, and the run ends with the answer.
+func TestS6_Freehand_TheModelEditsItsTranscriptAndTheEditIsWhatIsSent(t *testing.T) {
 	e := newEnv(t)
-	turns := []testkit.Turn{
-		{Calls: []testkit.Call{{ID: "c1", Name: "bash", Args: map[string]any{"command": "echo big-output-123"}}}},
-		{Calls: []testkit.Call{{ID: "c2", Name: "history", Args: map[string]any{"drop": []any{"c1"}}}}},
-	}
-	for i := 0; i < 4; i++ { // ToolNexus applies drops in batches, at most once every 4 model calls
-		turns = append(turns, testkit.Turn{Calls: []testkit.Call{{Name: "bash", Args: map[string]any{"command": "true"}}}})
-	}
-	turns = append(turns, say("done"))
-	llm := e.mock("m", testkit.OpenAI, turns...)
+	n := 0
+	llm := e.mockFunc("m", testkit.OpenAI, func(req testkit.Request) testkit.Turn {
+		n++
+		switch n {
+		case 1:
+			return testkit.Turn{Calls: []testkit.Call{{ID: "c1", Name: "bash", Args: map[string]any{"command": "echo big-output-123"}}}}
+		case 2:
+			m := transcriptPath.FindStringSubmatch(req.System())
+			if m == nil {
+				t.Errorf("the prompt names the transcript file: %q", req.System())
+				return say("no transcript")
+			}
+			// the pattern is written so that the command itself does not hold the text it removes
+			return testkit.Turn{Calls: []testkit.Call{{ID: "c2", Name: "bash", Args: map[string]any{"command": "perl -pi -e 's/big-output-1\\d3/trimmed/g' " + m[1]}}}}
+		}
+		return say("done")
+	})
 	r, o := e.ask("", "--tools", "freehand", "go")
 	if o.code != 0 || r.Answer != "done" {
 		t.Fatalf("%+v %+v", r, o)
 	}
 	reqs := llm.Requests()
+	if len(reqs) != 3 {
+		t.Fatalf("three model calls: %d", len(reqs))
+	}
 	if res := reqs[1].ToolResults(); len(res) == 0 || !strings.Contains(res[len(res)-1].Content, "big-output-123") {
 		t.Fatalf("bash ran and the model saw its output: %+v", res)
 	}
-	last := reqs[len(reqs)-1]
-	for _, m := range last.ToolResults() {
+	for _, m := range reqs[2].ToolResults() {
 		if strings.Contains(m.Content, "big-output-123") {
-			t.Fatalf("a result the model dropped is a stub by the end: %+v", last.ToolResults())
+			t.Fatalf("the edited transcript is what is sent next: %+v", reqs[2].ToolResults())
 		}
 	}
 	for _, c := range r.ToolCalls {
-		if c.Name != "bash" && c.Name != "history" {
-			t.Fatalf("only bash and history were called: %+v", r.ToolCalls)
+		if c.Name != "bash" {
+			t.Fatalf("only bash was called: %+v", r.ToolCalls)
 		}
+	}
+}
+
+// The transcript holds the whole conversation, so it must not outlive the run: freehand's state
+// directory is removed when the call ends.
+func TestS6_Freehand_LeavesNoTranscriptBehind(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	e := newEnv(t)
+	e.mock("m", testkit.OpenAI, call("bash", map[string]any{"command": "echo hi"}), say("done"))
+	if r, o := e.ask("", "--tools", "freehand", "go"); o.code != 0 || r.Answer != "done" {
+		t.Fatalf("%+v %+v", r, o)
+	}
+	left, err := filepath.Glob(filepath.Join(tmp, "toolnexus-freehand-*"))
+	if err != nil || len(left) != 0 {
+		t.Fatalf("the freehand state is removed when the call ends: %v %v", left, err)
 	}
 }
 
@@ -110,5 +144,65 @@ func TestS6_Freehand_TheDenyListHoldsForItsBash(t *testing.T) {
 	r, o := e.ask("", "--tools", "freehand", "go")
 	if o.code != ExitDenied || r.Status != StatusDenied || llm.Hits() != 1 {
 		t.Fatalf("the deny list ends a freehand run too: %+v %+v hits %d", r, o, llm.Hits())
+	}
+}
+
+// A stored conversation keeps its transcript file beside the session, so a resumed run is told
+// the same path and edits the same file; the session store does not list it as a session.
+func TestS6_Freehand_AResumedSessionEditsTheSameTranscriptFile(t *testing.T) {
+	e := newEnv(t)
+	llm := e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn { return say("ok") })
+	path := func() string {
+		t.Helper()
+		if r, o := e.ask("", "--tools", "freehand", "--session", "s1", "hi"); o.code != 0 {
+			t.Fatalf("%+v %+v", r, o)
+		}
+		m := transcriptPath.FindStringSubmatch(llm.Last().System())
+		if m == nil {
+			t.Fatalf("the prompt names the transcript file: %q", llm.Last().System())
+		}
+		if _, err := os.Stat(m[1]); err != nil {
+			t.Fatalf("the session's transcript outlives the run: %v", err)
+		}
+		return m[1]
+	}
+	first, second := path(), path()
+	if first != second || !strings.Contains(first, filepath.Join("sessions", "freehand")) {
+		t.Fatalf("a resumed run edits the same file, kept with the sessions: %s then %s", first, second)
+	}
+	if m, o := e.cmd("session", "list"); o.code != 0 || len(m["sessions"].([]any)) != 1 {
+		t.Fatalf("only the conversation is a session: %+v", m)
+	}
+}
+
+// Freehand resumes from its transcript file, so when the session's history changes the file
+// goes: the next run starts it again from the history askx keeps.
+func TestS6_Freehand_ChangingASessionStartsItsTranscriptAgain(t *testing.T) {
+	e := newEnv(t)
+	e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn { return say("ok") })
+	state := freehandStateDir(e.home, "s1")
+	ask := func() {
+		t.Helper()
+		if r, o := e.ask("", "--tools", "freehand", "--session", "s1", "hi"); o.code != 0 {
+			t.Fatalf("%+v %+v", r, o)
+		}
+		if _, err := os.Stat(state); err != nil {
+			t.Fatalf("the session has its freehand state: %v", err)
+		}
+	}
+	ask()
+	ask()
+	if o := e.run("", "session", "rewind", "s1", "--turn", "1", "--yes"); o.code != 0 {
+		t.Fatalf("rewind: %+v", o)
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatalf("a rewind removes the transcript: %v", err)
+	}
+	ask()
+	if o := e.run("", "session", "delete", "s1"); o.code != 0 {
+		t.Fatalf("delete: %+v", o)
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatalf("deleting the session removes its transcript: %v", err)
 	}
 }

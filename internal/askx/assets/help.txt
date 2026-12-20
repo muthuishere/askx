@@ -63,8 +63,8 @@ TOOLS
   --tools standard (default) gives the ToolNexus builtins (bash, read, write, edit, grep, glob,
   webfetch, apply_patch, todowrite; not question, which nobody could answer) plus the profile's
   MCP servers and skills and the askx skill (see COMPOSITION); the model calls one only when the task needs it. none is a plain completion with no tools and no
-  skill. freehand is FreeHand as designed: bash and history only (no other builtins, MCP, skill
-  tool or media tools; the askx skill is one line in the prompt). code is the code harness.
+  skill. freehand is FreeHand as designed: bash only, and the model edits its own context
+  file (no other builtins, MCP, skill tool or media tools; the askx skill is one line in the prompt). code is the code harness.
   standard and code also get generate_image and generate_video when defaults.image or
   defaults.video name a profile it can use (see MEDIA).
   Precedence: flag, then agent, then profile, then askx.yaml.

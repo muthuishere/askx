@@ -18,7 +18,7 @@ askx --tools code "count the lines in every .go file"
 |---|---|
 | `standard` (default) | `bash`, `read`, `write`, `edit`, `grep`, `glob`, `webfetch`, `apply_patch`, `todowrite`, the `skill` tool, and the profile's MCP tools and skills |
 | `none` | nothing: a plain completion, with no tools and no skill |
-| `freehand` | FreeHand as designed: two tools, `bash` and `history`, and FreeHand's prompt ("You have one tool, bash"). With `history` the model replaces the output of earlier tool calls by short stubs when it no longer needs them. No other builtin, no MCP tools, no skill tool and no media tools: the model does everything through `bash` |
+| `freehand` | FreeHand as designed: one tool, `bash`, and FreeHand's prompt. The model's context is a file, `transcript.json`: it can edit it with `bash` to drop or shorten what it no longer needs, and the edited version is what is sent next. No other builtin, no MCP tools, no skill tool and no media tools: the model does everything through `bash` |
 | `code` | two tools, `REPL` and `Poll`: the model writes JavaScript, and each tool is a function `ops.NAME(args)` inside it (`ops.bash`, `ops.read`, ...); `Poll` collects scripts started with `detach` |
 
 - The model calls a tool only when the task needs it.

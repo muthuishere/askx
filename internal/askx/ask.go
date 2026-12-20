@@ -732,7 +732,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 			defer holdProcessEnv(vars)()
 		}
 		opts := tn.Options{Builtins: bc}
-		// freehand is FreeHand as it was designed: bash and history and nothing else, so no skill
+		// freehand is FreeHand as it was designed: bash and nothing else, so no skill
 		// tool, no MCP and no media tools; the model reaches all of that through bash
 		if tools != ToolsFreehand {
 			opts.Skills = r.skillDefs(dir)
@@ -812,13 +812,22 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	var hz tn.Harness
 	if toolkitOn(tools) {
 		var herr error
-		hz, herr = harnessFor(tools, dir, hooks, prefix)
+		state := ""
+		if o.session != "" {
+			state = freehandStateDir(o.home, o.session)
+		}
+		hz, herr = harnessFor(tools, dir, state, hooks, prefix)
 		if herr != nil {
 			c := ExitError
 			if errors.Is(herr, ErrConfig) {
 				c = ExitConfig
 			}
 			return c, model, herr.Error()
+		}
+		// Freehand keeps the model's transcript in a private state directory and code mode
+		// keeps a runtime; both are freed when the run ends, whichever way it ends.
+		if c, ok := hz.(io.Closer); ok {
+			defer c.Close()
 		}
 	}
 

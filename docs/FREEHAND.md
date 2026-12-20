@@ -1,12 +1,12 @@
 # FreeHand and askx
 
 [FreeHand](https://microsoft.github.io/FreeHand/) is a harness from Microsoft Research: a short
-prompt, a shell tool, and a way for the model to prune its own history. askx meets it in two
+prompt, a shell tool, and a context the model edits itself. askx meets it in two
 places, and they differ in who runs the tools.
 
 | | What it is | Who runs the tools |
 |---|---|---|
-| `--tools freehand` | the Freehand harness of ToolNexus, over any text profile: `bash` and `history` only | askx: policy, approval, budget and audit apply to every call |
+| `--tools freehand` | the Freehand harness of ToolNexus, over any text profile: `bash` only, and the model edits its own context file | askx: policy, approval, budget and audit apply to every call |
 | `provider: freehand-acp`, `freehand-cli` | the `freehand` program as the backend | the program |
 
 ## The harness: `--tools freehand`
@@ -15,12 +15,15 @@ places, and they differ in who runs the tools.
 askx --tools freehand "find the largest file under src and tell me its size"
 ```
 
-This is FreeHand as it was designed. The model gets two tools and FreeHand's own prompt ("You
-have one tool, bash"):
+This is FreeHand as it was designed. The model gets one tool, `bash`, with a timeout it sets
+itself, for running commands, writing scripts and reading files, and FreeHand's own prompt.
 
-- `bash`, with a timeout the model sets itself, for running commands, writing scripts and
-  reading files;
-- `history`, which replaces old tool results with stubs when the model no longer needs them.
+Its context is a file, `transcript.json`, that ToolNexus writes after every turn. The model can
+edit it with `bash` to drop or shorten what it no longer needs, and the edited version is what is
+sent next; the session keeps the unedited messages. Without `--session` the file lives in a
+private directory that is removed when the call ends. With `--session ID` it is kept under the
+session store, so the next call in that session edits the same file; `askx session rewind`,
+`drop`, `restore` and `delete` remove it, and the next call starts it again from the session.
 
 Nothing else: no other builtin (`read`, `write`, `edit`, `grep`, ...), no MCP tools, no skill
 tool and no `generate_image` or `generate_video`. A profile's `mcp` and `skills` are not loaded

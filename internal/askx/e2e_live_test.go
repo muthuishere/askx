@@ -186,3 +186,29 @@ func tail(s string, n int) string {
 	}
 	return s
 }
+
+// --tools freehand over a real model: bash is the one tool, the work lands on disk, a session
+// carries on across calls, and no copy of the transcript is left outside the session store.
+func TestS18_E2ELive_FreehandWorksAndCarriesASession(t *testing.T) {
+	w := liveWorld(t)
+	if _, err := exec.LookPath("devin"); err != nil {
+		t.Skip("devin is not on PATH")
+	}
+	o := w.want(0, "-p", "devin", "--tools", "freehand", "--session", "fh", "--json", "Use bash to write the word kiwi into note.txt. Then reply with only: done").obj(t)
+	calls, _ := o["tool_calls"].([]any)
+	if len(calls) == 0 {
+		t.Fatalf("freehand ran bash: %v", o)
+	}
+	for _, c := range calls {
+		if m, _ := c.(map[string]any); m["name"] != "bash" {
+			t.Fatalf("bash is the only tool: %v", calls)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(w.work, "note.txt")); err != nil || !strings.Contains(string(b), "kiwi") {
+		t.Fatalf("the work is on disk: %q %v", b, err)
+	}
+	o = w.want(0, "-p", "devin", "--tools", "freehand", "--session", "fh", "--json", "Which word did you save? Reply with only the word, without running anything.").obj(t)
+	if !strings.Contains(strings.ToLower(asString(o["answer"])), "kiwi") {
+		t.Fatalf("the session carried on: %v", o)
+	}
+}
