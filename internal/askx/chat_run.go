@@ -65,20 +65,30 @@ func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 		return t
 	}
 	first := cfg.Profiles[chain[0]]
-	b := backendOf(first, nil)
-	style := b.Style
-	// claude and codex are started without tools of their own, so askx's rules hold for them (adapter.go)
-	bare := (b.Preset == "claude" || b.Preset == "codex") && first.Command == "" && len(first.Args) == 0
 	for _, n := range chain {
 		if backendOf(cfg.Profiles[n], nil).Style == "cli" { // it answers in one piece and refuses a stream
 			t.streams = false
 		}
 	}
+	// the label is that of the loosest profile that may answer: a fallback or a member of a council counts
+	acp, own := false, false
+	for _, n := range append(s.memberProfiles(cfg, a), chain...) {
+		p := cfg.Profiles[n]
+		if p == nil {
+			continue
+		}
+		switch b := backendOf(p, nil); {
+		case b.Style == "acp":
+			acp = true
+		case b.Style == "cli" && (b.Preset != "claude" || p.Command != "" || len(p.Args) > 0):
+			own = true // only claude is started with no tools of its own; codex can read the whole disk (adapter.go)
+		}
+	}
 	tools = firstNonEmpty(tools, first.Tools, cfg.toolsMode())
 	switch {
-	case style == "acp":
+	case acp:
 		t.label, t.warn = "Runs without asking", true
-	case style == "cli" && !bare:
+	case own:
 		t.label, t.warn = "Follows its own settings", true
 	case tools == ToolsNone:
 		t.label = "No tools"
@@ -99,6 +109,29 @@ func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 		t.label = fmt.Sprintf("%d models answer, then one settles it. Each message stands alone. %s", n, t.label)
 	}
 	return t
+}
+
+// memberProfiles are the profiles that the members of a council may be answered by.
+func (s *server) memberProfiles(cfg *Config, a *Agent) []string {
+	if a == nil {
+		return nil
+	}
+	var out []string
+	cwd, _ := os.Getwd()
+	for _, m := range a.Ask {
+		name := m
+		if cfg.Profiles[m] == nil {
+			e, err := findAgent(s.home, cwd, strings.TrimPrefix(m, "@"), s.env)
+			if err != nil {
+				continue
+			}
+			name = profileOfAgent(cfg, e.Agent)
+		}
+		if chain, err := resolveFallbackChain(cfg, name); err == nil {
+			out = append(out, chain...)
+		}
+	}
+	return out
 }
 
 // chatTargetFor finds the agent or profile a conversation names.
@@ -376,6 +409,29 @@ func (c *chatServer) events(v *chatConv, t *chatTurn, streams bool) func(StreamE
 	}
 }
 
+// settleDenied marks the step a run was refused for. The refusal ends the run, so its event may not
+// arrive; the result always has it.
+func settleDenied(l *chatLeg, res *Result) {
+	name := ""
+	for _, tc := range res.ToolCalls {
+		if tc.Decision == "deny" {
+			name = stepName(tc.Name)
+		}
+	}
+	at := -1
+	for i, s := range l.Steps {
+		if s.State == "denied" {
+			return
+		}
+		if (s.State == turnWorking || s.State == "failed") && (name == "" || s.Name == name) {
+			at = i
+		}
+	}
+	if at >= 0 {
+		l.Steps[at].State = "denied"
+	}
+}
+
 // finish records how a run ended.
 func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 	h := c.s.home
@@ -401,6 +457,9 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 				s.State = "waiting"
 			}
 		}
+	}
+	if res.ExitCode == ExitDenied {
+		settleDenied(l, res)
 	}
 	endSteps(l)
 	have := 0

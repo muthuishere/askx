@@ -503,6 +503,134 @@ func TestChat_ACodingCLIAnswersInOnePiece(t *testing.T) {
 	}
 }
 
+func TestChat_TheLabelIsThatOfTheLoosestProfileThatMayAnswer(t *testing.T) {
+	e := newEnv(t)
+	e.set("approve: ask")
+	e.mock("api", testkit.OpenAI, say("x"))
+	e.profile("cl", "{does: text, provider: claude-cli}")
+	e.profile("cx", "{does: text, provider: codex-cli}")
+	e.profile("ac", "{does: text, provider: opencode-acp}")
+	e.mockOpts("falls", testkit.OpenAI, "fallback: [ac]", say("x"))
+	e.globalAgent("panel", "---\ndoes: text\ndescription: d\nprofile: api\nask: [api, ac]\n---\n")
+	s := newServer(e.home, func(k string) string { return e.vars[k] }, serveToken, nil, nil)
+	for _, c := range []struct {
+		kind, name, want string
+		warn             bool
+	}{
+		{"profile", "api", "Asks first outside the folder", false}, {"profile", "cl", "Asks first outside the folder", false},
+		{"profile", "cx", "Follows its own settings", true}, {"profile", "ac", "Runs without asking", true},
+		{"profile", "falls", "Runs without asking", true}, {"agent", "panel", "Runs without asking", true},
+	} {
+		got, err := s.chatTargetFor(c.kind, c.name)
+		if err != nil || !strings.Contains(got.label, c.want) || got.warn != c.warn {
+			t.Errorf("%s: %+v %v", c.name, got, err)
+		}
+	}
+}
+
+// The profiles that keep a process between messages, and the one-shot CLI: the same conversation on each.
+func TestChat_ACLIOrACPConversationKeepsItsMemory(t *testing.T) {
+	needProcesses(t)
+	for kind, add := range map[string]func(*env, string){
+		"acp": func(e *env, log string) {
+			e.acpProfile("m", testkit.ACPScript{Log: log, Turns: acpTurns("ANSWER")})
+		},
+		"warm cli": func(e *env, log string) {
+			e.streamCLIProfile("m", testkit.StreamCLIScript{Log: log, Replies: []string{reply("ANSWER")}})
+		},
+		"cli": func(e *env, log string) {
+			e.cliProfile("m", testkit.CLIScript{Log: log, Runs: []testkit.CLIReply{{Stdout: reply("ANSWER") + "\n"}}})
+		},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			e := newEnv(t)
+			log := filepath.Join(t.TempDir(), "log.ndjson")
+			add(e, log)
+			last := func() string {
+				ls := testkit.ReadLog(t, log)
+				for i := len(ls) - 1; i >= 0; i-- {
+					b, _ := json.Marshal(ls[i])
+					if strings.Contains(string(b), "Q-") {
+						return string(b)
+					}
+				}
+				return ""
+			}
+			p := e.chat().signIn()
+			id := p.start("profile", "m", "Q-ONE")
+			p.until(id, turnDone)
+			p.must("chats/"+id+"/send", map[string]any{"text": "Q-TWO"})
+			p.until(id, turnDone)
+			p.must("chats/"+id+"/undo", map[string]any{})
+			p.must("chats/"+id+"/send", map[string]any{"text": "Q-THREE"})
+			p.until(id, turnDone)
+			if b := last(); !strings.Contains(b, "Q-ONE") || strings.Contains(b, "Q-TWO") || !strings.Contains(b, "Q-THREE") {
+				t.Errorf("after an undo: %s", b)
+			}
+			p.stop()
+			p = e.chat().signIn()
+			p.must("chats/"+id+"/send", map[string]any{"text": "Q-FOUR"})
+			p.until(id, turnDone)
+			if b := last(); !strings.Contains(b, "Q-ONE") || !strings.Contains(b, "Q-THREE") || !strings.Contains(b, "Q-FOUR") {
+				t.Errorf("after a restart: %s", b)
+			}
+		})
+	}
+}
+
+func TestChat_StoppingAnACPRunLeavesAConversationThatWorks(t *testing.T) {
+	needProcesses(t)
+	e := newEnv(t)
+	e.acpProfile("m", testkit.ACPScript{Turns: []testkit.ACPReply{{Chunks: []string{reply("SLOW")}, Hang: true}}})
+	p := e.chat().signIn()
+	id := p.start("profile", "m", "q")
+	time.Sleep(300 * time.Millisecond)
+	p.must("chats/"+id+"/stop", map[string]any{})
+	p.until(id, turnStopped)
+	e.acpProfile("m", testkit.ACPScript{Turns: acpTurns("QUICK")})
+	p.must("chats/"+id+"/send", map[string]any{"text": "again"})
+	if h := p.until(id, turnDone).end().Legs[0].html(); !strings.Contains(h, "QUICK") {
+		t.Errorf("answer %q", h)
+	}
+}
+
+func TestChat_AToolCallOfACLIIsAskedAbout(t *testing.T) {
+	e := newEnv(t)
+	e.set("approve: ask")
+	out := e.outside("o.txt", "before")
+	args, _ := json.Marshal(edit(out, "before", "after"))
+	e.cliProfile("m", testkit.CLIScript{Log: filepath.Join(t.TempDir(), "log"), Runs: []testkit.CLIReply{{Stdout: toolReply("edit", string(args)) + "\n"}, {Stdout: reply("CHANGED") + "\n"}}})
+	p := e.chat().signIn()
+	id := p.start("profile", "m", "q")
+	tv := p.until(id, turnWaiting).end()
+	if tv.Ask == nil || e.readFileAt(out) != "before" {
+		t.Fatalf("%+v", tv)
+	}
+	p.must("chats/"+id+"/answer", map[string]any{"request": tv.Ask.ID, "approve": true})
+	if tv = p.until(id, turnDone).end(); e.readFileAt(out) != "after" || !strings.Contains(tv.Legs[1].html(), "CHANGED") {
+		t.Errorf("%+v", tv)
+	}
+}
+
+func TestChat_ARunIsAuditedAndHeldToItsBudget(t *testing.T) {
+	e := newEnv(t)
+	e.set("budget: {tokens: 10}")
+	e.mock("m", testkit.OpenAI, say("x"))
+	p := e.chat().signIn()
+	p.until(p.start("profile", "m", "q"), turnLimit)
+	n := 0
+	filepath.Walk(filepath.Join(e.home, "audit"), func(f string, st os.FileInfo, err error) error {
+		if err == nil && st.Mode().IsRegular() {
+			b, _ := os.ReadFile(f)
+			n += bytes.Count(b, []byte("\n"))
+		}
+		return nil
+	})
+	if n != 1 {
+		t.Errorf("%d audit records", n)
+	}
+}
+
 func TestChat_ACouncilShowsItsTurnsAndHasNoMemory(t *testing.T) {
 	e := newEnv(t)
 	e.mock("one", testkit.OpenAI, say("ONE-A"), say("ONE-B"))

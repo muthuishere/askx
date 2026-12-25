@@ -176,6 +176,7 @@ function badBox(t, isLast) {
   return el('section', {class: 'box bad'}, el('h3', {}, TITLES[t.state]),
     t.error ? el('p', {}, t.error) : null,
     files ? el('p', {}, 'Files it had already changed stay changed: ' + t.changed.join(', ') + '.') : null,
+    /nobody can give it here/.test(t.error || '') ? el('p', {}, 'This agent cannot wait for an approval, so the call was refused. An agent on an API profile or on Claude Code can ask you here.') : null,
     t.ask_hint ? el('p', {}, 'To be asked instead, run this in a terminal: ', el('code', {}, 'askx config set approve ask')) : null,
     t.forgotten && !alone ? el('p', {class: 'note'}, 'The agent will not remember this message or its answer.') : null,
     isLast ? el('div', {class: 'acts'}, el('button', {class: 'btn', type: 'button', onclick: () => send(t.text, t.image)}, 'Try again')) : null);
