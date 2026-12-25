@@ -61,9 +61,10 @@ These are refused before the profile and its key are looked at, whatever the con
 |---|---|---|
 | `openai` | Sent to the model as image parts | Sent as a file part |
 | `anthropic` | Sent to the model as image parts | Sent as a file; not tested on this wire |
+| `claude-cli`, with no custom `command` | Read by Claude Code with its Read tool, from a private folder that holds only the attachments; it can read nothing outside it | The same |
 | `codex-cli`, with no custom `command` | Passed to `codex exec` with `-i` | Refused |
 | An ACP profile (`devin-acp`, `opencode-acp`, `freehand-acp`, `grok-acp`, `claude-acp`, `copilot-acp`, `acp`) | An image block, if the agent says it takes images | A resource block, if the agent says it takes embedded content |
-| Another one-shot CLI (`claude-cli`, `gemini-cli`, `copilot-cli`, `devin-cli`, `opencode-cli`, `freehand-cli`, `cli`) | Refused | Refused |
+| Another one-shot CLI (`gemini-cli`, `copilot-cli`, `devin-cli`, `opencode-cli`, `freehand-cli`, `cli`) | Refused | Refused |
 | `devin` | Refused | Refused |
 
 A backend that cannot take an attachment refuses it with an error and sends nothing. For the one-shot CLIs and `devin` the message names the backend and says the attachment was not sent anywhere; `codex-cli` given a PDF says that only images can be passed. askx does not drop an attachment silently.

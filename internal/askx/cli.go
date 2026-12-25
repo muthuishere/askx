@@ -29,6 +29,11 @@ type IO struct {
 	// Only then may an approval be asked there (spec section 9).
 	Terminal bool
 
+	// Self is the path of the askx binary. It is set by the command only, and lets a call that lacks
+	// a key start itself again under sec (sec.go); empty means never.
+	Self string
+	args []string // the arguments Main was given
+
 	media []MemMedia // library: in-memory attachments (unexported)
 }
 
@@ -57,6 +62,8 @@ func Main(args []string, o IO) int {
 	if o.Env == nil {
 		o.Env = os.Getenv
 	}
+	o.args = args
+	o.holdSecKeys()
 	if len(args) > 0 {
 		switch args[0] {
 		case "profile":
@@ -169,6 +176,7 @@ func runCall(args []string, o IO, decide bool) int {
 		stdin: o.Stdin, stdinPiped: o.StdinPiped, stderr: o.Stderr,
 		decide: decide, pick: f.pick.items, rank: f.rank.items, filter: f.filter,
 	}
+	co.viaSec = func(keys []secKey) (int, bool) { return throughSec(o, keys) }
 	if f.stream {
 		co.onEvent = func(ev StreamEvent) { emitStreamEvent(o.Stdout, ev) }
 	}
@@ -221,6 +229,9 @@ func runCall(args []string, o IO, decide bool) int {
 	ctx, stop := callContext()
 	defer stop()
 	res := c.ask(ctx, &co)
+	if res.handedOver { // the askx that sec started has answered
+		return res.ExitCode
+	}
 	if f.stream {
 		return res.ExitCode
 	}

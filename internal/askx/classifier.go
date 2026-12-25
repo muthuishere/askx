@@ -3,6 +3,7 @@ package askx
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -52,7 +53,7 @@ func (r *run) decisionSource(ctx context.Context, name, model string, inner bool
 		// ToolNexus reads a classifier's key from the process environment at call time, so a
 		// key that is only in an .env file would be sent as no key at all: say so now.
 		if key := decisionKeyEnv(p); key != "" && os.Getenv(key) == "" {
-			return nil, fmt.Errorf("env var %s (profile %q key_env) is not set in the process environment; run under: sec run %s -- askx ...", key, name, key)
+			return nil, errors.New(noKey(p, name, key))
 		}
 		if p.Provider == providerGemini {
 			g := newGeminiClient(p, r.expand(p.URL), ds.model)

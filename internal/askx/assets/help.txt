@@ -3,9 +3,11 @@ askx: use other agents and models from your coding agent or a script. One call i
 USAGE
   askx [flags] [@AGENT] PROMPT...        one call; @AGENT runs an agent
   askx decide [flags] [@AGENT] PROMPT    a yes, no or unsure (exit 0, 8, 9); --pick, --rank, --filter
-  askx init                              find local servers, agent CLIs and key variables; write askx.yaml;
+  askx init                              find local servers, agent CLIs and keys, try each with one small call,
+                                         add what answers to askx.yaml (--no-test: no calls);
                                          then askx install, unless ASKX_NO_HOSTS is set
-  askx doctor                            check every profile; calls no hosted provider (only asks a local endpoint if it answers)
+  askx doctor                            check every profile; calls no hosted provider (only asks a local endpoint if it answers).
+                                         --live makes one small call with each profile
   askx config [get KEY | set KEY VALUE | price [--refresh]]   show or change askx.yaml; show prices
   askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME
   askx agent list | add NAME | show NAME | remove NAME | export [--dir D]
@@ -116,7 +118,10 @@ PROFILES
   endpoint (https://api.typesafe.ai/v1, key TYPESAFE_API_KEY) when url is left out, and gemini
   has Google's (key GEMINI_API_KEY).
   key_env is an env var NAME; a key is never stored. It resolves from the process environment,
-  then $ASKX_HOME/.env, then ~/.env. Run hosted profiles under sec: sec run KEY -- askx ...
+  then $ASKX_HOME/.env, then ~/.env, then sec: when the sec command holds a secret of that name,
+  askx starts itself again as sec run NAME -- askx ... and the call has its key. key_env: sec:NAME or
+  sec:PROJECT@ENV:NAME always takes that one. ASKX_SEC=off never looks. Through sec the output comes
+  when the call ends, so --stream is not live and a terminal is not asked to approve a tool call.
   askx profile add fal --does image --provider fal --key-env FAL_API_KEY --model MODEL_ID
   The flags are one per profile field: --does --provider --model --url --key-env --mcp --skills
   --tools --budget --price --cost --fallback --timeout --command --arg --env --description.
@@ -185,7 +190,7 @@ DECIDE
     askx profile add gemini --does decision --provider gemini --key-env GEMINI_API_KEY
     askx decide "does the caller want to cancel?" -f call.wav
   A does: decision profile names a classifier (gemini, typesafe,
-  openrouter, cloudflare, vercel, openai, custom) and a key_env that must be in the process
+  openrouter, cloudflare, vercel, openai, custom) and a key_env that must be in sec or the process
   environment (exit 3 when it is not). defaults.decision or -p may name a text profile instead: the
   answer then comes through a schema and data says calibrated: false.
   A yes or no is a probability: 0.8 or more is yes (exit 0), 0.2 or less is no (exit 8), anything

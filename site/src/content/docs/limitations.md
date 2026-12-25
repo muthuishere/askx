@@ -41,6 +41,7 @@ This page lists what askx does not do and where its checks stop. Each item is st
 - A ranking or a filter takes at most 1,000 items and a pick at most 255 options. A pick or a rank needs at least two distinct items.
 - A decision made with a text profile is not calibrated: the probabilities are not real, and `data` says `calibrated: false`.
 - A decision profile's key is read from the process environment only. A key that is only in `$ASKX_HOME/.env` is not found, and the call is exit 3 naming the variable.
+- With a key from sec, `--stream` is not live and the terminal is not asked to approve a tool call, because sec shows the output when the call ends.
 - A filter keeps the items that are yes. A no and an unsure are both dropped, and `data.items` says which each was.
 
 See [Decide](/askx/decide/).

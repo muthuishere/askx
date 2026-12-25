@@ -271,7 +271,8 @@ type cliAdapter struct {
 	stdin   bool
 	timeout time.Duration
 	repairs int
-	images  bool            // the CLI takes image files via -i (codex exec)
+	images  string          // how the CLI is given a file: codex (-i), claude (its Read tool); empty: not at all
+	note    string          // said after the prompt, when files go with it
 	ctx     context.Context // the call's context, when it has one: cancelling it stops the CLI
 }
 
@@ -375,6 +376,10 @@ func buildCLIAdapter(p backend, cwd string, vars []string) (*cliAdapter, string,
 	if p.TimeoutMs > 0 {
 		timeout = time.Duration(p.TimeoutMs) * time.Millisecond
 	}
+	images := ""
+	if cliTakesImages(p) {
+		images = preset
+	}
 	modelLabel := firstNonEmpty(p.Model, preset, filepath.Base(bin))
 	return &cliAdapter{
 		bin:     bin,
@@ -384,28 +389,22 @@ func buildCLIAdapter(p backend, cwd string, vars []string) (*cliAdapter, string,
 		stdin:   stdin,
 		timeout: timeout,
 		repairs: repairs,
-		images:  preset == "codex" && p.Command == "",
+		images:  images,
 	}, modelLabel, nil
 }
 
 func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, error) {
 	sanitized, media := extractMediaFromBody(req.Body)
 	if len(media) > 0 {
-		if !a.images {
+		if a.images == "" {
 			return tn.InProcessResponse{}, errNoMedia("cli (" + a.bin + ")")
 		}
-		paths, cleanup, err := materializeImages(media)
+		withFiles, cleanup, err := a.withMedia(media)
 		defer cleanup()
 		if err != nil {
 			return tn.InProcessResponse{}, err
 		}
-		cp := *a
-		args := []string{a.args[0]}
-		for _, p := range paths {
-			args = append(args, "-i", p)
-		}
-		cp.args = append(args, a.args[1:]...)
-		a = &cp
+		a = withFiles
 	}
 	body, err := json.MarshalIndent(sanitized, "", "  ")
 	if err != nil {
@@ -422,6 +421,9 @@ func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 	var lastCause error
 	for attempt := 0; attempt <= a.repairs; attempt++ {
 		prompt := buildCLIAdapterPrompt(body, lastBad, lastCause)
+		if a.note != "" {
+			prompt += "\n\n" + a.note + "\n"
+		}
 		reply, err := a.execOnce(ctx, prompt)
 		if err != nil {
 			return tn.InProcessResponse{}, err
@@ -433,6 +435,45 @@ func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 		lastBad, lastCause = reply, parseErr
 	}
 	return tn.InProcessResponse{}, fmt.Errorf("cli adapter: reply failed validation after %d repair(s): %w", a.repairs, lastCause)
+}
+
+// withMedia is the adapter for one request that carries files. codex takes image paths with -i.
+// claude is given its Read tool and nothing else, in a private directory that holds only those files.
+func (a *cliAdapter) withMedia(media []any) (*cliAdapter, func(), error) {
+	cp := *a
+	if a.images == "codex" {
+		paths, cleanup, err := materializeImages(media, "", false)
+		args := []string{a.args[0]}
+		for _, p := range paths {
+			args = append(args, "-i", p)
+		}
+		cp.args = append(args, a.args[1:]...)
+		return &cp, cleanup, err
+	}
+	dir, err := os.MkdirTemp("", "askx-media-")
+	if err != nil {
+		return nil, func() {}, err
+	}
+	cleanup := func() { os.RemoveAll(dir) }
+	paths, _, err := materializeImages(media, dir, true)
+	if err != nil {
+		return nil, cleanup, err
+	}
+	cp.cwd, cp.args = dir, nil
+	for i, arg := range a.args {
+		if i > 0 && a.args[i-1] == "--tools" {
+			arg = "Read"
+		}
+		cp.args = append(cp.args, arg)
+	}
+	// Read is refused outside this directory, also for a person whose own mode allows everything:
+	// text in an image or a PDF must not be able to fetch another file
+	cp.args = append(cp.args, "--permission-mode", "dontAsk", "--allowedTools", "Read(./**)")
+	cp.note = "The attached files, in order, are in the current directory. Read each with your Read tool before you answer:"
+	for _, p := range paths {
+		cp.note += "\n- " + filepath.Base(p)
+	}
+	return &cp, cleanup, nil
 }
 
 func (a *cliAdapter) execOnce(ctx context.Context, prompt string) (string, error) {

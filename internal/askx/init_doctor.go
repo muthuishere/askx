@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,8 +21,12 @@ type initDeps struct {
 	probeModels func(ctx context.Context, baseURL string) ([]string, error)
 	ollamaURL   string // Ollama's OpenAI-compatible endpoint
 	localURL    string // llama.cpp, vLLM and the like
+	// secNames lists the names of the keys sec holds, never a value; nil when sec is not used
+	secNames func(IO) map[string]bool
 	// hosts puts the skill and the agents into the coding agents on the machine; nil does not
 	hosts func(IO) (done, gone []string, code int, err error)
+	// try makes one small call with each profile; nil adds what is found without one
+	try func(o IO, profiles map[string]*Profile, env []string) (map[string]liveResult, error)
 }
 
 func defaultInitDeps() initDeps {
@@ -30,6 +35,7 @@ func defaultInitDeps() initDeps {
 		probeModels: probeOpenAIModels,
 		ollamaURL:   "http://127.0.0.1:11434/v1",
 		localURL:    "http://127.0.0.1:8080/v1",
+		secNames:    secNames,
 		hosts:       installHosts,
 	}
 }
@@ -96,10 +102,17 @@ func defaultCLIProbes() []cliProbe {
 // initCmd is askx init: write the first config by finding what is on the machine, and give the
 // coding agents found there the askx skill, as askx install does.
 func initCmd(args []string, o IO) int {
-	if len(args) > 0 {
-		return fail(o, ExitUsage, "askx init takes no arguments")
+	deps := defaultInitDeps()
+	if o.Self != "" {
+		deps.try = tryProfiles
 	}
-	return runInit(o, defaultInitDeps())
+	switch {
+	case len(args) == 1 && args[0] == "--no-test":
+		deps.try = nil
+	case len(args) > 0:
+		return fail(o, ExitUsage, "usage: askx init [--no-test]")
+	}
+	return runInit(o, deps)
 }
 
 func runInit(o IO, deps initDeps) int {
@@ -139,14 +152,70 @@ func runInit(o IO, deps initDeps) int {
 			found = append(found, candidate{cp.name, &p})
 		}
 	}
-	// 3. the usual API key variables: only the variable's name is stored
-	if lookup("OPENAI_API_KEY") != "" {
+	// 3. the usual API key variables, set or held by sec: only the variable's name is stored
+	var held map[string]bool
+	if deps.secNames != nil {
+		held = deps.secNames(o)
+	}
+	has := func(env string) bool { return lookup(env) != "" || held[env] }
+	if has("OPENAI_API_KEY") {
 		found = append(found, candidate{"openai", &Profile{Does: DoesText, Provider: "openai", URL: "https://api.openai.com/v1",
 			Model: "gpt-4o-mini", KeyEnv: "OPENAI_API_KEY", Description: "OpenAI, from OPENAI_API_KEY"}})
 	}
-	if lookup("ANTHROPIC_API_KEY") != "" {
+	if has("ANTHROPIC_API_KEY") {
 		found = append(found, candidate{"anthropic", &Profile{Does: DoesText, Provider: "anthropic",
 			Model: "claude-haiku-4-5", KeyEnv: "ANTHROPIC_API_KEY", Description: "Anthropic, from ANTHROPIC_API_KEY"}})
+	}
+	decision := ""
+	if has(geminiKeyEnv) {
+		decision = "gemini-decision"
+		found = append(found, candidate{decision, &Profile{Does: DoesDecision, Provider: providerGemini,
+			Model: geminiModel, KeyEnv: geminiKeyEnv, Description: "Gemini Decision 2: yes or no about text, images, audio, video and PDFs"}})
+	}
+	// 4. one small call to each new one: only what answers is added
+	failed := map[string]string{}
+	if deps.try != nil {
+		fresh, env := map[string]*Profile{}, []string{}
+		for _, c := range found {
+			if cfg.Profiles[c.name] != nil {
+				continue
+			}
+			fresh[c.name] = c.profile
+			if k := profileKeyEnv(c.profile); k != "" && os.Getenv(k) == "" && lookup(k) != "" {
+				env = append(env, k+"="+lookup(k)) // from an .env file the scratch home does not have
+			}
+		}
+		if len(fresh) > 0 {
+			if o.Stderr != nil {
+				fmt.Fprintf(o.Stderr, "askx: testing %d profiles with one small call each; this can take a minute (askx init --no-test skips it)\n", len(fresh))
+			}
+			results, err := deps.try(o, fresh, env)
+			if err != nil {
+				return fail(o, ExitIO, "%v", err)
+			}
+			works := found[:0]
+			for _, c := range found {
+				if r, tested := results[c.name]; tested && !r.OK {
+					failed[c.name] = r.Error
+					continue
+				}
+				works = append(works, c)
+			}
+			found = works
+		}
+	}
+	if failed[decision] != "" {
+		decision = ""
+	}
+	there := map[string]bool{}
+	for name := range cfg.Profiles {
+		there[name] = true
+	}
+	for _, c := range found {
+		there[c.name] = true
+	}
+	for _, c := range found { // a fallback that did not answer is not one
+		c.profile.Fallback = slices.DeleteFunc(slices.Clone(c.profile.Fallback), func(n string) bool { return !there[n] })
 	}
 	if len(found) == 0 && len(cfg.Profiles) == 0 {
 		found = append(found, candidate{"local", &Profile{Does: DoesText, Provider: "openai", URL: "http://127.0.0.1:8080/v1",
@@ -171,12 +240,22 @@ func runInit(o IO, deps initDeps) int {
 			mapSet(ps, c.name, n)
 			added = append(added, c.name)
 		}
-		if cfg.Defaults.Text == "" && len(found) > 0 {
+		text := ""
+		for _, c := range found {
+			if c.profile.Does == DoesText {
+				text = c.name
+				break
+			}
+		}
+		for _, d := range []struct{ does, name string }{{DoesText, text}, {DoesDecision, decision}} {
+			if d.name == "" || cfg.defaultFor(d.does) != "" {
+				continue
+			}
 			ds, err := ensureMap(root, "defaults")
 			if err != nil {
 				return err
 			}
-			mapSet(ds, "text", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: found[0].name})
+			mapSet(ds, d.does, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: d.name})
 		}
 		return nil
 	})
@@ -190,6 +269,9 @@ func runInit(o IO, deps initDeps) int {
 	res := map[string]any{
 		"status": "ok", "config": configPath(h), "defaults": after.Defaults,
 		"added": added, "kept": kept, "total": len(after.Profiles),
+	}
+	if len(failed) > 0 { // found on the machine, but the test call did not work
+		res["not_added"] = failed
 	}
 	if deps.hosts != nil && lookup(noHostsEnv) == "" {
 		done, _, _, err := deps.hosts(o)
@@ -208,6 +290,9 @@ type doctorCheck struct {
 	OK       bool     `json:"ok"`
 	Problems []string `json:"problems,omitempty"`
 	Fix      string   `json:"fix,omitempty"`
+	// Live is the test call of askx doctor --live
+	Live *liveResult `json:"live,omitempty"`
+	Key  string      `json:"key,omitempty"` // sec, when the key is not set here and sec holds it
 }
 
 // mediaBinaries are the commands the CLI media providers run.
@@ -221,7 +306,7 @@ var presetBinary = map[string]string{
 
 // checkProfile looks at one profile without calling the provider: the binary or credential it
 // needs, the endpoint when it is local, the MCP file and the skills directories.
-func checkProfile(ctx context.Context, name string, p *Profile, lookup func(string) string, deps initDeps) doctorCheck {
+func checkProfile(ctx context.Context, name string, p *Profile, lookup func(string) string, held map[string]bool, deps initDeps) doctorCheck {
 	dc := doctorCheck{Profile: name, Does: p.Does, Provider: p.Provider, OK: true}
 	problem := func(msg, fix string) {
 		dc.OK = false
@@ -230,11 +315,22 @@ func checkProfile(ctx context.Context, name string, p *Profile, lookup func(stri
 			dc.Fix = fix
 		}
 	}
-	missingKey := func() {
-		if p.KeyEnv != "" && lookup(p.KeyEnv) == "" {
-			problem(fmt.Sprintf("env var %s is not set", p.KeyEnv),
-				fmt.Sprintf("export %s=... or run under: sec run %s -- askx ...", p.KeyEnv, p.KeyEnv))
+	// key checks the variable a call reads the key from: here, or in sec, where the call gets it
+	key := func(env string, set bool) {
+		if env == "" || set {
+			return
 		}
+		for _, k := range keysFor(lookup, p) {
+			if k.env == env && held[k.secret] {
+				dc.Key = "sec"
+				return
+			}
+		}
+		fix := fmt.Sprintf("export %s=... or store it: sec set %s", env, env)
+		if p.secRef != "" {
+			fix = "check the name with: sec ls"
+		}
+		problem(noKey(p, name, env), fix)
 	}
 	binary := func(bin string) {
 		if bin == "" {
@@ -268,7 +364,7 @@ func checkProfile(ctx context.Context, name string, p *Profile, lookup func(stri
 					problem(fmt.Sprintf("local endpoint %s unreachable: %v", b.BaseURL, err), "start the local server (e.g. ollama serve) or update url")
 				}
 			}
-			missingKey()
+			key(p.KeyEnv, lookup(p.KeyEnv) != "")
 		}
 		if p.MCP != "" {
 			if _, err := os.Stat(expandPath(p.MCP, lookup)); err != nil {
@@ -283,18 +379,16 @@ func checkProfile(ctx context.Context, name string, p *Profile, lookup func(stri
 	case DoesDecision:
 		// A classifier reads its key from the process environment, as ToolNexus does, so a key
 		// that is only in an .env file is not found by a call: doctor must not say it is.
-		if key := decisionKeyEnv(p); key != "" && os.Getenv(key) == "" {
-			problem(fmt.Sprintf("env var %s is not set in the process environment", key),
-				fmt.Sprintf("export %s=... or run under: sec run %s -- askx ...", key, key))
-		}
+		env := decisionKeyEnv(p)
+		key(env, os.Getenv(env) != "")
 	default:
 		// an image or a video: the CLI it runs, or the key its client reads, which is the variable
 		// the client names when the profile names none (media.go)
 		if bin := mediaBinaries[p.Provider]; bin != "" {
 			binary(bin)
-		} else if env := mediaKeyEnvOf(p); env != "" && lookup(env) == "" {
-			problem(fmt.Sprintf("env var %s is not set", env),
-				fmt.Sprintf("export %s=... or run under: sec run %s -- askx ...", env, env))
+		} else {
+			env := mediaKeyEnvOf(p)
+			key(env, lookup(env) != "")
 		}
 	}
 	return dc
@@ -308,13 +402,14 @@ func expandPath(s string, lookup func(string) string) string {
 // doctorCmd is askx doctor: check every profile without calling a hosted provider (a local
 // endpoint is asked whether it answers).
 func doctorCmd(args []string, o IO) int {
-	if len(args) > 0 {
-		return fail(o, ExitUsage, "askx doctor takes no arguments; askx profile test NAME makes a live call")
+	live := len(args) == 1 && args[0] == "--live"
+	if len(args) > 0 && !live {
+		return fail(o, ExitUsage, "usage: askx doctor [--live]; --live makes one small call with each profile")
 	}
-	return runDoctor(o, defaultInitDeps())
+	return runDoctor(o, defaultInitDeps(), live)
 }
 
-func runDoctor(o IO, deps initDeps) int {
+func runDoctor(o IO, deps initDeps, live bool) int {
 	h := home(o.Env)
 	cfg, err := loadConfig(h)
 	if err != nil {
@@ -327,12 +422,37 @@ func runDoctor(o IO, deps initDeps) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	var held map[string]bool
+	if deps.secNames != nil {
+		held = deps.secNames(o)
+	}
 	checks := make([]doctorCheck, 0, len(cfg.Profiles))
 	allOK := true
 	for _, name := range cfg.names() {
-		dc := checkProfile(ctx, name, cfg.Profiles[name], lookup, deps)
+		dc := checkProfile(ctx, name, cfg.Profiles[name], lookup, held, deps)
 		allOK = allOK && dc.OK
 		checks = append(checks, dc)
+	}
+	if live && o.Self != "" {
+		var names []string
+		for _, dc := range checks { // an image or a video is paid for, so none is made to test one
+			if dc.OK && (dc.Does == DoesText || dc.Does == DoesDecision) {
+				names = append(names, dc.Profile)
+			}
+		}
+		fmt.Fprintf(o.Stderr, "askx: testing %d profiles with one small call each; this can take a minute\n", len(names))
+		results := testLive(o, h, names)
+		for i, dc := range checks {
+			r, tested := results[dc.Profile]
+			if !tested {
+				continue
+			}
+			checks[i].Live = &r
+			if !r.OK {
+				checks[i].OK, allOK = false, false
+				checks[i].Problems = append(checks[i].Problems, "the test call failed: "+r.Error)
+			}
+		}
 	}
 	status, code := "ok", ExitOK
 	if !allOK {

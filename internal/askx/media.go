@@ -86,7 +86,7 @@ func (r *run) mediaConfig(name string, p *Profile, primary bool, mode, dir strin
 	if env := mediaKeyEnvOf(p); env != "" {
 		key := r.lookup(env)
 		if key == "" {
-			return cfg, model, fmt.Errorf("env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...", env, name, env)
+			return cfg, model, errors.New(noKey(p, name, env))
 		}
 		cfg.Key = key
 	}

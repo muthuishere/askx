@@ -151,7 +151,7 @@ func TestS16_0_Doctor_ProbesOnlyLocalEndpoints(t *testing.T) {
 	e.profile("hosted", "{does: text, provider: openai, url: https://api.example.com/v1, model: x}")
 	e.write()
 	var so, se bytes.Buffer
-	runDoctor(IO{Stdout: &so, Stderr: &se, Env: func(k string) string { return e.vars[k] }}, deps)
+	runDoctor(IO{Stdout: &so, Stderr: &se, Env: func(k string) string { return e.vars[k] }}, deps, false)
 	if len(probed) != 1 || !strings.Contains(probed[0], "127.0.0.1") {
 		t.Fatalf("probed %v, want the local endpoint only (%s %s)", probed, so.String(), se.String())
 	}

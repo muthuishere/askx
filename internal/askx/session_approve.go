@@ -289,7 +289,7 @@ func sessionAnswerCmd(verb string, args []string, o IO) int {
 	if err != nil {
 		return fail(o, ExitConfig, "%v", err)
 	}
-	co := callOpts{home: h, env: o.Env, stderr: o.Stderr}
+	co := callOpts{home: h, env: o.Env, stderr: o.Stderr, viaSec: func(keys []secKey) (int, bool) { return throughSec(o, keys) }}
 	c := &Client{base: co, cfg: cfg}
 	var res *Result
 	if verb == "approve" {
@@ -300,6 +300,9 @@ func sessionAnswerCmd(verb string, args []string, o IO) int {
 			reason = pos[2]
 		}
 		res, _ = c.Decline(context.Background(), pos[0], pos[1], reason)
+	}
+	if res.handedOver {
+		return res.ExitCode
 	}
 	return render(o, res, asJSON)
 }

@@ -81,7 +81,7 @@ The same from the command line: `askx profile add fal --does image --provider fa
 profiles.clip.provider: profile "clip": provider "openrouter" is not available for does: video (use a2e, fal, grok-cli, openai)
 ```
 
-A key is looked up by name in the process environment, then in `$ASKX_HOME/.env`. One that is not set is exit 3 naming the variable, and `askx doctor` reports it ahead of time. `askx profile test NAME` of an image or video profile makes no call, because a generation is paid for: it runs the checks that cost nothing and prints the command that makes one.
+A key is looked up by name in the process environment, then in `$ASKX_HOME/.env`, then in [sec](/askx/profiles/#keys-from-sec). One that is not found is exit 3 naming the variable, and `askx doctor` reports it ahead of time. `askx profile test NAME` of an image or video profile makes no call, because a generation is paid for: it runs the checks that cost nothing and prints the command that makes one.
 
 ```text
 $ askx profile test fox
@@ -116,8 +116,10 @@ run 729e29db0ef50edd  1 call  0 tokens  usd -
 A text call with `--tools standard` or `code` is given the tools `generate_image` and `generate_video` (a `freehand` call is not) for the profiles of `defaults.image` and `defaults.video` that can be used: the key is set, the client can be built and, with a USD limit in force, a price resolves. A profile that cannot be used is not offered, and the audit record says why, so a model is not given a tool that could only fail:
 
 ```text
-   warning generate_image is not offered: env var OPENAI_API_KEY (profile "fox" key_env) is not set; run under: sec run OPENAI_API_KEY -- askx ...
+   warning generate_image is not offered: env var OPENAI_API_KEY (profile "fox" key_env) is not set; set it, or keep it in sec (sec set OPENAI_API_KEY) and askx finds it there
 ```
+
+The key of an image or video profile that a model may ask for is not fetched from sec by itself: start the call with `sec run OPENAI_API_KEY -- askx ...`.
 
 `--tools none` has none, and `--model` names the model of the text profile and does not reach them. A model's generation is a paid operation, which the [policy](/askx/policy/) holds to a decision:
 

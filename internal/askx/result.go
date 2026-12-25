@@ -99,6 +99,8 @@ type Result struct {
 	// FallbackAttempts lists the profiles that failed before this one answered, for the audit
 	// record. It is not part of the printed object.
 	FallbackAttempts []FallbackAttempt `json:"-"`
+
+	handedOver bool // sec started this command again and that run gave the answer (sec.go)
 }
 
 // normalize makes the empty collections non-nil so they print as [] and not null.

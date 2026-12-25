@@ -76,12 +76,12 @@ func bodyHasMedia(body map[string]any) bool {
 
 // errNoMedia is returned by backends that cannot take images or documents.
 func errNoMedia(backend string) error {
-	return fmt.Errorf("%w: the %s backend cannot take image or PDF input; the attachment was not sent anywhere. Use an openai/anthropic profile, an ACP profile whose agent supports images, or codex-cli", ErrConfig, backend)
+	return fmt.Errorf("%w: the %s backend cannot take image or PDF input; the attachment was not sent anywhere. Use an openai/anthropic profile, claude-cli, codex-cli (images only), or an ACP profile whose agent supports images", ErrConfig, backend)
 }
 
 // materializeImages writes image blocks to temp files (for CLIs that take file paths).
 // The caller must call cleanup.
-func materializeImages(media []any) (paths []string, cleanup func(), err error) {
+func materializeImages(media []any, dir string, pdf bool) (paths []string, cleanup func(), err error) {
 	cleanup = func() {
 		for _, p := range paths {
 			os.Remove(p)
@@ -89,10 +89,13 @@ func materializeImages(media []any) (paths []string, cleanup func(), err error) 
 	}
 	for _, m := range media {
 		blk, _ := m.(map[string]any)
-		if t, _ := blk["type"].(string); t != "image_url" {
+		t, _ := blk["type"].(string)
+		var url string
+		if doc, ok := blk["file"].(map[string]any); ok && t == "file" && pdf {
+			url, _ = doc["file_data"].(string)
+		} else if t != "image_url" {
 			return paths, cleanup, fmt.Errorf("%w: only images can be passed to this CLI, not %q", ErrConfig, t)
 		}
-		var url string
 		switch iu := blk["image_url"].(type) {
 		case map[string]any:
 			url, _ = iu["url"].(string)
@@ -111,10 +114,13 @@ func materializeImages(media []any) (paths []string, cleanup func(), err error) 
 			return paths, cleanup, fmt.Errorf("%w: unreadable image data", ErrConfig)
 		}
 		ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}[url[5:semi]]
+		if pdf && url[5:semi] == "application/pdf" {
+			ext = ".pdf"
+		}
 		if ext == "" {
 			return paths, cleanup, fmt.Errorf("%w: unsupported image type %q", ErrConfig, url[5:semi])
 		}
-		f, cerr := os.CreateTemp("", "askx-img-*"+ext)
+		f, cerr := os.CreateTemp(dir, "askx-img-*"+ext)
 		if cerr != nil {
 			return paths, cleanup, cerr
 		}

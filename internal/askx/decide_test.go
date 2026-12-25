@@ -617,7 +617,7 @@ func TestS3_Decide_AMissingKeyIsExit3NamingTheVariable(t *testing.T) {
 	e.profile("g", "{does: decision, provider: custom, url: http://127.0.0.1:9, model: m, key_env: ASKX_TEST_DECIDE_KEY}")
 	e.useDefault("decision", "g")
 	r, o := e.decide("", "is it fine?")
-	if o.code != ExitConfig || !strings.Contains(r.Error, "ASKX_TEST_DECIDE_KEY") || !strings.Contains(r.Error, "process environment") {
+	if o.code != ExitConfig || !strings.Contains(r.Error, "env var ASKX_TEST_DECIDE_KEY") || !strings.Contains(r.Error, "is not set") {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -902,7 +902,7 @@ func TestS16_0_Doctor_ADecisionKeyIsLookedForWhereACallLooksForIt(t *testing.T) 
 	checks, _ := m["checks"].([]any)
 	c, _ := checks[0].(map[string]any)
 	problems, _ := c["problems"].([]any)
-	if len(problems) != 1 || !strings.Contains(fmt.Sprint(problems[0]), "process environment") {
+	if len(problems) != 1 || !strings.Contains(fmt.Sprint(problems[0]), "ASKX_TEST_DECIDE_KEY") {
 		t.Fatalf("%v", c)
 	}
 	t.Setenv("ASKX_TEST_DECIDE_KEY", "in-the-process")

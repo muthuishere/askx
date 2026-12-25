@@ -36,7 +36,7 @@ A file that the profile cannot take is exit 3 before anything is sent. The answe
 
 ## The key and the profile that is used
 
-The key comes from the process environment by name. A key that is only in a `.env` file is not found: the call is exit 3 and names the variable, before anything is sent. `askx doctor` and `askx profile test` look in the same place. A `gemini` profile with no `key_env` and no `url` reads `GEMINI_API_KEY`; with a `url` of your own, name the `key_env`, because a default key goes to its own provider only. `profile test` asks one yes or no question, and an answer of yes, no or unsure counts as working. [Profiles and providers](/askx/profiles/) has the fields.
+The key comes from the process environment by name, or from [sec](/askx/profiles/#keys-from-sec). A key that is only in a `.env` file is not found: the call is exit 3 and names the variable, before anything is sent. `askx doctor` and `askx profile test` look in the same place. A `gemini` profile with no `key_env` and no `url` reads `GEMINI_API_KEY`; with a `url` of your own, name the `key_env`, because a default key goes to its own provider only. `profile test` asks one yes or no question, and an answer of yes, no or unsure counts as working. [Profiles and providers](/askx/profiles/) has the fields.
 
 `askx decide` uses the profile named with `-p`, else the `profile` of a decision agent, else `defaults.decision`. With none of them it is exit 3.
 

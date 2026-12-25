@@ -72,6 +72,9 @@ func profileCmd(args []string, o IO) int {
 			}
 			return out(o, map[string]any{"status": "ok", "removed": name})
 		case "test":
+			if code, ok := throughSec(o, keysFor(envLookup(o.Env, loadEnvFiles(o.Env)), p)); ok {
+				return code
+			}
 			return profileTest(h, cfg, name, o)
 		default:
 			return modelsCmd(name, p, o)
@@ -137,7 +140,7 @@ func profileAdd(h string, cfg *Config, args []string, o IO) int {
 	fs.StringVar(&p.Provider, "provider", "", "provider")
 	fs.StringVar(&p.Model, "model", "", "model id")
 	fs.StringVar(&p.URL, "url", "", "base URL")
-	fs.StringVar(&p.KeyEnv, "key-env", "", "NAME of the env var holding the key")
+	fs.StringVar(&p.KeyEnv, "key-env", "", "NAME of the env var or sec secret holding the key, or sec:PROJECT@ENV:NAME")
 	fs.StringVar(&p.MCP, "mcp", "", "path to an mcp.json")
 	fs.Var(&skills, "skills", "skills directory (repeatable)")
 	fs.StringVar(&p.Tools, "tools", "", "standard | none | freehand | code")
@@ -248,7 +251,7 @@ func profileTest(h string, cfg *Config, name string, o IO) int {
 	lookup := envLookup(o.Env, loadEnvFiles(o.Env))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	dc := checkProfile(ctx, name, p, lookup, defaultInitDeps())
+	dc := checkProfile(ctx, name, p, lookup, nil, defaultInitDeps())
 	body := map[string]any{"name": name, "does": p.Does, "provider": p.Provider, "checks": dc}
 	if !dc.OK {
 		body["status"] = "error"
@@ -303,11 +306,14 @@ func profileTest(h string, cfg *Config, name string, o IO) int {
 // redactProfile hides secret-looking env values in what the commands print; ${VAR} references
 // are not secrets and stay visible.
 func redactProfile(p *Profile) *Profile {
-	if len(p.Env) == 0 {
+	if len(p.Env) == 0 && p.secRef == "" {
 		return p
 	}
 	cp := *p
-	cp.Env = make(map[string]string, len(p.Env))
+	cp.KeyEnv = firstNonEmpty(p.secRef, p.KeyEnv)
+	if len(p.Env) > 0 {
+		cp.Env = make(map[string]string, len(p.Env))
+	}
 	for k, v := range p.Env {
 		up := strings.ToUpper(k)
 		if v != "" && !strings.Contains(v, "$") && (strings.Contains(up, "KEY") || strings.Contains(up, "TOKEN") || strings.Contains(up, "SECRET") || strings.Contains(up, "PASS")) {

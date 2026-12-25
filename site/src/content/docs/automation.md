@@ -62,7 +62,7 @@ A job that nobody watches needs the same settings as any call, set so that nothi
 
 | Setting | What it does for a job |
 |---|---|
-| the key | A profile names the environment variable that holds its key (`key_env: OPENAI_API_KEY`). askx reads it from the process environment, then `$ASKX_HOME/.env`, then `~/.env`. In cron or CI, export the variable from your secret store. A key that is not set is exit 3, naming the variable, before any call. A decision profile's key is read only from the process environment |
+| the key | A profile names the environment variable that holds its key (`key_env: OPENAI_API_KEY`). askx reads it from the process environment, then `$ASKX_HOME/.env`, then `~/.env`, then [sec](/askx/profiles/#keys-from-sec). In cron or CI, export the variable from your secret store. A key that is not set is exit 3, naming the variable, before any call. A decision profile's key is read only from the process environment |
 | `--budget N` | Bounds the run: `200k`, `1m` or `none` for tokens, or `$0.50` for USD. The default is 1m tokens for each run. The run stops with exit 4 when it reaches the limit. A USD budget needs a price for every profile it may use: see [Budget and cost](/askx/budget/) |
 | `--tools none` | Gives the model no tools: nothing to deny or approve, and no shell |
 | `--workdir DIR` | Where the tools work and what the file tools may write. The default is the directory askx is started in |

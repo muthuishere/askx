@@ -31,7 +31,7 @@ func TestS16_0_Doctor_AMediaProfileKeyIsLookedForUnderTheVariableOfItsProvider(t
 		}
 		found += check["fix"].(string)
 	}
-	if !strings.Contains(found, "env var FAL_API_KEY is not set") || !strings.Contains(found, "sec run FAL_API_KEY") {
+	if !strings.Contains(found, "env var FAL_API_KEY") || !strings.Contains(found, "is not set") || !strings.Contains(found, "sec set FAL_API_KEY") {
 		t.Fatalf("%q", found)
 	}
 	m.vars["FAL_API_KEY"] = mediaKey

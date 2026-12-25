@@ -770,10 +770,10 @@ Decisions taken while building, each the safer reading of the text above:
 | `guard: on` without `defaults.decision` | Exit 3 when the config is read, naming the key, so `config set guard on` fails until a decision profile is set. |
 | The key of a decision profile | Read from the process environment by name, as ToolNexus's classifier reads it, so a key that is only in askx's `.env` is not found: exit 3 before any call, naming the variable. `askx doctor` and `profile test` look in the same place, so they never call a profile healthy that a call would refuse. |
 | A guard check on a text profile | A nested `tools: none` call under a schema, a child of the call it rates (its own audit record, depth plus one), so it needs room in `depth`; its answer is not calibrated. A check that cannot run is a denial. |
-| An image or a PDF for a profile that cannot take one (a one-shot `cli` profile other than `codex-cli`, or `devin`) | Exit 3 naming the profile, before the CLI or any model is called, so nothing is sent and nothing is spent. It is a profile problem, not a model failure, so a `fallback` is not tried. |
+| An image or a PDF for a profile that cannot take one (a one-shot `cli` profile other than `claude-cli` and `codex-cli`, or `devin`) | Exit 3 naming the profile, before the CLI or any model is called, so nothing is sent and nothing is spent. It is a profile problem, not a model failure, so a `fallback` is not tried. |
 | A call in a `--session` that fails | The session is left as the call found it: a call that ends with any exit but 0 or 7 stores neither its prompt nor a part of its work, and a session its first call would have started is not created. So the next call does not carry a prompt that got no answer, and a `fallback` does not find the prompt there twice. A run that stops for approval (exit 7) is stored, because it continues; a run continued by `session approve` is not rolled back. |
 | A call stopped by SIGINT or SIGTERM (Ctrl-C, `timeout`) | The signal cancels the call, which ends as exit 1 with status `error` and the error `cancelled before an answer ...`, prints its result and writes its audit record, because every call is recorded (section 10). Exit 1 and not 4: 4 is a limit of askx that stopped the run, and a signal is not one. No fallback is tried. A second signal ends the process at once, with no record. The same holds for a library call whose context is cancelled. |
-| What `askx doctor` reaches over the network | No hosted provider. For a profile whose `url` is on localhost it sends one `GET {url}/models` to see that the local server answers; nothing else is sent anywhere, and no model is called. |
+| What `askx doctor` reaches over the network | No hosted provider, unless `--live` is given. For a profile whose `url` is on localhost it sends one `GET {url}/models` to see that the local server answers; nothing else is sent anywhere, and no model is called. |
 | A profile that fails its checks (a `cli`, `acp` or `claude-acp` with no `command`) | `profile add` and every command that loads the config refuse it with exit 3, naming the key. |
 | How far up the walk for project agents goes | To the first directory with a `.git`, or the home directory (16.1). Less reach than "to the root". |
 | Which agents `agent export` and `install` write into the person's own host directories | The global ones. A project agent is exported only with `--dir`, into the directory named (16.0). |
@@ -1023,7 +1023,9 @@ Details the table does not show:
   `--pick` and `--rank` take a comma-separated list, and each may be given more than once.
   `askx profile test NAME` of a decision profile asks one yes-or-no question and says the profile
   works when it answers yes, no or unsure.
-- `askx init` takes no argument, adds what it finds and never overwrites a profile.
+- `askx init` makes one small call to each server, CLI and key it finds, adds the ones that answer,
+  lists the rest under `not_added` and never overwrites a profile; `--no-test` makes no call.
+  `askx doctor --live` makes the same call with each text and decision profile in askx.yaml.
   `askx doctor` checks every profile without calling a hosted provider (a local endpoint is
   only asked whether it answers, `GET {url}/models`); `profile test NAME` checks one
   and makes one live call, except for an image or video profile, which makes none (section 14).
@@ -1121,7 +1123,7 @@ Profile fields:
 | `provider` | string | required; see 16.3 |
 | `model` | string | |
 | `url` | string | base URL; required for `openai`-compatible and `custom`. A `custom` decision profile with no `url` is refused when the config is loaded and by `profile add` (exit 3), because it has no endpoint of its own. The other decision providers have one and use it when `url` is left out: `typesafe` calls `https://api.typesafe.ai/v1` with model `jev-latest`, and its key is read from `key_env`, else from `TYPESAFE_API_KEY`, which ToolNexus sends only to that host. |
-| `key_env` | string | env var NAME; a raw key is never stored; for image and video, the provider's own variable when left out (section 14) |
+| `key_env` | string | env var NAME, or `sec:NAME` / `sec:PROJECT@ENV:NAME`; a raw key is never stored; a key found nowhere else is taken from `sec` by restarting the command once as `sec run NAME -- askx ...`, before input is read or anything is recorded (`ASKX_SEC=off` stops it), and is kept from the programs the call starts, except a decision profile's; for image and video, the provider's own variable when left out (section 14) |
 | `mcp` | path | text only; `${VAR}` is expanded, then a leading `~/` (or a lone `~`) is the home directory, as for `price_hook` |
 | `skills` | list of paths | text only; expanded as `mcp` is |
 | `tools` | as above | text only |

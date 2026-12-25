@@ -78,7 +78,7 @@ func TestS16_3_Media_AMissingKeyIsExitThreeAndNamesTheVariableBeforeAnythingIsMa
 	m := newMediaEnv(t)
 	delete(m.vars, "FAL_API_KEY")
 	r, o := m.ask("", "x", "-o", "a.png")
-	if o.code != ExitConfig || !strings.Contains(r.Error, "FAL_API_KEY") || !strings.Contains(r.Error, "sec run") {
+	if o.code != ExitConfig || !strings.Contains(r.Error, "FAL_API_KEY") || !strings.Contains(r.Error, "sec set FAL_API_KEY") {
 		t.Fatalf("%+v", r)
 	}
 	if len(m.configs()) != 0 || len(m.mock.Calls()) != 0 {
