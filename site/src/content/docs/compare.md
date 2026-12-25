@@ -1,10 +1,10 @@
 ---
 title: Askx and similar tools
-description: Askx next to Sub-Agents Skills, Summon, acpx, PAL MCP and Coder, which also let one coding agent call other agents and models. What each does better, and when to choose it.
+description: Askx next to Sub-Agents Skills, Summon, acpx, PAL MCP, Coder and T3 Code, which also let one coding agent call other agents and models. What each does better, and when to choose it.
 tableOfContents: false
 ---
 
-Askx is not the only way to let your coding agent call other agents and models. These five projects do the same job in different ways. This page says what each is best at, from its own documentation, read on 2026-12-25. Nothing here was timed or scored.
+Askx is not the only way to let your coding agent call other agents and models. These six projects also do that, in different ways. This page says what each is best at, from its own documentation, read on 2026-12-25. Nothing here was timed or scored.
 
 For Claude Code, Codex, OpenCode, Pi, llm and AIChat, see [Askx and other agents](/askx/compare-agents/).
 
@@ -17,25 +17,26 @@ For Claude Code, Codex, OpenCode, Pi, llm and AIChat, see [Askx and other agents
 | Long sessions with almost any coding agent, with one command for all | acpx |
 | Ready-made review, debugging and planning steps, over MCP | PAL MCP |
 | Agents that live in Slack, GitHub and Linear, and tasks you can watch and steer | Coder |
+| An app on your desktop and phone to run, watch and approve all your coding agents | T3 Code |
 | Agents that also make images and video or answer yes or no, with one token or dollar limit on all of it | Askx |
 
 ## Side by side
 
-| | Askx | Sub-Agents Skills | Summon | acpx | PAL MCP | Coder |
-|---|---|---|---|---|---|---|
-| Your agent reaches it by | skill, subagents, shell, MCP, HTTP | skill | skill, shell | skill, shell | MCP | skill, MCP, shell |
-| Needs | one binary | Python | Python | Node.js | Python | npm package |
-| Your own agents | markdown files | markdown files | markdown files | a launch command for an agent | role prompts for a CLI | a folder with instructions and settings |
-| Runs on coding CLIs | 8 built in, and any you name | 10 | 9 | about 30, and any you name | 3, and your own | Claude Code and Codex |
-| Calls a model API or local model directly | yes | through a coding CLI | yes | through a coding agent | yes | yes, OpenAI-compatible |
-| Makes images and video | yes | not described | not described | not described | not described | not described |
-| Yes, no or unsure as an exit code | yes | not described | not described | a choice inside a flow | not described | not described |
-| Answer checked against a schema | yes | not described | yes | not described | not described | yes |
-| Token or dollar limit | on every run, with the calls it makes | not described | on a mission; planned for single runs | not described | not described | not described |
-| Permissions | deny, ask or bypass, for the run and its calls | read-only, safe edits or everything, passed to the CLI | the same three, passed to the CLI; refused where a CLI cannot do it | approve all, reads only or deny, and rules per tool | its CLI presets skip approval prompts | automatic or read-only, with approvals you can answer |
-| Several models on one question | you script it | your agent does it | built in | built in, one after another | built in | in a flow |
-| Separate git worktrees | no | not described | yes | you make them; a flow can use them | not described | each cloud task has its own workspace |
-| Watch or steer while it runs | no | not described | yes, for missions | yes | no: it returns the final result | yes |
+| | Askx | Sub-Agents Skills | Summon | acpx | PAL MCP | Coder | T3 Code |
+|---|---|---|---|---|---|---|---|
+| Your agent reaches it by | skill, subagents, shell, MCP, HTTP | skill | skill, shell | skill, shell | MCP | skill, MCP, shell | MCP, shell; a delegate tool inside the app |
+| Needs | one binary | Python | Python | Node.js | Python | npm package | its app or server, and one coding agent |
+| Your own agents | markdown files | markdown files | markdown files | a launch command for an agent | role prompts for a CLI | a folder with instructions and settings | the ones your coding agent has (Copilot, Kiro) |
+| Runs on coding CLIs | 8 built in, and any you name | 10 | 9 | about 30, and any you name | 3, and your own | Claude Code and Codex | 10, and any that speaks ACP |
+| Calls a model API or local model directly | yes | through a coding CLI | yes | through a coding agent | yes | yes, OpenAI-compatible | through a coding agent; no local models |
+| Makes images and video | yes | not described | not described | not described | not described | not described | images, through Codex or Copilot |
+| Yes, no or unsure as an exit code | yes | not described | not described | a choice inside a flow | not described | not described | not described |
+| Answer checked against a schema | yes | not described | yes | not described | not described | yes | in a workflow |
+| Token or dollar limit | on every run, with the calls it makes | not described | on a mission; planned for single runs | not described | not described | not described | not described; it shows your usage |
+| Permissions | deny, ask or bypass, for the run and its calls | read-only, safe edits or everything, passed to the CLI | the same three, passed to the CLI; refused where a CLI cannot do it | approve all, reads only or deny, and rules per tool | its CLI presets skip approval prompts | automatic or read-only, with approvals you can answer | four modes, from supervised to full access; a delegated task cannot go above its parent |
+| Several models on one question | you script it | your agent does it | built in | built in, one after another | built in | in a flow | your agent delegates, or a workflow does |
+| Separate git worktrees | no | not described | yes | you make them; a flow can use them | not described | each cloud task has its own workspace | yes |
+| Watch or steer while it runs | no | not described | yes, for missions | yes | no: it returns the final result | yes | yes, also from a phone |
 
 "Not described" means that we did not find it in the project's documentation. It may still be possible.
 
@@ -71,12 +72,21 @@ By Wular. Hosted or self-hosted agents that answer in Slack, GitHub and Linear, 
 
 **Choose it** for agents a whole team talks to. **Choose Askx** when you want something local with no server or account.
 
+### T3 Code
+
+An app for the coding agents you already have, on desktop, web and phone. You watch each thread, approve steps from your phone, review the diff and open the pull request. Inside it, one agent can hand a task to another on a different model, in its own worktree. Outside agents and scripts can start threads over MCP or with `t3 thread`. Workflows, still an experimental feature, chain agents with schedules and approvals.
+
+**Choose it** when you want to sit with your coding agents and steer them. **Choose Askx** when you want no app at all: one command that a script or your agent calls, with your own agent files, a token or dollar limit, and models without a coding agent around them, local ones included.
+
+They can work together: Askx is an ordinary command, so an agent that T3 Code runs can call it from its shell.
+
 ## What the others have and Askx does not
 
 - A built-in council or debate between models.
 - Separate git worktrees for agents that edit at the same time.
 - A live view, and a way to steer an agent while it works.
 - Agents that wait in Slack or GitHub.
+- A desktop and phone app, with diffs and pull requests in it.
 - Cursor and Kimi as ready-made CLIs to run on.
 
 [All limitations](/askx/limitations/)
@@ -87,6 +97,6 @@ By Wular. Hosted or self-hosted agents that answer in Slack, GitHub and Linear, 
 
 ## Sources
 
-Each project's README and documentation, read on 2026-12-25: [Sub-Agents Skills](https://github.com/shinpr/sub-agents-skills), [Summon](https://github.com/Nafjan/summon), [acpx](https://github.com/openclaw/acpx), [PAL MCP](https://github.com/BeehiveInnovations/pal-mcp-server) and its [clink tool](https://github.com/BeehiveInnovations/pal-mcp-server/blob/main/docs/tools/clink.md), [Coder](https://github.com/muzam1l/coder), [Oracle](https://github.com/steipete/oracle).
+Each project's README and documentation, read on 2026-12-25: [Sub-Agents Skills](https://github.com/shinpr/sub-agents-skills), [Summon](https://github.com/Nafjan/summon), [acpx](https://github.com/openclaw/acpx), [PAL MCP](https://github.com/BeehiveInnovations/pal-mcp-server) and its [clink tool](https://github.com/BeehiveInnovations/pal-mcp-server/blob/main/docs/tools/clink.md), [Coder](https://github.com/muzam1l/coder), [T3 Code](https://github.com/pingdotgg/t3code) and its pages on [delegation](https://github.com/pingdotgg/t3code/blob/main/docs/user/subagents.md), [outside agents](https://github.com/pingdotgg/t3code/blob/main/docs/user/outside-agents.md) and [workflows](https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md), [Oracle](https://github.com/steipete/oracle).
 
 These projects change quickly. If a row is out of date, [open an issue](https://github.com/muthuishere/askx/issues).
