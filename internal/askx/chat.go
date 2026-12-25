@@ -280,6 +280,7 @@ func (c *chatServer) setCookie(w http.ResponseWriter, r *http.Request, v string,
 type chatChoice struct {
 	Kind        string `json:"kind"`
 	Name        string `json:"name"`
+	Does        string `json:"does"` // text | image | video
 	Description string `json:"description"`
 	Label       string `json:"label"`
 	Warn        bool   `json:"warn"`
@@ -296,19 +297,19 @@ func (c *chatServer) handleState(w http.ResponseWriter, _ *http.Request) {
 	out := []chatChoice{}
 	cwd, _ := os.Getwd()
 	for _, e := range discoverAgents(c.s.home, cwd, c.s.env) {
-		if !e.Active || e.problem(cfg) != nil || e.Agent.Does != DoesText {
+		if !e.Active || e.problem(cfg) != nil || e.Agent.Does == DoesDecision {
 			continue
 		}
 		t := c.s.chatTarget(cfg, e.Agent, "")
-		out = append(out, chatChoice{Kind: "agent", Name: e.Name, Description: e.Agent.Description, Label: t.label, Warn: t.warn, Project: e.Source == agentProject})
+		out = append(out, chatChoice{Kind: "agent", Name: e.Name, Does: e.Agent.Does, Description: e.Agent.Description, Label: t.label, Warn: t.warn, Project: e.Source == agentProject})
 	}
 	for _, n := range cfg.names() {
 		p := cfg.Profiles[n]
-		if p.Does != DoesText {
+		if p.Does == DoesDecision {
 			continue
 		}
 		t := c.s.chatTarget(cfg, nil, n)
-		out = append(out, chatChoice{Kind: "profile", Name: n, Label: t.label, Warn: t.warn, Default: cfg.Defaults.Text == n,
+		out = append(out, chatChoice{Kind: "profile", Name: n, Does: p.Does, Label: t.label, Warn: t.warn, Default: cfg.Defaults.Text == n,
 			Description: firstNonEmpty(p.Description, strings.Trim(p.Provider+", "+p.Model, ", "))})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "folder": c.folder, "version": Version, "choices": out, "image": cfg.Defaults.Image})
@@ -639,6 +640,7 @@ type turnView struct {
 	By        string        `json:"by"`
 	Kind      string        `json:"kind"`
 	Alone     bool          `json:"alone"`
+	Makes     string        `json:"makes,omitempty"`
 	Tokens    int64         `json:"tokens"`
 	Estimated bool          `json:"estimated"`
 	USD       float64       `json:"usd"`
@@ -698,7 +700,7 @@ func (v *chatConv) view(h string, after int64, first bool) *chatView {
 
 func (t *chatTurn) view(h, id string) turnView {
 	o := turnView{ID: t.ID, Text: t.Text, Image: t.Image, State: t.State, Stopping: t.stopping, Error: t.Error, AskHint: t.AskHint,
-		Changed: t.Changed, Profile: t.Profile, By: t.By, Kind: t.Kind, Alone: t.Alone, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
+		Changed: t.Changed, Profile: t.Profile, By: t.By, Kind: t.Kind, Alone: t.Alone, Makes: t.Makes, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
 		Forgotten: !t.Remembered && t.State != turnWorking && t.State != turnWaiting}
 	for _, l := range t.Legs {
 		lv := legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(l.Text), Text: l.Text, More: l.More}

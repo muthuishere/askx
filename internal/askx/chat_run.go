@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -47,10 +48,14 @@ type chatTarget struct {
 	streams bool   // text can arrive as it is written
 	council bool   // several models answer, and there is no memory between messages
 	claude  bool   // it speaks the Anthropic API
+	makes   string // image | video: each message makes one, and there is no memory either
 	label   string // how it behaves, in words
 	warn    bool   // it can act without asking
 	asks    bool   // it would ask under approve: ask
 }
+
+// alone says that it sees one message at a time and remembers none.
+func (t chatTarget) alone() bool { return t.council || t.makes != "" }
 
 func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 	t := chatTarget{streams: true}
@@ -67,6 +72,9 @@ func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 		return t
 	}
 	first := cfg.Profiles[chain[0]]
+	if first.Does == DoesImage || first.Does == DoesVideo {
+		return makesTarget(first)
+	}
 	t.claude = backendOf(first, nil).Style == "anthropic"
 	for _, n := range chain {
 		if backendOf(cfg.Profiles[n], nil).Style == "cli" { // it answers in one piece and refuses a stream
@@ -114,6 +122,23 @@ func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 	return t
 }
 
+// makesTarget is a profile that makes an image or a video of each message.
+func makesTarget(p *Profile) chatTarget {
+	t := chatTarget{makes: p.Does, warn: true}
+	price := "can cost money"
+	if u := ratesOf(p.Price).Unit; u > 0 {
+		price = "costs about $" + strconv.FormatFloat(u, 'f', -1, 64)
+		if p.Does == DoesVideo {
+			price += " a second"
+		}
+	}
+	t.label = fmt.Sprintf("Makes %s %s of each message, which %s. Each message stands alone", article(p.Does), p.Does, price)
+	if p.Does == DoesVideo {
+		t.label += ". It can take minutes"
+	}
+	return t
+}
+
 // memberProfiles are the profiles that the members of a council may be answered by.
 func (s *server) memberProfiles(cfg *Config, a *Agent) []string {
 	if a == nil {
@@ -149,8 +174,8 @@ func (s *server) chatTargetFor(kind, name string) (chatTarget, error) {
 		if err == nil {
 			err = checkAgent(cfg, e.Agent)
 		}
-		if err == nil && e.Agent.Does != DoesText {
-			err = fmt.Errorf("agent %q does %s: a conversation is text", name, e.Agent.Does)
+		if err == nil && e.Agent.Does == DoesDecision {
+			err = fmt.Errorf("agent %q makes decisions: it has no place in a conversation yet", name)
 		}
 		if err != nil {
 			return chatTarget{}, err
@@ -161,8 +186,8 @@ func (s *server) chatTargetFor(kind, name string) (chatTarget, error) {
 	if kind != "profile" || p == nil {
 		return chatTarget{}, fmt.Errorf("there is no %s %q", firstNonEmpty(kind, "agent"), name)
 	}
-	if p.Does != DoesText {
-		return chatTarget{}, fmt.Errorf("profile %q does %s: a conversation is text", name, p.Does)
+	if p.Does == DoesDecision {
+		return chatTarget{}, fmt.Errorf("profile %q makes decisions: it has no place in a conversation yet", name)
 	}
 	return s.chatTarget(cfg, nil, name), nil
 }
@@ -189,15 +214,18 @@ func (c *chatServer) send(v *chatConv, text string, image bool, kind, who string
 		return err
 	}
 	wasKind, was := v.rec.Kind, v.rec.Agent
-	if !tg.council && !image {
+	if !tg.alone() && !image {
 		v.rec.Kind, v.rec.Agent = kind, who
 	}
 	v.rec.NextID++
-	t := &chatTurn{By: who, Kind: kind, Alone: tg.council, From: sessionTurns(c.s.home, v.rec.session()), ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Image: image, State: turnWorking, Legs: []chatLeg{{}}}
+	t := &chatTurn{By: who, Kind: kind, Alone: tg.alone(), Makes: tg.makes, From: sessionTurns(c.s.home, v.rec.session()), ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Image: image, State: turnWorking, Legs: []chatLeg{{}}}
+	if image {
+		t.Makes = DoesImage
+	}
 	v.rec.Turns = append(v.rec.Turns, t)
 	err = c.launch(v, t, func(ctx context.Context) *Result {
-		if image {
-			return c.runImage(ctx, v, t)
+		if t.Makes != "" {
+			return c.runMedia(ctx, t)
 		}
 		return c.runText(ctx, v, t)
 	})
@@ -257,7 +285,7 @@ func (c *chatServer) runText(ctx context.Context, v *chatConv, t *chatTurn) *Res
 	} else {
 		req.Profile = name
 	}
-	if !tg.council { // a council takes no session
+	if !tg.alone() { // a council takes no session
 		req.Session = session
 		v.mu.Lock()
 		err := fitSession(c.s.home, session, tg.claude, v.rec.Turns)
@@ -270,22 +298,49 @@ func (c *chatServer) runText(ctx context.Context, v *chatConv, t *chatTurn) *Res
 	return c.s.ask(ctx, req, c.events(v, t, tg.streams))
 }
 
-// runImage makes one image with the default image profile. The page never names the file.
-func (c *chatServer) runImage(ctx context.Context, v *chatConv, t *chatTurn) *Result {
+// runMedia makes one image or video: with the agent or profile that was asked, or with the default
+// image profile for /image. It is the direct call of a terminal, with the same budget and the same
+// rules. The page never names the file.
+func (c *chatServer) runMedia(ctx context.Context, t *chatTurn) *Result {
 	cfg, err := loadConfig(c.s.home)
 	if err != nil {
-		return earlyResult(DoesImage, ExitConfig, "%v", err)
+		return earlyResult(t.Makes, ExitConfig, "%v", err)
 	}
-	if cfg.Defaults.Image == "" {
-		return earlyResult(DoesImage, ExitConfig, "%s", noImageProfile)
-	}
-	o, early := c.s.callOptsFor(DoesImage, nil, nil, nil)
+	o, early := c.s.callOptsFor(t.Makes, nil, nil, nil)
 	if early != nil {
 		return early
 	}
-	o.prompt, o.profile = t.Text, cfg.Defaults.Image
-	o.out = filepath.Join(c.s.home, "media", "chat-"+newID(), "image.png")
+	o.prompt = t.Text
+	switch {
+	case t.Image && cfg.Defaults.Image == "":
+		return earlyResult(DoesImage, ExitConfig, "%s", noImageProfile)
+	case t.Image:
+		o.profile = cfg.Defaults.Image
+	case t.Kind == "agent":
+		o.agent = t.By
+	default:
+		o.profile = t.By
+	}
+	ext := map[string]string{DoesImage: ".png", DoesVideo: ".mp4"}[t.Makes]
+	o.out = filepath.Join(c.s.home, "media", chatMedia+newID(), fileNameOf(t.Text, t.Makes)+ext)
 	return c.s.run(ctx, &o)
+}
+
+// chatMedia begins the name of a directory that holds what a message of the page made, until it is
+// moved into the conversation.
+const chatMedia = "chat-"
+
+// fileNameOf is a file name from the first words of a message.
+func fileNameOf(text, or string) string {
+	words := strings.FieldsFunc(strings.ToLower(text), func(c rune) bool { return !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') })
+	name := ""
+	for _, w := range words {
+		if len(name)+len(w) > 40 {
+			break
+		}
+		name = strings.TrimPrefix(name+"-"+w, "-")
+	}
+	return firstNonEmpty(name, or)
 }
 
 const noImageProfile = "there is no default image profile. Add one in a terminal: askx profile add NAME --does image --provider PROVIDER"
@@ -414,8 +469,8 @@ func (c *chatServer) branch(v *chatConv, turn int) (string, error) {
 	}
 	if tg, err := c.s.chatTargetFor(kind, name); err != nil {
 		return "", err
-	} else if tg.council {
-		return "", fmt.Errorf("%s is a council and remembers nothing, so there is nothing to go on from", name)
+	} else if tg.alone() {
+		return "", fmt.Errorf("%s remembers nothing, so there is nothing to go on from", name)
 	}
 	now := time.Now().UTC()
 	title := chatTitle("Branch: " + strings.TrimPrefix(v.rec.Title, "Branch: "))

@@ -70,6 +70,7 @@ type chatTurn struct {
 	By         string `json:"by,omitempty"`       // the agent or profile that answers
 	Kind       string `json:"kind,omitempty"`     // agent | profile
 	Alone      bool   `json:"alone,omitempty"`    // it keeps no memory: it saw this message only
+	Makes      string `json:"makes,omitempty"`    // image | video: a direct generation, not an answer
 	From       int    `json:"from"`               // how many turns the session had before this one
 	Remembered bool   `json:"remembered"`         // the session holds this turn
 	stopping   bool

@@ -58,7 +58,7 @@ button{cursor:pointer;border:0;background:none}
 .steps>ul code{font:13px var(--mono);overflow-wrap:anywhere}.steps .r{color:var(--muted)}.steps .r.no{color:var(--bad)}
 .media{display:grid;gap:12px;margin:14px 0}.media.many{grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr))}
 figure{margin:0;min-width:0}.pic{display:block;padding:0;width:100%;max-width:440px;border-radius:12px;cursor:zoom-in}.many .pic{max-width:none}
-.pic img{display:block;width:100%;height:auto;max-height:60dvh;object-fit:contain;border-radius:12px;border:1px solid var(--line);background:#fff}.many .pic img{height:220px}
+.pic img{display:block;width:100%;height:auto;max-height:60dvh;object-fit:contain;border-radius:12px;border:1px solid var(--line);background:#fff}.many .pic img{height:220px;object-fit:cover}
 figure video{display:block;width:100%;max-height:60dvh;border-radius:12px;background:#000}.many video{height:220px}figure audio{display:block;width:100%}figure.audio{align-self:end}
 figcaption{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px;justify-content:space-between;max-width:440px}figure.video figcaption,figure.audio figcaption,.many figcaption{max-width:none}figcaption span{min-width:0;overflow-wrap:anywhere}
 a.txt{display:inline-flex;align-items:center;text-decoration:none}figcaption .txt,.file .txt{font-size:13px;flex:none}

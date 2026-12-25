@@ -1,6 +1,7 @@
 package askx
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/muthuishere/askx/internal/askx/testkit"
+	tn "github.com/muthuishere/toolnexus/golang"
 )
 
 // Layer 2, the files an answer made, over HTTP as the page asks for them.
@@ -86,7 +88,7 @@ func TestChat_FilesAreShownByWhatTheyAre(t *testing.T) {
 	if csp := a.header.Get("Content-Security-Policy"); a.status != 200 || string(a.body) != tinySVG || a.header.Get("Content-Type") != "image/svg+xml" || !strings.HasPrefix(csp, "default-src 'none';") || !strings.HasSuffix(csp, "; sandbox") || strings.Contains(csp, "script") {
 		t.Errorf("%d %v", a.status, a.header)
 	}
-	if a.header.Get("X-Content-Type-Options") != "nosniff" || a.header.Get("Cache-Control") != "no-store" || a.header.Get("Content-Disposition") != "" {
+	if a.header.Get("X-Content-Type-Options") != "nosniff" || a.header.Get("Cache-Control") != "no-store" || a.header.Get("Content-Disposition") != "attachment; filename=rabbit.svg" {
 		t.Errorf("%v", a.header)
 	}
 	if a = p.file(id, svg, "?download", nil); a.header.Get("Content-Disposition") != "attachment; filename=rabbit.svg" {
@@ -136,7 +138,7 @@ func TestChat_APartOfAVideoCanBeAskedFor(t *testing.T) {
 	if a := p.file(id, fs[0], "", nil); a.status != 200 || a.header.Get("Accept-Ranges") != "bytes" {
 		t.Errorf("%d %v", a.status, a.header)
 	}
-	if a := p.file(id, fs[2], "", nil); a.header.Get("Content-Type") != "application/pdf" || !strings.HasPrefix(a.header.Get("Content-Security-Policy"), "default-src 'none'") {
+	if a := p.file(id, fs[2], "", nil); a.header.Get("Content-Type") != "application/pdf" || !strings.HasPrefix(a.header.Get("Content-Security-Policy"), "script-src 'none'") || a.header.Get("Content-Disposition") != "" {
 		t.Errorf("%v", a.header)
 	}
 	csp := p.do("GET", "/chat/", nil, nil).header.Get("Content-Security-Policy")
@@ -383,5 +385,93 @@ func TestChat_AnAgentWithNoMemoryAnswersOnce(t *testing.T) {
 	}
 	if a := p.do("POST", "/chat/api/chats/"+id+"/send", map[string]any{"text": "x", "kind": "agent", "name": "nobody"}, nil); a.status != 409 || p.until(id, turnDone).Agent != "m" {
 		t.Errorf("%d", a.status)
+	}
+}
+
+// ---- agents and profiles that make an image or a video
+
+// slowVideo is a provider that never finishes.
+type slowVideo struct {
+	tn.UnsupportedMedia
+	started chan struct{}
+}
+
+func (*slowVideo) Name() string           { return "fal" }
+func (*slowVideo) Supports(v string) bool { return v == "video" }
+func (s *slowVideo) Video(ctx context.Context, _ map[string]any, _ tn.MediaCall) (tn.MediaResult, error) {
+	close(s.started)
+	<-ctx.Done()
+	return tn.MediaResult{}, ctx.Err()
+}
+
+func TestChat_AnImageOrVideoAgentMakesAFileOfEachMessage(t *testing.T) {
+	m := newMediaEnv(t)
+	m.env.mock("m", testkit.OpenAI, say("A-ONE"), say("A-LAST"))
+	m.env.globalAgent("painter", "---\ndoes: image\ndescription: Paints\nprofile: pic\n---\nWatercolour.\n")
+	m.env.globalAgent("judge", "---\ndoes: decision\ndescription: d\nprofile: m\n---\nx\n")
+	p := m.env.chat().signIn()
+	labels := map[string]string{}
+	for _, c := range p.do("GET", "/chat/api/state", nil, nil).object(t)["choices"].([]any) {
+		x := c.(map[string]any)
+		labels[x["name"].(string)+" "+x["does"].(string)] = x["label"].(string)
+	}
+	if l := labels["painter image"]; !strings.Contains(l, "costs about $0.04") || !strings.Contains(l, "stands alone") || !strings.Contains(labels["clip video"], "$0.1 a second") || len(labels) != 4 {
+		t.Fatalf("%v", labels)
+	}
+
+	id := p.start("agent", "painter", "A red fox, jumping!")
+	tv := p.until(id, turnDone).end()
+	if len(tv.Legs[0].Files) != 1 || tv.Makes != "image" || !tv.Alone || !tv.Priced || tv.USD != 0.04 || len(tv.Changed) != 0 {
+		t.Fatalf("%+v", tv)
+	}
+	f := tv.Legs[0].Files[0]
+	if a := p.file(id, f, "", nil); f.Caption != "a-red-fox-jumping.png" || a.header.Get("Content-Type") != "image/png" || string(a.body) != string(testkit.TinyPNG) {
+		t.Errorf("%+v %v", f, a.header)
+	}
+	if got := m.mock.Calls()[0].Args["prompt"]; got != "Watercolour.\n\nA red fox, jumping!" {
+		t.Errorf("the prompt: %q", got)
+	}
+	if left, _ := filepath.Glob(filepath.Join(m.env.home, "media", "*")); len(left) != 0 {
+		t.Errorf("a second copy is left: %v", left)
+	}
+	if r := m.lastAudit(); r.Type != DoesImage || r.Agent != "painter" || r.USD != 0.04 {
+		t.Errorf("%+v", r)
+	}
+	if a := p.do("POST", "/chat/api/chats/"+id+"/branch", map[string]any{}, nil); a.status != 409 {
+		t.Errorf("it remembers nothing: %d", a.status)
+	}
+
+	// in a conversation with someone else it makes one, and the conversation goes on
+	id = p.start("profile", "m", "Q-ONE")
+	p.until(id, turnDone)
+	p.must("chats/"+id+"/send", map[string]any{"text": "a clip", "kind": "profile", "name": "clip"})
+	v := p.until(id, turnDone)
+	if tv = v.end(); v.Agent != "m" || tv.By != "clip" || tv.Makes != "video" || tv.Legs[0].Files[0].Kind != fileVideo || !tv.Forgotten {
+		t.Fatalf("%+v", v)
+	}
+	p.must("chats/"+id+"/send", map[string]any{"text": "Q-LAST"})
+	if v = p.until(id, turnDone); v.end().By != "m" || v.end().Forgotten || len(v.Turns) != 3 {
+		t.Errorf("%+v", v)
+	}
+	if a := p.do("POST", "/chat/api/chats", map[string]any{"kind": "agent", "name": "judge", "text": "x"}, nil); a.status != 400 {
+		t.Errorf("a decision agent: %d", a.status)
+	}
+}
+
+func TestChat_AVideoIsHeldToTheBudgetAndCanBeStopped(t *testing.T) {
+	m := newMediaEnv(t)
+	slow := &slowVideo{started: make(chan struct{})}
+	p := m.env.chat().signIn()
+	m.env.set("budget: {usd: 0.01}")
+	id := p.start("profile", "pic", "one")
+	if p.until(id, turnLimit); len(m.mock.Calls()) != 1 { // it is made and paid for, and the limit is said
+		t.Errorf("%d calls", len(m.mock.Calls()))
+	}
+	m.serve("fal", slow)
+	id = p.start("profile", "clip", "a long one")
+	<-slow.started
+	p.must("chats/"+id+"/stop", map[string]any{})
+	if tv := p.until(id, turnStopped).end(); len(tv.Legs[0].Files) != 0 || tv.Makes != "video" {
+		t.Errorf("%+v", tv)
 	}
 }

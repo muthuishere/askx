@@ -259,6 +259,12 @@ func keepFile(h, id string, c *chatFile, in *os.File, st os.FileInfo, root, real
 	if c.Kind == fileText && !c.Secret && !c.Unsure {
 		c.Text, c.Cut = preview(head)
 	}
+	if dir := filepath.Dir(real); strings.HasPrefix(filepath.Base(dir), chatMedia) && filepath.Base(root) == "media" && filepath.Dir(dir) == root { // made for this message only
+		if os.Rename(real, filepath.Join(chatDir(h, id), c.Name)) == nil {
+			os.Remove(dir)
+			return true
+		}
+	}
 	if !c.Secret && !c.Unsure && c.Size <= maxFileCopy && c.Size <= *left {
 		if _, err := in.Seek(0, io.SeekStart); err == nil && copyInto(filepath.Join(chatDir(h, id), c.Name), in) == nil {
 			*left -= c.Size
@@ -429,7 +435,9 @@ func (c *chatServer) handleFile(w http.ResponseWriter, r *http.Request) {
 		csp = pdfPolicy
 	}
 	hd.Set("Content-Security-Policy", csp)
-	if typ == "" || f.Secret || r.URL.Query().Has("download") {
+	// an SVG can hold a script: an <img> runs none and does not mind the word attachment, and opening
+	// the address saves the file instead of showing it
+	if typ == "" || typ == "image/svg+xml" || f.Secret || r.URL.Query().Has("download") {
 		n := mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(filepath.ToSlash(f.Caption))})
 		hd.Set("Content-Disposition", firstNonEmpty(n, "attachment"))
 	}
@@ -440,5 +448,6 @@ func (c *chatServer) handleFile(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", st.ModTime(), in)
 }
 
-// pdfPolicy is that of a PDF, which the browser's own viewer opens; a sandbox would stop the viewer.
-const pdfPolicy = "default-src 'none'; frame-ancestors 'none'"
+// pdfPolicy is that of a PDF. The browser shows it in a viewer of its own, which a sandbox or a stricter
+// policy can stop.
+const pdfPolicy = "script-src 'none'; frame-ancestors 'none'"
