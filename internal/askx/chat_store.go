@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,8 +11,8 @@ import (
 	"time"
 )
 
-// What the chat page keeps: $ASKX_HOME/chats/ID/chat.json, and beside it the images of the
-// conversation. The askx session chat-ID is what the model remembers; this is what the person sees,
+// What the chat page keeps: $ASKX_HOME/chats/ID/chat.json, and beside it the files its
+// answers made. The askx session chat-ID is what the model remembers; this is what the person sees,
 // so a failed turn, which leaves no trace in the session, is still here.
 
 // How a turn stands.
@@ -35,17 +34,13 @@ type chatStep struct {
 	State  string `json:"state"` // working | ok | failed | denied | waiting | declined | ""
 }
 
-type chatFile struct {
-	Name    string `json:"name"` // the file beside chat.json
-	Caption string `json:"caption"`
-}
-
 // chatLeg is a stretch of a turn: the whole of it, or what came before or after an approval.
 type chatLeg struct {
 	Note  string     `json:"note,omitempty"` // how the request before it was answered
 	Steps []chatStep `json:"steps,omitempty"`
 	Text  string     `json:"text,omitempty"`
 	Files []chatFile `json:"files,omitempty"`
+	More  int        `json:"more,omitempty"` // files that were too many to show
 }
 
 type chatTurn struct {
@@ -72,7 +67,9 @@ type chatTurn struct {
 	Ms      int64           `json:"ms"`
 
 	Branched   bool   `json:"branched,omitempty"` // copied from another conversation, which counts its cost
-	By         string `json:"by,omitempty"`       // the agent that answered, in a turn that was copied
+	By         string `json:"by,omitempty"`       // the agent or profile that answers
+	Kind       string `json:"kind,omitempty"`     // agent | profile
+	Alone      bool   `json:"alone,omitempty"`    // it keeps no memory: it saw this message only
 	From       int    `json:"from"`               // how many turns the session had before this one
 	Remembered bool   `json:"remembered"`         // the session holds this turn
 	stopping   bool
@@ -84,7 +81,7 @@ type chatRecord struct {
 	Version int         `json:"version"`
 	ID      string      `json:"id"`
 	Title   string      `json:"title"`
-	Kind    string      `json:"kind"` // agent | profile
+	Kind    string      `json:"kind"` // agent | profile: who answers the next message
 	Agent   string      `json:"agent"`
 	Created time.Time   `json:"created"`
 	Updated time.Time   `json:"updated"`
@@ -105,10 +102,7 @@ func (r *chatRecord) session() string { return "chat-" + r.ID }
 
 // chatIDRe is an ID as newID makes it. An ID from a request is looked up in memory, and a directory
 // is read only when its name is one.
-var (
-	chatIDRe    = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	chatImageRe = regexp.MustCompile(`^img-[0-9]+\.(png|jpg|gif|webp)$`)
-)
+var chatIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 func chatsDir(h string) string    { return filepath.Join(h, "chats") }
 func chatDir(h, id string) string { return filepath.Join(chatsDir(h), id) }
@@ -145,6 +139,9 @@ func loadChats(h string, stderr io.Writer) map[string]*chatRecord {
 			fmt.Fprintf(stderr, "askx: chat: conversation %s was left out: %v\n", d.Name(), err)
 			continue
 		}
+		for _, t := range r.Turns { // from before a conversation could change its agent
+			t.By, t.Kind = firstNonEmpty(t.By, r.Agent), firstNonEmpty(t.Kind, r.Kind)
+		}
 		if t := r.last(); t != nil {
 			switch t.State {
 			case turnWorking:
@@ -171,60 +168,6 @@ func endSteps(l *chatLeg) {
 			l.Steps[i].State = turnStopped
 		}
 	}
-}
-
-const (
-	maxChatImage  = 25 << 20
-	maxChatImages = 20
-)
-
-// imageExt is the extension of an image a browser may be shown, from its first bytes. SVG is not
-// one: it can hold a script.
-func imageExt(data []byte) (ext, mime string) {
-	mime = http.DetectContentType(data)
-	return map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}[mime], mime
-}
-
-// keepImages copies the images a run made into the conversation, so it shows what was made then and
-// nothing else can be reached through it. A file outside the working directory and askx's own media
-// directory is left where it is. It returns the images and the files that are not images.
-func keepImages(h, id string, files []string, have int) (imgs []chatFile, rest []string) {
-	cwd, _ := os.Getwd()
-	work, media := realPath(cwd), realPath(filepath.Join(h, "media"))
-	for _, f := range files {
-		kind := mediaKindOf(f)
-		inMedia := insideReal(media, cwd, f)
-		if !inMedia {
-			rest = append(rest, f)
-		}
-		if kind != DoesImage || !inMedia && !insideReal(work, cwd, f) || len(imgs) >= maxChatImages {
-			continue
-		}
-		if c, ok := keepImage(h, id, f, have+len(imgs)+1); ok {
-			imgs = append(imgs, c)
-		}
-	}
-	return imgs, rest
-}
-
-func keepImage(h, id, path string, n int) (chatFile, bool) {
-	st, err := os.Stat(path)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > maxChatImage {
-		return chatFile{}, false
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return chatFile{}, false
-	}
-	ext, _ := imageExt(data)
-	if ext == "" {
-		return chatFile{}, false
-	}
-	name := fmt.Sprintf("img-%d.%s", n, ext)
-	if err := writeAtomic(filepath.Join(chatDir(h, id), name), data, 0o600); err != nil {
-		return chatFile{}, false
-	}
-	return chatFile{Name: name, Caption: filepath.Base(path)}, true
 }
 
 // chatTitle is the first line of a message, cut.

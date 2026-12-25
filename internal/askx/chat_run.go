@@ -46,6 +46,7 @@ func sessionTurns(h, session string) int {
 type chatTarget struct {
 	streams bool   // text can arrive as it is written
 	council bool   // several models answer, and there is no memory between messages
+	claude  bool   // it speaks the Anthropic API
 	label   string // how it behaves, in words
 	warn    bool   // it can act without asking
 	asks    bool   // it would ask under approve: ask
@@ -66,6 +67,7 @@ func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 		return t
 	}
 	first := cfg.Profiles[chain[0]]
+	t.claude = backendOf(first, nil).Style == "anthropic"
 	for _, n := range chain {
 		if backendOf(cfg.Profiles[n], nil).Style == "cli" { // it answers in one piece and refuses a stream
 			t.streams = false
@@ -165,8 +167,10 @@ func (s *server) chatTargetFor(kind, name string) (chatTarget, error) {
 	return s.chatTarget(cfg, nil, name), nil
 }
 
-// send adds a message to a conversation and starts its run.
-func (c *chatServer) send(v *chatConv, text string, image bool) error {
+// send adds a message to a conversation and starts its run. who is the agent or profile that answers
+// it, empty for the one of the conversation. One with a memory goes on with the conversation from
+// here; a council has none, so it answers this message alone.
+func (c *chatServer) send(v *chatConv, text string, image bool, kind, who string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if t := v.rec.last(); t != nil {
@@ -177,10 +181,21 @@ func (c *chatServer) send(v *chatConv, text string, image bool) error {
 			return errChatWaiting
 		}
 	}
+	if who == "" {
+		kind, who = v.rec.Kind, v.rec.Agent
+	}
+	tg, err := c.s.chatTargetFor(kind, who)
+	if err != nil {
+		return err
+	}
+	wasKind, was := v.rec.Kind, v.rec.Agent
+	if !tg.council && !image {
+		v.rec.Kind, v.rec.Agent = kind, who
+	}
 	v.rec.NextID++
-	t := &chatTurn{ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Image: image, State: turnWorking, Legs: []chatLeg{{}}}
+	t := &chatTurn{By: who, Kind: kind, Alone: tg.council, From: sessionTurns(c.s.home, v.rec.session()), ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Image: image, State: turnWorking, Legs: []chatLeg{{}}}
 	v.rec.Turns = append(v.rec.Turns, t)
-	err := c.launch(v, t, func(ctx context.Context) *Result {
+	err = c.launch(v, t, func(ctx context.Context) *Result {
 		if image {
 			return c.runImage(ctx, v, t)
 		}
@@ -188,6 +203,7 @@ func (c *chatServer) send(v *chatConv, text string, image bool) error {
 	})
 	if err != nil {
 		v.rec.Turns = v.rec.Turns[:len(v.rec.Turns)-1]
+		v.rec.Kind, v.rec.Agent = wasKind, was
 	}
 	return err
 }
@@ -229,7 +245,7 @@ func (c *chatServer) launch(v *chatConv, t *chatTurn, call func(context.Context)
 
 func (c *chatServer) runText(ctx context.Context, v *chatConv, t *chatTurn) *Result {
 	v.mu.Lock()
-	kind, name, session := v.rec.Kind, v.rec.Agent, v.rec.session()
+	kind, name, session := t.Kind, t.By, v.rec.session()
 	v.mu.Unlock()
 	tg, err := c.s.chatTargetFor(kind, name)
 	if err != nil {
@@ -243,10 +259,13 @@ func (c *chatServer) runText(ctx context.Context, v *chatConv, t *chatTurn) *Res
 	}
 	if !tg.council { // a council takes no session
 		req.Session = session
-		from := sessionTurns(c.s.home, session)
 		v.mu.Lock()
-		t.From = from
+		err := fitSession(c.s.home, session, tg.claude, v.rec.Turns)
+		t.From = sessionTurns(c.s.home, session)
 		v.mu.Unlock()
+		if err != nil {
+			return earlyResult(DoesText, ExitIO, "the agent's memory could not be read: %v", err)
+		}
 	}
 	return c.s.ask(ctx, req, c.events(v, t, tg.streams))
 }
@@ -279,7 +298,7 @@ func (c *chatServer) answer(v *chatConv, requestID string, approve bool, reason 
 	if t == nil || t.State != turnWaiting || t.Request == nil || t.Request.ID != requestID {
 		return errors.New("this conversation does not wait for that request any more")
 	}
-	tg, err := c.s.chatTargetFor(v.rec.Kind, v.rec.Agent)
+	tg, err := c.s.chatTargetFor(t.Kind, t.By)
 	if err != nil {
 		return err
 	}
@@ -360,28 +379,20 @@ func (c *chatServer) undo(v *chatConv) error {
 	v.rec.Updated = time.Now().UTC()
 	for _, l := range t.Legs {
 		for _, f := range l.Files {
-			os.Remove(filepath.Join(chatDir(c.s.home, v.rec.ID), f.Name))
+			if f.Path == "" { // the copy, never the file itself
+				os.Remove(filepath.Join(chatDir(c.s.home, v.rec.ID), f.Name))
+			}
 		}
 	}
 	c.notify()
 	return saveChat(c.s.home, v.rec)
 }
 
-// branch copies a conversation up to a turn into a new one, for the same agent or another. The
-// agent's memory is copied too, so both go on from there on their own.
-func (c *chatServer) branch(v *chatConv, turn int, kind, name string) (string, error) {
+// branch copies a conversation up to a turn into a new one. The memory is copied too, so both go on
+// from there on their own. Whoever gave that answer goes on with it.
+func (c *chatServer) branch(v *chatConv, turn int) (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if name == "" {
-		kind, name = v.rec.Kind, v.rec.Agent
-	}
-	target, err := c.s.chatTargetFor(kind, name)
-	if err != nil {
-		return "", err
-	}
-	if target.council {
-		return "", fmt.Errorf("%s is a council and remembers nothing, so it cannot go on with a conversation: start a new one", name)
-	}
 	at := -1
 	for i, t := range v.rec.Turns {
 		if t.ID == turn || turn == 0 {
@@ -397,6 +408,15 @@ func (c *chatServer) branch(v *chatConv, turn int, kind, name string) (string, e
 	case turnWaiting:
 		return "", errChatWaiting
 	}
+	kind, name := v.rec.Kind, v.rec.Agent
+	if t := v.rec.Turns[at]; !t.Alone && !t.Image {
+		kind, name = t.Kind, t.By
+	}
+	if tg, err := c.s.chatTargetFor(kind, name); err != nil {
+		return "", err
+	} else if tg.council {
+		return "", fmt.Errorf("%s is a council and remembers nothing, so there is nothing to go on from", name)
+	}
 	now := time.Now().UTC()
 	title := chatTitle("Branch: " + strings.TrimPrefix(v.rec.Title, "Branch: "))
 	n := &chatRecord{Version: 1, ID: newID(), Title: title, Kind: kind, Agent: name, Created: now, Updated: now, Seq: 1, NextID: v.rec.NextID}
@@ -409,7 +429,7 @@ func (c *chatServer) branch(v *chatConv, turn int, kind, name string) (string, e
 	}
 	remembered := false
 	for _, t := range n.Turns {
-		t.Seq, t.Branched, t.By = n.Seq, true, firstNonEmpty(t.By, v.rec.Agent)
+		t.Seq, t.Branched = n.Seq, true
 		remembered = remembered || t.Remembered
 	}
 	if !remembered {
@@ -435,12 +455,12 @@ func (c *chatServer) branch(v *chatConv, turn int, kind, name string) (string, e
 	for _, t := range n.Turns {
 		for _, l := range t.Legs {
 			for _, f := range l.Files {
-				b, err := os.ReadFile(filepath.Join(chatDir(c.s.home, v.rec.ID), f.Name))
-				if errors.Is(err, os.ErrNotExist) {
+				if f.Path != "" { // it was not copied: both refer to it
 					continue
 				}
-				if err == nil {
-					err = os.WriteFile(filepath.Join(chatDir(c.s.home, n.ID), f.Name), b, 0o600)
+				err := copyFile(filepath.Join(chatDir(c.s.home, v.rec.ID), f.Name), filepath.Join(chatDir(c.s.home, n.ID), f.Name))
+				if errors.Is(err, os.ErrNotExist) {
+					continue
 				}
 				if err != nil {
 					return undo(err)
@@ -528,6 +548,16 @@ func settleDenied(l *chatLeg, res *Result) {
 func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 	h := c.s.home
 	v.mu.Lock()
+	next := 1
+	for _, o := range v.rec.Turns {
+		for _, g := range o.Legs {
+			next += len(g.Files)
+		}
+	}
+	v.mu.Unlock()
+	files, more := keepFiles(h, v.rec.ID, res.Files, nil, next) // nothing else adds a file while the run is not over
+
+	v.mu.Lock()
 	defer v.mu.Unlock()
 	session := v.rec.session()
 	pend, _ := readPending(h, session)
@@ -554,20 +584,8 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 		settleDenied(l, res)
 	}
 	endSteps(l)
-	have := 0
-	for _, g := range t.Legs {
-		have += len(g.Files)
-	}
-	for _, o := range v.rec.Turns {
-		if o != t {
-			for _, g := range o.Legs {
-				have += len(g.Files)
-			}
-		}
-	}
-	imgs, changed := keepImages(h, v.rec.ID, res.Files, have)
-	l.Files = append(l.Files, imgs...)
-	t.Changed = dedupe(append(t.Changed, changed...))
+	l.Files, l.More = append(l.Files, files...), more
+	t.Changed = dedupe(append(t.Changed, outsideMedia(h, res.Files)...))
 	if len(res.Council) > 0 {
 		t.Council = res.Council
 	}
@@ -614,12 +632,12 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 		t.Expires = pend.ExpiresAt
 	}
 	if t.State == turnDenied {
-		if tg, err := c.s.chatTargetFor(v.rec.Kind, v.rec.Agent); err == nil {
+		if tg, err := c.s.chatTargetFor(t.Kind, t.By); err == nil {
 			t.AskHint = tg.asks && !tg.council
 		}
 	}
 	t.stopping = false
-	t.Remembered = !t.Image && t.State != turnWaiting && sessionTurns(h, session) > t.From
+	t.Remembered = !t.Image && !t.Alone && t.State != turnWaiting && sessionTurns(h, session) > t.From
 	v.cancel = nil
 	v.rec.Updated = time.Now().UTC()
 	v.changed(t)

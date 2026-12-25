@@ -162,7 +162,7 @@ func (c *chatServer) handler() http.Handler {
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
@@ -378,7 +378,7 @@ func (c *chatServer) handleCreate(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	c.convs[v.rec.ID] = v
 	c.mu.Unlock()
-	if err := c.send(v, req.Text, req.Image); err != nil {
+	if err := c.send(v, req.Text, req.Image, "", ""); err != nil {
 		c.mu.Lock()
 		delete(c.convs, v.rec.ID)
 		c.mu.Unlock()
@@ -401,12 +401,14 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Text  string `json:"text"`
 			Image bool   `json:"image"`
+			Kind  string `json:"kind"`
+			Name  string `json:"name"` // who answers from here; empty is the agent of the conversation
 		}
 		if !c.read(w, r, &req) {
 			return
 		}
 		if err = c.checkMessage(req.Text, req.Image); err == nil {
-			err = c.send(v, req.Text, req.Image)
+			err = c.send(v, req.Text, req.Image, req.Kind, req.Name)
 		}
 	case "answer":
 		var req struct {
@@ -424,15 +426,13 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 		}
 	case "branch":
 		var req struct {
-			Turn int    `json:"turn"` // the last one to copy; 0 is all of them
-			Kind string `json:"kind"`
-			Name string `json:"name"` // who goes on; empty is the same agent
+			Turn int `json:"turn"` // the last one to copy; 0 is all of them
 		}
 		if !c.read(w, r, &req) {
 			return
 		}
 		var id string
-		if id, err = c.branch(v, req.Turn, req.Kind, req.Name); err == nil {
+		if id, err = c.branch(v, req.Turn); err == nil {
 			writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": id})
 			return
 		}
@@ -476,37 +476,6 @@ func (c *chatServer) rename(v *chatConv, title string) error {
 	v.rec.Seq++
 	c.notify()
 	return saveChat(c.s.home, v.rec)
-}
-
-// handleFile serves an image of a conversation: only a name the conversation lists, and only when
-// its bytes are an image.
-func (c *chatServer) handleFile(w http.ResponseWriter, r *http.Request) {
-	id, name := r.PathValue("id"), r.PathValue("name")
-	v := c.conv(id)
-	listed := false
-	if v != nil && chatImageRe.MatchString(name) {
-		v.mu.Lock()
-		for _, t := range v.rec.Turns {
-			for _, l := range t.Legs {
-				for _, f := range l.Files {
-					listed = listed || f.Name == name
-				}
-			}
-		}
-		v.mu.Unlock()
-	}
-	if !listed {
-		writeError(w, http.StatusNotFound, "there is no such image")
-		return
-	}
-	data, err := os.ReadFile(filepath.Join(chatDir(c.s.home, id), name))
-	ext, typ := imageExt(data)
-	if err != nil || ext == "" {
-		writeError(w, http.StatusNotFound, "the image is gone")
-		return
-	}
-	w.Header().Set("Content-Type", typ)
-	w.Write(data)
 }
 
 // ---- events
@@ -572,7 +541,7 @@ func (c *chatServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if v != nil {
-			if view := v.view(after, first); view != nil {
+			if view := v.view(c.s.home, after, first); view != nil {
 				n, err := send("chat", strconv.FormatInt(view.Seq, 10), view)
 				if err != nil {
 					return
@@ -667,7 +636,9 @@ type turnView struct {
 	Changed   []string      `json:"changed,omitempty"`
 	Council   []councilView `json:"council,omitempty"`
 	Profile   string        `json:"profile"`
-	By        string        `json:"by,omitempty"`
+	By        string        `json:"by"`
+	Kind      string        `json:"kind"`
+	Alone     bool          `json:"alone"`
 	Tokens    int64         `json:"tokens"`
 	Estimated bool          `json:"estimated"`
 	USD       float64       `json:"usd"`
@@ -681,7 +652,8 @@ type legView struct {
 	Steps []chatStep       `json:"steps,omitempty"`
 	Body  []chatmd.Segment `json:"body,omitempty"`
 	Text  string           `json:"text,omitempty"` // the markdown itself, to copy
-	Files []chatFile       `json:"files,omitempty"`
+	Files []fileView       `json:"files,omitempty"`
+	More  int              `json:"more,omitempty"`
 }
 
 type askView struct {
@@ -701,7 +673,7 @@ type councilView struct {
 
 // view is what changed after a number, or all of it for a page that has nothing yet or has seen a
 // turn that is gone. It is nil when nothing changed.
-func (v *chatConv) view(after int64, first bool) *chatView {
+func (v *chatConv) view(h string, after int64, first bool) *chatView {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	r := v.rec
@@ -718,18 +690,22 @@ func (v *chatConv) view(after int64, first bool) *chatView {
 			out.Priced = out.Priced || t.Priced
 		}
 		if out.All || t.Seq > after {
-			out.Turns = append(out.Turns, t.view())
+			out.Turns = append(out.Turns, t.view(h, r.ID))
 		}
 	}
 	return out
 }
 
-func (t *chatTurn) view() turnView {
+func (t *chatTurn) view(h, id string) turnView {
 	o := turnView{ID: t.ID, Text: t.Text, Image: t.Image, State: t.State, Stopping: t.stopping, Error: t.Error, AskHint: t.AskHint,
-		Changed: t.Changed, Profile: t.Profile, By: t.By, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
+		Changed: t.Changed, Profile: t.Profile, By: t.By, Kind: t.Kind, Alone: t.Alone, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
 		Forgotten: !t.Remembered && t.State != turnWorking && t.State != turnWaiting}
 	for _, l := range t.Legs {
-		o.Legs = append(o.Legs, legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(l.Text), Text: l.Text, Files: append([]chatFile(nil), l.Files...)})
+		lv := legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(l.Text), Text: l.Text, More: l.More}
+		for i := range l.Files {
+			lv.Files = append(lv.Files, l.Files[i].view(h, id))
+		}
+		o.Legs = append(o.Legs, lv)
 	}
 	for _, m := range t.Council {
 		cv := councilView{Member: m.Member, Model: m.Model, Error: m.Error}

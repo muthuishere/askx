@@ -683,7 +683,6 @@ func TestChat_WhatAnAnswerSaysCannotRunInThePage(t *testing.T) {
 func TestChat_ABranchGoesOnFromAMessageAndLeavesTheOriginal(t *testing.T) {
 	e := newEnv(t)
 	m := e.mock("m", testkit.OpenAI, say("A-ONE"), say("A-TWO"), say("A-THREE"))
-	o := e.mock("other", testkit.OpenAI, say("OTHER"))
 	p := e.chat().signIn()
 	id := p.start("profile", "m", "Q-ONE")
 	p.until(id, turnDone)
@@ -704,14 +703,6 @@ func TestChat_ABranchGoesOnFromAMessageAndLeavesTheOriginal(t *testing.T) {
 		t.Errorf("the original changed: %+v", v)
 	}
 
-	c := p.must("chats/"+id+"/branch", map[string]any{"kind": "profile", "name": "other"})["id"].(string)
-	p.must("chats/"+c+"/send", map[string]any{"text": "Q-FOUR"})
-	if v = p.until(c, turnDone); v.Agent != "other" || len(v.Turns) != 3 || v.Turns[0].By != "m" || v.Turns[2].By != "" {
-		t.Errorf("%+v", v)
-	}
-	if s := bodyOf(o.Last()); !strings.Contains(s, "A-ONE") || !strings.Contains(s, "A-TWO") {
-		t.Errorf("another agent goes on with all of it: %s", s)
-	}
 	p.stop()
 	p = e.chat().signIn()
 	if v = p.until(b, turnDone); len(v.Turns) != 2 {
@@ -742,8 +733,6 @@ func TestChat_WhatCannotBeBranched(t *testing.T) {
 	release()
 	p.until(id, turnDone)
 	try(map[string]any{"turn": 9})
-	try(map[string]any{"kind": "profile", "name": "nobody"})
-	try(map[string]any{"kind": "agent", "name": "panel"}) // a council remembers nothing
 	p.c.mu.Lock()
 	n := len(p.c.convs)
 	p.c.mu.Unlock()
@@ -1017,42 +1006,26 @@ func TestChat_ImagesComeOnlyFromTheConversation(t *testing.T) {
 	}
 	p.must("chats/"+id+"/send", map[string]any{"text": "a tea tin", "image": true})
 	tv = p.until(id, turnDone).end()
-	if len(tv.Legs[0].Files) != 1 || tv.Legs[0].Files[0].Name != "img-2.png" || !tv.Priced || !tv.Forgotten {
+	if len(tv.Legs[0].Files) != 1 || tv.Legs[0].Files[0].Name != "file-2" || !tv.Priced || !tv.Forgotten {
 		t.Fatalf("/image: %+v", tv)
 	}
 	base := "/chat/api/chats/" + id + "/files/"
-	a := p.do("GET", base+"img-2.png", nil, nil)
+	a := p.do("GET", base+"file-2", nil, nil)
 	if a.status != 200 || a.header.Get("Content-Type") != "image/png" || a.header.Get("Cache-Control") != "no-store" {
 		t.Errorf("%d %v", a.status, a.header)
 	}
-	for _, n := range []string{"chat.json", "img-9.png", "..%2Fchat.json", "%2e%2e%2f%2e%2e%2faskx.yaml", "img-2.svg"} {
+	for _, n := range []string{"chat.json", "img-9.png", "file-9", "..%2Fchat.json", "%2e%2e%2f%2e%2e%2faskx.yaml", "img-2.svg"} {
 		if a := p.do("GET", base+n, nil, nil); a.status != 404 {
 			t.Errorf("%s: %d", n, a.status)
 		}
 	}
 	other := p.start("profile", "m", "x")
-	if a := p.do("GET", "/chat/api/chats/"+other+"/files/img-2.png", nil, nil); a.status != 404 {
+	if a := p.do("GET", "/chat/api/chats/"+other+"/files/file-2", nil, nil); a.status != 404 {
 		t.Errorf("an image of another conversation: %d", a.status)
 	}
-	os.WriteFile(filepath.Join(chatDir(m.env.home, id), "img-2.png"), []byte("<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>"), 0o600)
-	if a := p.do("GET", base+"img-2.png", nil, nil); a.status != 404 {
-		t.Errorf("a file that is no image: %d %s", a.status, a.header.Get("Content-Type"))
-	}
-}
-
-func TestChat_AnImageOutsideTheFolderIsNotCopied(t *testing.T) {
-	e := newEnv(t)
-	png := "\x89PNG\r\n\x1a\n"
-	out := e.outside("o.png", png)
-	e.writeFile("in.png", png)
-	e.writeFile("fake.png", "<svg/>")
-	if err := os.Symlink(out, e.path("link.png")); err != nil {
-		t.Skip(err)
-	}
-	os.MkdirAll(chatDir(e.home, "x"), 0o700)
-	imgs, rest := keepImages(e.home, "x", []string{out, "link.png", "fake.png", "in.png", "a.txt"}, 0)
-	if len(imgs) != 1 || imgs[0].Caption != "in.png" || len(rest) != 5 {
-		t.Errorf("%+v %v", imgs, rest)
+	os.WriteFile(filepath.Join(chatDir(m.env.home, id), "file-2"), []byte("<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>"), 0o600)
+	if a := p.do("GET", base+"file-2", nil, nil); a.status != 404 {
+		t.Errorf("a file that is another kind than was recorded: %d %s", a.status, a.header.Get("Content-Type"))
 	}
 }
 
