@@ -375,7 +375,7 @@ func (r *run) exec(ctx context.Context) {
 	defName, defKey := cfg.Defaults.Text, "defaults.text"
 	switch {
 	case r.decision:
-		defName, defKey = cfg.Defaults.Decision, "defaults.decision"
+		defName, defKey = cfg.profileFor(DoesDecision), "defaults.decision"
 	case r.media != "":
 		defName, defKey = cfg.defaultFor(r.media), "defaults."+r.media
 	}

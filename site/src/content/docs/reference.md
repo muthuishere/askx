@@ -183,7 +183,7 @@ decide:
 | `default_price` | `{in, out}` | `{in: 0, out: 0}` | USD per 1M tokens. Zero prices nothing, and Askx ships no prices |
 | `decide.yes` | a number | `0.8` | a probability at or above this is yes |
 | `decide.no` | a number | `0.2` | a probability at or below this is no. It must be below `decide.yes`, and both are from 0 to 1 |
-| `defaults.text`, `defaults.image`, `defaults.video`, `defaults.decision` | a profile name | none | the profile a call of that type uses when none is named |
+| `defaults.text`, `defaults.image`, `defaults.video`, `defaults.decision` | a profile name | none | the profile a call of that type uses when none is named. With no `defaults.decision`, a decision uses `defaults.text` |
 | `profiles.NAME` | a profile | | see below |
 
 An agent's or a profile's `budget` may lower the budget of a run but never raise it. Inside a run, a flag may only lower the budget and tighten the approval mode ([Budget and cost](/askx/budget/), [Policy and approval](/askx/policy/)). Durations print in full, so `1h` comes back as `1h0m0s`. An unknown key given to `config set` is exit 2, and a value that breaks the config is exit 3, with nothing written.

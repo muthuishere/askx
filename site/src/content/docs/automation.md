@@ -168,7 +168,7 @@ case $? in
 esac
 ```
 
-What to do on an error is the script's choice. This one lets the commit through; to block it, change the last branch to `exit 1`. A decision runs on `defaults.decision`: see [Decide](/askx/decide/).
+What to do on an error is the script's choice. This one lets the commit through; to block it, change the last branch to `exit 1`. A decision runs on `defaults.decision`, else on `defaults.text`: see [Decide](/askx/decide/).
 
 ## Many callers: `askx serve`
 

@@ -194,7 +194,8 @@ func (w *initWorld) mustInit(fixable bool) {
 	}
 	for _, d := range []string{DoesText, DoesImage, DoesVideo, DoesDecision} {
 		old := was.defaultFor(d)
-		if old != "" && does(old) == d && !(old == "local" && starter) && cfg.defaultFor(d) != old {
+		works := does(old) == d || d == DoesDecision && does(old) == DoesText
+		if old != "" && works && !(old == "local" && d == DoesText && starter) && cfg.defaultFor(d) != old {
 			w.fatalf("choice: the %s default was %s and is %q", d, old, cfg.defaultFor(d))
 		}
 	}

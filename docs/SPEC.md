@@ -99,7 +99,7 @@ end), so askx applies `Thresholds` itself and does not use those helpers for `de
 
 A `does: decision` profile names a classifier: `gemini`, or a ToolNexus backend: `typesafe`,
 `openrouter`, `cloudflare`, `vercel`, `openai` or `custom`. `defaults.decision` may also point at a text
-profile, and `-p` may name one; askx then gets the answer shape through a schema. That path is
+profile, `-p` may name one, and with no `defaults.decision` it is `defaults.text`; askx then gets the answer shape through a schema. That path is
 uncalibrated (the probabilities are not real), and the result says so with `calibrated: false`.
 
 How the four forms are called:

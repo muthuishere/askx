@@ -102,7 +102,7 @@ askx decide "order by urgency" --rank bug1,bug2,bug3
 cat items.txt | askx decide "is this about billing?" --filter
 ```
 
-Audio, video, PDFs and URLs need a `gemini` decision profile. `askx init` adds one when it finds a Gemini key.
+A decision runs on your default model until you add a decision profile. Audio, video, PDFs and URLs need a `gemini` one. `askx init` adds one when it finds a Gemini key.
 
 ## Make an image or a video
 

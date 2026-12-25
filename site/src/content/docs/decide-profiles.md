@@ -38,11 +38,11 @@ A file that the profile cannot take is exit 3 before anything is sent. The answe
 
 The key comes from the process environment by name, or from [sec](/askx/profiles/#keys-from-sec). A key that is only in a `.env` file is not found: the call is exit 3 and names the variable, before anything is sent. `askx doctor` and `askx profile test` look in the same place. A `gemini` profile with no `key_env` and no `url` reads `GEMINI_API_KEY`; with a `url` of your own, name the `key_env`, because a default key goes to its own provider only. `profile test` asks one yes or no question, and an answer of yes, no or unsure counts as working. [Profiles and providers](/askx/profiles/) has the fields.
 
-`askx decide` uses the profile named with `-p`, else the `profile` of a decision agent, else `defaults.decision`. With none of them it is exit 3.
+`askx decide` uses the profile named with `-p`, else the `profile` of a decision agent, else `defaults.decision`, else `defaults.text`. With none of them it is exit 3.
 
 ## A text profile as the fallback
 
-`defaults.decision` may name a text profile instead, and so may `-p`:
+With no decision profile, a decision runs on your default text profile, so `askx decide` works after `askx init` with only Claude Code or Codex. Add a decision profile later and it takes over. `defaults.decision` may also name a text profile, and so may `-p`:
 
 ```bash
 askx decide -p local "does this log show a failure?" -f ci.log

@@ -206,6 +206,15 @@ func (c *Config) defaultFor(does string) string {
 	return ""
 }
 
+// profileFor is the profile a call of that type uses when it names none. A decision runs on the text
+// default until there is a decision default: what askx init leaves with only agent CLIs around.
+func (c *Config) profileFor(does string) string {
+	if does == DoesDecision {
+		return firstNonEmpty(c.Defaults.Decision, c.Defaults.Text)
+	}
+	return c.defaultFor(does)
+}
+
 func (c *Config) names() []string {
 	var n []string
 	for k := range c.Profiles {
@@ -584,7 +593,7 @@ func dropDangling(root *yaml.Node) (fixed []string) {
 	}
 	if ds := mapGet(root, "defaults"); ds != nil && ds.Kind == yaml.MappingNode {
 		for _, d := range []string{DoesText, DoesImage, DoesVideo, DoesDecision} {
-			if v := mapGet(ds, d); v != nil && v.Kind == yaml.ScalarNode && v.Value != "" && does(v.Value) != d {
+			if v := mapGet(ds, d); v != nil && v.Kind == yaml.ScalarNode && v.Value != "" && does(v.Value) != d && !(d == DoesDecision && does(v.Value) == DoesText) {
 				mapDel(ds, d)
 				fixed = append(fixed, fmt.Sprintf("defaults.%s named %q, which is not a %s profile", d, v.Value, d))
 			}

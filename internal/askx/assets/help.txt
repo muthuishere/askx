@@ -211,8 +211,8 @@ DECIDE
     askx decide "does the caller want to cancel?" -f call.wav
   A does: decision profile names a classifier (gemini, typesafe,
   openrouter, cloudflare, vercel, openai, custom) and a key_env that must be in sec or the process
-  environment (exit 3 when it is not). defaults.decision or -p may name a text profile instead: the
-  answer then comes through a schema and data says calibrated: false.
+  environment (exit 3 when it is not). defaults.decision or -p may name a text profile instead, and with no
+  defaults.decision the default text profile decides: the answer then comes through a schema and data says calibrated: false.
   A yes or no is a probability: 0.8 or more is yes (exit 0), 0.2 or less is no (exit 8), anything
   between is unsure (exit 9). decide: {yes: 0.8, no: 0.2} in askx.yaml changes the ends.
   --pick needs two or more distinct options (at most 255). It is sure when its confidence is 0.6

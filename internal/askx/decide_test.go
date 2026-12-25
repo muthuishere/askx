@@ -197,9 +197,31 @@ func TestS3_Decide_NoQuestionIsExit2AndNothingIsSent(t *testing.T) {
 	}
 }
 
+// What askx init leaves on a machine with only Claude Code or Codex: a text default and nothing else.
+func TestDecide_RunsOnTheTextDefaultUntilThereIsADecisionDefault(t *testing.T) {
+	e, _ := decideEnv(t, yesNo(0.95))
+	m := e.mock("m", testkit.OpenAI, say(`{"answer":{"noul":0.05}}`))
+	e.useDefault("text", "m")
+	if r, _ := e.decide("", "is it fine?"); r.Profile == "m" || m.Hits() != 0 {
+		t.Fatalf("a decision default comes first: %+v", r)
+	}
+	delete(e.defaults, "decision")
+	e.write()
+	r, o := e.decide("", "is it fine?")
+	if o.code != ExitNo || r.Profile != "m" || m.Hits() != 1 || dataOf(t, r)["calibrated"] != false {
+		t.Fatalf("%+v %+v", r, o)
+	}
+	e.globalAgent("gate", agentFile("does: decision\ndescription: d", "x"))
+	if r, _ := e.decide("", "@gate", "is it fine?"); r.Profile != "m" {
+		t.Fatalf("a decision agent too: %+v", r)
+	}
+}
+
 func TestS3_Decide_NoDecisionProfileIsExit3(t *testing.T) {
 	e := newEnv(t)
 	e.mock("m", testkit.OpenAI, say("hi"))
+	delete(e.defaults, "text")
+	e.write()
 	r, o := e.decide("", "is it fine?")
 	if o.code != ExitConfig || !strings.Contains(r.Error, "askx config set defaults.decision") {
 		t.Fatalf("%+v", r)

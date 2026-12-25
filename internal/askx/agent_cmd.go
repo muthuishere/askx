@@ -41,7 +41,7 @@ func agentCmd(args []string, o IO) int {
 
 // profileOfAgent is the profile an agent uses: the one it names, else the default for its type.
 func profileOfAgent(cfg *Config, a *Agent) string {
-	return firstNonEmpty(a.Profile, cfg.defaultFor(a.Does))
+	return firstNonEmpty(a.Profile, cfg.profileFor(a.Does))
 }
 
 // problem is the first thing wrong with an agent file: it does not parse, or it does not fit
