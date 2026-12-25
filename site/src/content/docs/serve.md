@@ -256,7 +256,9 @@ Open `http://127.0.0.1:7711/chat/` and sign in with the token, which must be at 
 - **Runs belong to the server.** Close the page and the run goes on; open the conversation again and the answer is there. Stopping the server stops its runs.
 - **Stop** ends a run. What it wrote stays on the page, and the agent does not remember that message.
 - **Approvals.** With `askx config set approve ask`, a run that needs an approval waits, and the page shows the tool and what it wants to do, to approve or decline. With the default, `deny`, such a call is refused and the page says so. The page cannot change this setting.
-- **Commands.** Type `/`: `/new`, `/agent`, `/image`, `/undo`, `/rename`, `/cost`, `/help`.
+- **Copy** takes one answer, or a code block; `/copy` takes the whole conversation. Both give Markdown.
+- **Branch** goes on from an answer in a new conversation, and **Ask another agent** does that with another agent. The new one starts with the memory up to that answer, and the first stays as it was. Files the agent changed are not copied: both work in the same folder. A council remembers nothing, so it cannot be branched or branched to.
+- **Commands.** Type `/`: `/new`, `/agent`, `/image`, `/branch`, `/copy`, `/undo`, `/rename`, `/cost`, `/help`.
 - **Not every profile streams.** The answer of a coding CLI arrives in one piece. A [council](/askx/council/) shows its members' turns when it has finished, and does not remember earlier messages.
 - **An ACP agent runs without asking**, under its own rules. The page marks it. It cannot wait for an approval either: a call to one of Askx's own tools that needs one is refused.
 

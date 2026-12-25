@@ -1482,6 +1482,8 @@ offered.
 - **Runs** belong to the server and go on when the page closes; a page that returns gets what
   changed. One run at a time in a conversation. Stopping the server stops its runs, and they are
   marked as interrupted. A run is the call of `/v1/ask` with the same policy, budget and audit.
+- **Branching** copies the turns up to an answer, their images and the askx session up to there into
+  a new conversation, for the same agent or another. A council can be neither end of it.
 - **Approval.** With `approve: ask` a run waits as in section 9 and the page shows the tool and its
   arguments; an answer runs that one call. The page cannot change the approval mode.
 - **Records.** `$ASKX_HOME/chats/ID/chat.json` (0600), with the images made; the memory is the askx
