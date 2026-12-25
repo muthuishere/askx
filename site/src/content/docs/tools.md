@@ -83,7 +83,7 @@ Both need tools: `--tools none` gives the model neither. They are for text profi
 
 Every run that has tools is given one more skill, `askx`. It costs one line in the system prompt until the model needs it. Under `freehand` there is no skill tool, so the line itself tells the model to run `askx help composition` and `askx agent list` with `bash`. When the model loads it, it reads how to call another model or an agent through the shell, `askx @reviewer "check this diff"`, what the exit codes mean, and the rules for a call made inside a run. What it loads ends with the agents visible from the workdir, one line each from the agent's `description`; past 30 agents it says to run `askx agent list`.
 
-`--tools none` has no shell and no skill, so it cannot call anything else. The same skill is what `askx install` writes into Claude Code and Codex. How a call from the shell joins the run it came from is on [Composition](/askx/composition/).
+`--tools none` has no shell and no skill, so it cannot call anything else. The same skill is what `askx init` writes into Claude Code and Codex. How a call from the shell joins the run it came from is on [Composition](/askx/composition/).
 
 ## Agent programs as providers
 

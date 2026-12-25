@@ -34,6 +34,8 @@ type Agent struct {
 	Profile     string        `json:"profile,omitempty"`
 	Model       string        `json:"model,omitempty"`
 	Tools       string        `json:"tools,omitempty"`
+	Ask         []string      `json:"ask,omitempty"`    // a council: profiles and @agents that answer first
+	Rounds      int           `json:"rounds,omitempty"` // how often they answer; 0 means once
 	Schema      string        `json:"schema,omitempty"` // inline JSON, or the absolute path of a schema file
 	Budget      *BudgetLimits `json:"budget,omitempty"`
 	Body        string        `json:"body"`
@@ -48,6 +50,8 @@ type agentFront struct {
 	Profile     string        `yaml:"profile"`
 	Model       string        `yaml:"model"`
 	Tools       string        `yaml:"tools"`
+	Ask         []string      `yaml:"ask"`
+	Rounds      int           `yaml:"rounds"`
 	Schema      yaml.Node     `yaml:"schema"`
 	Budget      *BudgetLimits `yaml:"budget"`
 }
@@ -59,6 +63,8 @@ type agentOut struct {
 	Profile     string        `yaml:"profile,omitempty"`
 	Model       string        `yaml:"model,omitempty"`
 	Tools       string        `yaml:"tools,omitempty"`
+	Ask         []string      `yaml:"ask,omitempty,flow"`
+	Rounds      int           `yaml:"rounds,omitempty"`
 	Schema      *yaml.Node    `yaml:"schema,omitempty"`
 	Budget      *BudgetLimits `yaml:"budget,omitempty"`
 }
@@ -115,12 +121,12 @@ func parseAgent(name, path, source string, data []byte) (*Agent, error) {
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
 		err = yamlProblem(err)
 		if source == agentProject && strings.Contains(err.Error(), "unknown key") {
-			err = fmt.Errorf("%v (a project agent sets only does, description, profile, model, tools, schema and budget; it cannot define a provider, key, hook or policy)", err)
+			err = fmt.Errorf("%v (a project agent sets only does, description, profile, model, tools, ask, rounds, schema and budget; it cannot define a provider, key, hook or policy)", err)
 		}
 		return nil, err
 	}
 	a := &Agent{Name: name, Does: f.Does, Description: f.Description, Profile: f.Profile, Model: f.Model, Tools: f.Tools,
-		Budget: f.Budget, Body: string(body), Source: source, Path: path}
+		Ask: f.Ask, Rounds: f.Rounds, Budget: f.Budget, Body: string(body), Source: source, Path: path}
 	if !validDoes(a.Does) {
 		return nil, fmt.Errorf("does: %q is not one of %s", a.Does, strings.Join(doesValues, ", "))
 	}
@@ -138,6 +144,12 @@ func parseAgent(name, path, source string, data []byte) (*Agent, error) {
 		if a.Does != DoesText {
 			return nil, errors.New("tools: only a text agent has tools")
 		}
+	}
+	if len(a.Ask) > 0 && a.Does != DoesText {
+		return nil, errors.New("ask: only a text agent has a council")
+	}
+	if err := checkCouncil(a.Ask, a.Rounds); err != nil {
+		return nil, err
 	}
 	if a.Budget != nil {
 		if _, err := parseTokenLimit(a.Budget.Tokens); err != nil {
@@ -324,6 +336,11 @@ func findAgent(h, workdir, name string, env func(string) string) (*agentEntry, e
 // checkAgent checks an agent against the config: a profile it names must exist and do the same
 // thing as the agent.
 func checkAgent(cfg *Config, a *Agent) error {
+	for _, m := range a.Ask { // a member that is an agent is looked up when the council is called
+		if p := cfg.Profiles[m]; !strings.HasPrefix(m, "@") && (p == nil || p.Does != DoesText) {
+			return fmt.Errorf("agent %q (%s): ask: %q is not a text profile in askx.yaml", a.Name, a.Path, m)
+		}
+	}
 	if a.Profile == "" {
 		return nil
 	}
@@ -372,6 +389,9 @@ func (r *run) toolsBase(p *Profile) string {
 	if r.agent != nil {
 		agent = r.agent.Tools
 	}
+	if agent == "" && len(r.council) > 0 {
+		return ToolsNone // it settles what others said; an agent whose file asks for tools has them
+	}
 	return firstNonEmpty(agent, p.Tools, r.cfg.toolsMode())
 }
 
@@ -407,7 +427,7 @@ func (r *run) modelFor(profile string, primary bool) string {
 
 // render writes the file text of an agent.
 func (a *Agent) render() ([]byte, error) {
-	out := agentOut{Does: a.Does, Description: a.Description, Profile: a.Profile, Model: a.Model, Tools: a.Tools, Budget: a.Budget}
+	out := agentOut{Does: a.Does, Description: a.Description, Profile: a.Profile, Model: a.Model, Tools: a.Tools, Ask: a.Ask, Rounds: a.Rounds, Budget: a.Budget}
 	if a.Schema != "" {
 		var n yaml.Node
 		if strings.HasPrefix(strings.TrimSpace(a.Schema), "{") {

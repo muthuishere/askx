@@ -5,7 +5,8 @@ USAGE
   askx decide [flags] [@AGENT] PROMPT    a yes, no or unsure (exit 0, 8, 9); --pick, --rank, --filter
   askx init                              find local servers, agent CLIs and keys, try each with one small call,
                                          add what answers to askx.yaml (--no-test: no calls);
-                                         then askx install, unless ASKX_NO_HOSTS is set
+                                         then add the askx skill and your agents to the coding agents
+                                         found, unless ASKX_NO_HOSTS is set (--hosts: only that)
   askx doctor                            check every profile; calls no hosted provider (only asks a local endpoint if it answers).
                                          --live makes one small call with each profile
   askx config [get KEY | set KEY VALUE | price [--refresh]]   show or change askx.yaml; show prices
@@ -17,9 +18,9 @@ USAGE
   askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
   askx audit [list | show RUN_ID] [--json]   the last run as a tree; the last 20 runs; one run
   askx serve [--addr A] [--token-env NAME]   HTTP and MCP on a loopback address, with a bearer token
-  askx install | uninstall               the skill and exported agents into every detected host
+  askx uninstall                         take the skill and the agents out of the coding agents
   askx help [TOPIC] | version
-  topics: output tools permissions profiles agents composition decide media budget config audit serve exit
+  topics: output tools permissions profiles agents council composition decide media budget config audit serve exit
 
 FLAGS
   -p NAME            profile
@@ -32,6 +33,8 @@ FLAGS
   --schema FILE|JSON validate the answer; the parsed value is in data
   --model ID         override the profile's model
   --system TEXT      replace the system prompt
+  --ask A,@B         a council: these profiles and @agents answer first; see COUNCIL
+  --rounds N         how often they answer, 1 to 3
   --workdir DIR      working directory for tools
   --json             print the result object
   --stream           print events as NDJSON
@@ -151,11 +154,26 @@ AGENTS
   askx.yaml. --system cannot be combined with @AGENT (exit 2). A file that does not parse stops
   the call (exit 3); a broken project agent never falls back to the global one of that name.
   askx agent list shows every file found and which one wins. agent add NAME takes --does
-  --description --profile --model --tools --schema (file or JSON) --budget (repeatable) --body
-  (- reads stdin) and writes a global agent. Remove a project agent by deleting its file.
+  --description --profile --model --tools --schema (file or JSON) --budget (repeatable) --ask
+  --rounds --body (- reads stdin) and writes a global agent. Four come ready-made and need only
+  their name: askx agent add review | debug | plan | council. Each is a file you can edit. Remove a project agent by deleting its file.
   agent export [--dir D] and install write askx-NAME definitions for Claude Code, Codex and
   OpenCode that run askx @NAME. Without --dir they go to each installed host and cover the
   global agents; with --dir they cover the agents visible from here, and the path picks the format.
+
+COUNCIL
+  Several models answer, read each other and one settles it:
+    askx "Postgres or SQLite for this?" --ask claude,codex --rounds 2
+  --ask names 2 to 8 text profiles and @agents. They answer side by side. From the second round on
+  they take turns: each reads the latest of the others and replies. Then the model of the call (-p, the agent's, or the
+  default) gets the question and the last answers and settles it. In an agent file it is two keys,
+  ask: [claude, gemini, "@critic"] and rounds: 2, and the body tells the model how to settle it. Such
+  an agent is called, exported, served and nested as any other, also as a member of a council.
+  A member is a call one level down: same budget, depth limit and policy, its own audit record. It
+  has no tools unless it is an agent whose file sets tools, and so has the model that settles it.
+  One that fails is named on stderr and left out; with fewer than two answers the call is exit 1
+  (4 at a limit). --json has council: every turn of each member. A council of 3 with 2 rounds is 7
+  calls. It takes no --session.
 
 COMPOSITION
   A model calls another model or an agent through the shell: askx @reviewer "check this diff".

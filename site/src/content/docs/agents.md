@@ -34,6 +34,7 @@ Save it as `~/.config/askx/agents/reviewer.md`. The file name is the agent's nam
 | `profile` | no | A profile in `askx.yaml` that does the same thing as the agent. Without it the agent uses `defaults.<does>`. |
 | `model` | no | Replaces the profile's model, but only while the agent runs on its own profile. With `-p` naming another profile, it is dropped. |
 | `tools` | no | Text agents only: `standard`, `none`, `freehand` or `code`. |
+| `ask`, `rounds` | no | Text agents only: profiles and `@agents` that answer first, and how often. See [Ask several models](/askx/council/). |
 | `schema` | no | Text and decision agents. A JSON Schema, written inline or as a path relative to the agent file. See [Structured output](/askx/structured-output/). |
 | `budget` | no | `{tokens, usd}`. May lower the budget of a run, never raise it. |
 
@@ -41,6 +42,19 @@ Save it as `~/.config/askx/agents/reviewer.md`. The file name is the agent's nam
 - Any other key is an error. So is a `profile` that is not in `askx.yaml` or that does something else than the agent does (a text agent cannot name an image profile, and a decision agent cannot name a text profile).
 - A file that does not parse, or breaks a rule above, fails every call that names it with exit 3. The message names the file and the key and never repeats the file's text.
 - Where a setting can come from several places the order is: flag, then agent, then profile, then `askx.yaml`. A `--budget` flag typed at the top has the last word over an agent's `budget`. A call made by a model inside a run can only lower the limits of that run: a flag above them is exit 3 ([Budget and cost](/askx/budget/)).
+
+## Ready-made agents
+
+Four come with Askx. Add one by its name:
+
+```bash
+askx agent add review     # real defects in a diff or a file, worst first
+askx agent add debug      # the likely cause of a failure, and the next check to run
+askx agent add plan       # a goal into a short, ordered plan
+askx agent add council    # several models answer, debate and settle on one recommendation
+```
+
+Each becomes a file in `~/.config/askx/agents/` that you can read and change; the flags of `agent add` replace what is in it. They have no tools: they work from the text and files you give them. They also go to the coding agents that `askx init` set up, and `askx serve` offers them [over MCP](/askx/serve/#mcp) as `askx_review`, `askx_debug`, `askx_plan` and `askx_council`.
 
 ## Call an agent
 
@@ -79,7 +93,7 @@ askx agent remove ci-judge
 |---|---|
 | `agent list` | One row per agent file found: `name`, `does`, `description`, `profile` (the one it will use), `source` (`project` or `global`), `path`, `active` and, for a file that is not valid, `error`. It prints every row and exits 3 if any file is not valid. |
 | `agent show NAME` | The agent that wins, with `model`, `tools`, `schema`, `budget`, `body` and `shadows` as well. |
-| `agent add NAME` | Writes `$ASKX_HOME/agents/NAME.md`. Flags: `--does` and `--description` (both required), `--profile`, `--model`, `--tools`, `--schema` (JSON or a file; the agent keeps its own copy), `--budget` (repeatable: tokens, or USD with a leading `$`) and `--body TEXT` (`-` reads the text from stdin). It checks the agent as a load would before it writes, and refuses a name that exists (exit 3). |
+| `agent add NAME` | Writes `$ASKX_HOME/agents/NAME.md`. Flags: `--does` and `--description` (both required, except for a [ready-made agent](#ready-made-agents)), `--ask`, `--rounds`, `--profile`, `--model`, `--tools`, `--schema` (JSON or a file; the agent keeps its own copy), `--budget` (repeatable: tokens, or USD with a leading `$`) and `--body TEXT` (`-` reads the text from stdin). It checks the agent as a load would before it writes, and refuses a name that exists (exit 3). |
 | `agent remove NAME` | Deletes a global agent. For a project agent it says so and exits 3: delete the file in the repository. |
 | `agent export [--dir D]` | Writes a definition of each agent for other coding agents: [Agents in other tools](/askx/agents-export/). |
 

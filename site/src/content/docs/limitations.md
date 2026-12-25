@@ -32,6 +32,7 @@ This page lists what Askx does not do and where its checks stop. Each item is st
 - **An estimate is a floor.** When a provider reports no usage, which is the case for agent CLIs, ACP agents and the `devin` provider, Askx estimates the tokens from the text sent and received, one for every four bytes, and sets `estimated`. The framing an adapter wraps around a request and the prompt a harness adds are not counted. When an external CLI runs its own tool turns the estimate can undercount heavily.
 - **A provider's own cost is read from one place.** Askx reads the cost a provider reports from the reply to a call that is not streamed, on the OpenAI wire (the `usage.cost` field some gateways add). A streamed call and the Anthropic wire show Askx no cost, so they are priced from rates.
 - **A decision can pass its limit.** Up to 16 questions are in flight at once and each is counted when its answer arrives, so a ranking or a filter can pass a limit by at most 16 questions.
+- **A council can pass its limit.** The members answer the first round at the same time, and each is counted when its answer arrives, so that round can pass a limit by what those calls spend.
 - **The turn limit is fixed.** A run that calls tools for 10 turns without an answer stops with exit 4 and the error `stopped by limit maxTurns before an answer`. The limit is ToolNexus's, and no flag or key changes it.
 
 ## Decide

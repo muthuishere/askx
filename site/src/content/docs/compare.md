@@ -13,9 +13,9 @@ For Claude Code, Codex, OpenCode, Pi, llm and AIChat, see [Askx and other agents
 | You want | Choose |
 |---|---|
 | To write an agent once and run it on whichever coding CLI you like | Sub-Agents Skills, or Askx |
-| Several models to answer, debate and settle on one recommendation | Summon, or PAL MCP |
+| Several models to answer, debate and settle on one recommendation | Askx, Summon, or PAL MCP |
 | Long sessions with almost any coding agent, with one command for all | acpx |
-| Ready-made review, debugging and planning steps, over MCP | PAL MCP |
+| Ready-made review, debugging and planning agents, over MCP | Askx for one call each, PAL MCP for guided steps |
 | Agents that live in Slack, GitHub and Linear, and tasks you can watch and steer | Coder |
 | An app on your desktop and phone to run, watch and approve all your coding agents | T3 Code |
 | Agents that also make images and video or answer yes or no, with one token or dollar limit on all of it | Askx |
@@ -34,7 +34,7 @@ For Claude Code, Codex, OpenCode, Pi, llm and AIChat, see [Askx and other agents
 | Answer checked against a schema | yes | not described | yes | not described | not described | yes | in a workflow |
 | Token or dollar limit | on every run, with the calls it makes | not described | on a mission; planned for single runs | not described | not described | not described | not described; it shows your usage |
 | Permissions | deny, ask or bypass, for the run and its calls | read-only, safe edits or everything, passed to the CLI | the same three, passed to the CLI; refused where a CLI cannot do it | approve all, reads only or deny, and rules per tool | its CLI presets skip approval prompts | automatic or read-only, with approvals you can answer | four modes, from supervised to full access; a delegated task cannot go above its parent |
-| Several models on one question | you script it | your agent does it | built in | built in, one after another | built in | in a flow | your agent delegates, or a workflow does |
+| Several models on one question | built in, as a flag or an agent | your agent does it | built in | built in, one after another | built in | in a flow | your agent delegates, or a workflow does |
 | Separate git worktrees | no | not described | yes | you make them; a flow can use them | not described | each cloud task has its own workspace | yes |
 | Watch or steer while it runs | no | not described | yes, for missions | yes | no: it returns the final result | yes | yes, also from a phone |
 
@@ -82,7 +82,7 @@ They can work together: Askx is an ordinary command, so an agent that T3 Code ru
 
 ## What the others have and Askx does not
 
-- A built-in council or debate between models.
+- Review, debugging and planning that lead your agent through several steps (PAL MCP). Askx's ready-made agents answer in one call.
 - Separate git worktrees for agents that edit at the same time.
 - A live view, and a way to steer an agent while it works.
 - Agents that wait in Slack or GitHub.

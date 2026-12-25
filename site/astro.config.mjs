@@ -85,6 +85,7 @@ export default defineConfig({
 					label: 'Agents',
 					items: [
 						{ label: 'Write and call an agent', slug: 'agents' },
+						{ label: 'Ask several models', slug: 'council' },
 						{ label: 'Agents in a repository', slug: 'agents-project' },
 						{ label: 'Agents in other tools', slug: 'agents-export' },
 					],

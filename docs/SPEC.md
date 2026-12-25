@@ -281,8 +281,8 @@ The skill reaches the model as ToolNexus's `skill` tool, from the text of `SKILL
 into askx: the system prompt carries one line for it, and the model loads the rest when it
 needs it. What it loads ends with the agents visible from the workdir, one line each from their
 `description`, so it knows which `@name` it can call; past 30 the list says to run
-`askx agent list`. The same file is what `askx install` puts into the hosts. The first install does it: the
-install scripts, the npm package and `askx init` run the same step, `ASKX_NO_HOSTS=1` stops
+`askx agent list`. The same file is what `askx init` puts into the hosts. The first install does it too: the
+install scripts and the npm package run `askx init --hosts`, the same step, `ASKX_NO_HOSTS=1` stops
 them, and a failure there is reported and does not fail them.
 
 `askx serve` also exposes every agent as an MCP tool for hosts that prefer that.
@@ -956,7 +956,7 @@ askx session branch ID NEW_ID [--to T] | backups ID | restore ID [--backup NAME]
 askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
 askx audit [list | show RUN_ID] [--json]
 askx serve [--addr A] [--token-env NAME]
-askx install | uninstall              the skill and exported agents into detected hosts
+askx uninstall                        take the skill and exported agents out of the hosts
 ```
 
 | Flag | Meaning |

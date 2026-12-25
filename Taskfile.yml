@@ -40,7 +40,7 @@ tasks:
     desc: install askx into GOBIN and the skill into detected agents
     cmds:
       - go install -ldflags "{{.LDFLAGS}}" ./cmd/askx
-      - askx install
+      - askx init --hosts
 
   release:snapshot:
     desc: local goreleaser build for 5 targets into dist/ (no publish)

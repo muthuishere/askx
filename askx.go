@@ -151,6 +151,10 @@ func OnEvent(fn func(StreamEvent)) Option { return iaskx.WithOnEvent(fn) }
 // false for a model it cannot price, which falls through to the profile's price.
 func Price(fn func(Model) (Rates, bool)) Option { return iaskx.WithPrice(fn) }
 
+// Council has the members, profiles and @agents, answer first, for rounds rounds, and the model of
+// the call settle it. Result.Council holds what each of them said.
+func Council(rounds int, members ...string) Option { return iaskx.WithCouncil(rounds, members...) }
+
 // Pick makes a Decide call choose one of the options (two at least, 255 at most). A name that is
 // a file stands for the text of the file.
 func Pick(options ...string) Option { return iaskx.WithPick(options...) }

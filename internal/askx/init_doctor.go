@@ -100,7 +100,7 @@ func defaultCLIProbes() []cliProbe {
 }
 
 // initCmd is askx init: write the first config by finding what is on the machine, and give the
-// coding agents found there the askx skill, as askx install does.
+// coding agents found there the askx skill and the agents.
 func initCmd(args []string, o IO) int {
 	deps := defaultInitDeps()
 	if o.Self != "" {
@@ -109,8 +109,17 @@ func initCmd(args []string, o IO) int {
 	switch {
 	case len(args) == 1 && args[0] == "--no-test":
 		deps.try = nil
+	case len(args) == 1 && (args[0] == "-h" || args[0] == "--help"):
+		fmt.Fprintln(o.Stdout, "askx init [--no-test | --hosts]\n  Finds local servers, agent CLIs and keys, tries each with one small call and adds what answers\n  to askx.yaml. --no-test makes no calls. Then adds the askx skill and your agents to the\n  coding agents it finds, unless ASKX_NO_HOSTS is set. --hosts does only that.")
+		return ExitOK
+	case len(args) == 1 && args[0] == "--hosts": // the first install: askx.yaml is left for askx init
+		done, _, code, err := installHosts(o)
+		if err != nil {
+			return fail(o, code, "%v", err)
+		}
+		return out(o, map[string]any{"status": "ok", "installed": done})
 	case len(args) > 0:
-		return fail(o, ExitUsage, "usage: askx init [--no-test]")
+		return fail(o, ExitUsage, "usage: askx init [--no-test | --hosts]")
 	}
 	return runInit(o, deps)
 }
@@ -276,7 +285,7 @@ func runInit(o IO, deps initDeps) int {
 	if deps.hosts != nil && lookup(noHostsEnv) == "" {
 		done, _, _, err := deps.hosts(o)
 		res["installed"] = done
-		if err != nil { // the config is written and works; askx install says the same and exits non-zero
+		if err != nil { // the config is written and works; askx init --hosts says the same and exits non-zero
 			res["install_error"] = err.Error()
 		}
 	}

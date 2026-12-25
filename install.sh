@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Install askx prebuilt binary from GitHub Releases (macOS & Linux).
 #   curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh
-# It then runs askx install, which adds the askx skill and your askx agents to the coding agents it
+# It then adds the askx skill and your askx agents to the coding agents it
 # finds (Claude Code, Codex, OpenCode, Devin). ASKX_NO_HOSTS=1 leaves them alone.
 #   ASKX_VERSION=v0.3.0 ASKX_INSTALL_DIR=/usr/local/bin sh install.sh
 set -eu
@@ -81,11 +81,11 @@ case ":$PATH:" in
 esac
 if [ -z "${ASKX_NO_HOSTS:-}" ]; then
   # askx is installed either way: a problem here is reported and does not fail the install
-  if HOSTS=$("$INSTALL_DIR/askx" install </dev/null 2>&1); then
+  if HOSTS=$("$INSTALL_DIR/askx" init --hosts </dev/null 2>&1); then
     echo "Added the askx skill to the coding agents found (askx uninstall removes it): $HOSTS" >&2
   else
     echo "The askx skill was not added to your coding agents: $HOSTS" >&2
-    echo "Try again with: askx install" >&2
+    echo "askx init tries again" >&2
   fi
 fi
 echo "Next: askx init && askx doctor" >&2

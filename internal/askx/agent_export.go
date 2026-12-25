@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Host agents. askx agent export and askx install write each askx agent into the agent
+// Host agents. askx agent export and askx init write each askx agent into the agent
 // directory of the hosts found on this machine (Claude Code, Codex, OpenCode) as a short
 // definition that runs `askx @NAME` through the shell. The host's model decides when to
 // delegate; askx does the work under its own policy and budget.
