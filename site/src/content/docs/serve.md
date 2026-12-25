@@ -110,7 +110,7 @@ An image or video agent is not served: `/v1/ask` answers exit 2 because those ca
 
 ### `/v1/decide`
 
-`/v1/decide` takes `pick` and `rank` (lists of strings) and `filter` (a boolean) as `askx decide` takes `--pick`, `--rank` and `--filter`, at most one of them. `files` are what the question is about, or the items of a filter. It uses the profile in `defaults.decision`; it has no `agent` or `profile` field. See [Decide](/askx/decide/).
+`/v1/decide` takes `pick` and `rank` (lists of strings) and `filter` (a boolean) as `askx decide` takes `--pick`, `--rank` and `--filter`, at most one of them. `files` are what the question is about, or the items of a filter. It uses the profile in `defaults.decision`, else `defaults.text`; it has no `agent` or `profile` field. See [Decide](/askx/decide/).
 
 ```bash
 curl -sS http://127.0.0.1:7711/v1/decide \

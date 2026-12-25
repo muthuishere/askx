@@ -99,7 +99,7 @@ end), so askx applies `Thresholds` itself and does not use those helpers for `de
 
 A `does: decision` profile names a classifier: `gemini`, or a ToolNexus backend: `typesafe`,
 `openrouter`, `cloudflare`, `vercel`, `openai` or `custom`. `defaults.decision` may also point at a text
-profile, and `-p` may name one; askx then gets the answer shape through a schema. That path is
+profile, `-p` may name one, and with no `defaults.decision` it is `defaults.text`; askx then gets the answer shape through a schema. That path is
 uncalibrated (the probabilities are not real), and the result says so with `calibrated: false`.
 
 How the four forms are called:
@@ -1023,6 +1023,10 @@ Details the table does not show:
   `--pick` and `--rank` take a comma-separated list, and each may be given more than once.
   `askx profile test NAME` of a decision profile asks one yes-or-no question and says the profile
   works when it answers yes, no or unsure.
+- `askx init` is idempotent: run again with nothing new it changes no file. It drops a default or a
+  fallback that names no profile of that type, replaces its own starter profile as the default once
+  a model answers, and restores the skill and the agents in the hosts. A profile the person wrote or
+  edited is not changed, and a config it cannot put right is left as it is (exit 3).
 - `askx init` makes one small call to each server, CLI and key it finds, adds the ones that answer,
   lists the rest under `not_added` and never overwrites a profile; `--no-test` makes no call.
   `askx doctor --live` makes the same call with each text and decision profile in askx.yaml.

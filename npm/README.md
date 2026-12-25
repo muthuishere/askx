@@ -32,7 +32,7 @@ The first run adds the Askx skill to the coding agents it finds: Claude Code, Co
 - "Ask Claude and Codex to debate this design and settle on one."
 - "Add a profile for my local Ollama model."
 
-An agent you add later goes there too. `askx uninstall` takes it all out. Set `ASKX_NO_HOSTS=1` before the first run to leave your coding agents alone.
+An agent you add later goes there too. Something missing or broken? Run `askx init` again: it repairs what it can and leaves your own settings alone. `askx uninstall` takes it all out. Set `ASKX_NO_HOSTS=1` before the first run to leave your coding agents alone.
 
 ## Use it from the terminal
 
@@ -102,7 +102,7 @@ askx decide "order by urgency" --rank bug1,bug2,bug3
 cat items.txt | askx decide "is this about billing?" --filter
 ```
 
-Audio, video, PDFs and URLs need a `gemini` decision profile. `askx init` adds one when it finds a Gemini key.
+A decision runs on your default model until you add a decision profile. Audio, video, PDFs and URLs need a `gemini` one. `askx init` adds one when it finds a Gemini key.
 
 ## Make an image or a video
 

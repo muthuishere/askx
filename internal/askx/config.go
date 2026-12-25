@@ -206,6 +206,15 @@ func (c *Config) defaultFor(does string) string {
 	return ""
 }
 
+// profileFor is the profile a call of that type uses when it names none. A decision runs on the text
+// default until there is a decision default: what askx init leaves with only agent CLIs around.
+func (c *Config) profileFor(does string) string {
+	if does == DoesDecision {
+		return firstNonEmpty(c.Defaults.Decision, c.Defaults.Text)
+	}
+	return c.defaultFor(does)
+}
+
 func (c *Config) names() []string {
 	var n []string
 	for k := range c.Profiles {
@@ -501,6 +510,16 @@ func looksLikeSecret(s string) bool {
 // keys the user wrote are kept, and nothing but what fn changes is touched.
 func editConfig(h string, fn func(root *yaml.Node) error) error {
 	path := configPath(h)
+	if err := os.MkdirAll(h, 0o700); err != nil {
+		return fmt.Errorf("%w: %v", ErrIO, err)
+	}
+	// two commands that edit at once take turns; without a lock file the edit still goes ahead
+	if lf, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600); err == nil {
+		defer lf.Close()
+		if lockFile(lf) == nil {
+			defer unlockFile(lf)
+		}
+	}
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -518,30 +537,95 @@ func editConfig(h string, fn func(root *yaml.Node) error) error {
 	if root.Kind != yaml.MappingNode {
 		return fmt.Errorf("%s: the top level must be a mapping", path)
 	}
+	encode := func() ([]byte, error) {
+		var buf bytes.Buffer
+		enc := yaml.NewEncoder(&buf)
+		enc.SetIndent(2)
+		if err := enc.Encode(&doc); err != nil {
+			return nil, err
+		}
+		enc.Close()
+		return buf.Bytes(), nil
+	}
+	before, err := encode()
+	if err != nil {
+		return err
+	}
 	if err := fn(root); err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	after, err := encode()
+	if err != nil {
 		return err
 	}
-	enc.Close()
-	if _, err := parseConfig(buf.Bytes()); err != nil {
+	if _, err := parseConfig(after); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(h, 0o700); err != nil {
-		return fmt.Errorf("%w: %v", ErrIO, err)
+	if st, serr := os.Stat(path); serr == nil && bytes.Equal(before, after) { // the person's own layout stays
+		if st.Mode().Perm() != 0o600 {
+			if err := os.Chmod(path, 0o600); err != nil {
+				return fmt.Errorf("%w: %v", ErrIO, err)
+			}
+		}
+		return nil
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
-		return fmt.Errorf("%w: %v", ErrIO, err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := writeAtomic(path, after, 0o600); err != nil {
 		return fmt.Errorf("%w: %v", ErrIO, err)
 	}
 	return nil
+}
+
+// dropDangling takes out what names a profile that is not there, or one of another type: a default
+// and a fallback. One such name makes the whole config fail to load, askx init included. It returns
+// what it took out.
+func dropDangling(root *yaml.Node) (fixed []string) {
+	ps := mapGet(root, "profiles")
+	does := func(name string) string {
+		if ps == nil || ps.Kind != yaml.MappingNode {
+			return ""
+		}
+		if p := mapGet(ps, strings.TrimSpace(name)); p != nil && p.Kind == yaml.MappingNode {
+			if d := mapGet(p, "does"); d != nil {
+				return d.Value
+			}
+		}
+		return ""
+	}
+	if ds := mapGet(root, "defaults"); ds != nil && ds.Kind == yaml.MappingNode {
+		for _, d := range []string{DoesText, DoesImage, DoesVideo, DoesDecision} {
+			if v := mapGet(ds, d); v != nil && v.Kind == yaml.ScalarNode && v.Value != "" && does(v.Value) != d && !(d == DoesDecision && does(v.Value) == DoesText) {
+				mapDel(ds, d)
+				fixed = append(fixed, fmt.Sprintf("defaults.%s named %q, which is not a %s profile", d, v.Value, d))
+			}
+		}
+	}
+	if ps == nil || ps.Kind != yaml.MappingNode {
+		return fixed
+	}
+	for i := 0; i+1 < len(ps.Content); i += 2 {
+		name, p := ps.Content[i].Value, ps.Content[i+1]
+		if p.Kind != yaml.MappingNode {
+			continue
+		}
+		fb := mapGet(p, "fallback")
+		if fb == nil || fb.Kind != yaml.SequenceNode {
+			continue
+		}
+		var keep []*yaml.Node
+		for _, n := range fb.Content {
+			if does(n.Value) == does(name) {
+				keep = append(keep, n)
+				continue
+			}
+			fixed = append(fixed, fmt.Sprintf("profiles.%s.fallback named %q, which is not a %s profile", name, n.Value, does(name)))
+		}
+		if len(keep) == 0 {
+			mapDel(p, "fallback")
+		} else {
+			fb.Content = keep
+		}
+	}
+	return fixed
 }
 
 // effective returns the config with every default filled in, as the commands show it.

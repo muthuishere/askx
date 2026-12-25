@@ -818,15 +818,14 @@ func TestS16_0_Install_ExportsTheGlobalAgentsAndUninstallRemovesThem(t *testing.
 	}
 }
 
-func TestS16_0_Install_ABrokenAgentIsExit3AndNothingIsInstalled(t *testing.T) {
+func TestS16_0_Init_ABrokenAgentIsNamedAndDoesNotStopTheRest(t *testing.T) {
 	e := newEnv(t)
 	e.hostHome(".claude")
 	e.globalAgent("bad", "no frontmatter\n")
-	if o := e.run("", "init", "--hosts"); o.code != ExitConfig {
-		t.Fatalf("%+v", o)
-	}
-	if _, err := os.Stat(filepath.Join(e.home, ".claude", "skills", "askx")); err == nil {
-		t.Fatal("the skill was installed although the agents were refused")
+	e.globalAgent("good", agentFile("does: text\ndescription: d", "x"))
+	m, o := e.cmd("init", "--hosts")
+	if o.code != ExitOK || m["agents_skipped"].(map[string]any)["bad"] == nil || len(m["installed"].([]any)) != 2 {
+		t.Fatalf("%v %+v", m, o)
 	}
 }
 

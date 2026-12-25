@@ -11,7 +11,7 @@ This page is the reference. The pages it links to explain each part. `askx help`
 |---|---|
 | `askx [flags] [@AGENT] PROMPT` | one call. `@AGENT` is the first word of the prompt when it starts with `@`; a word that starts with `@` and is not a valid agent name is exit 2 |
 | `askx decide [flags] [@AGENT] PROMPT` | a yes, no or unsure (exit 0, 8 or 9); `--pick`, `--rank` or `--filter` for the other forms. See [Decide](/askx/decide/) |
-| `askx init` | finds local servers, agent CLIs and key variables, and writes `askx.yaml`. It makes one small call to each, adds the ones that answer, lists the others under `not_added`, and never overwrites a profile. `--no-test` adds what it finds without a call |
+| `askx init` | finds local servers, agent CLIs and key variables, and writes `askx.yaml`. It makes one small call to each, adds the ones that answer, lists the others under `not_added`, and never overwrites a profile. Run it again at any time: with nothing new it changes no file, and `fixed` names what it put right. `--no-test` adds what it finds without a call |
 | `askx doctor` | checks every profile. Exit 0 when they are fine, 3 when one has a problem or there are none. `--live` also makes one small call with each text and decision profile |
 | `askx config` | prints the effective config, every default filled in and no secret value |
 | `askx config get KEY` | prints one key: a scalar bare, a mapping as YAML. A valid key that is not set prints its default |
@@ -183,7 +183,7 @@ decide:
 | `default_price` | `{in, out}` | `{in: 0, out: 0}` | USD per 1M tokens. Zero prices nothing, and Askx ships no prices |
 | `decide.yes` | a number | `0.8` | a probability at or above this is yes |
 | `decide.no` | a number | `0.2` | a probability at or below this is no. It must be below `decide.yes`, and both are from 0 to 1 |
-| `defaults.text`, `defaults.image`, `defaults.video`, `defaults.decision` | a profile name | none | the profile a call of that type uses when none is named |
+| `defaults.text`, `defaults.image`, `defaults.video`, `defaults.decision` | a profile name | none | the profile a call of that type uses when none is named. With no `defaults.decision`, a decision uses `defaults.text` |
 | `profiles.NAME` | a profile | | see below |
 
 An agent's or a profile's `budget` may lower the budget of a run but never raise it. Inside a run, a flag may only lower the budget and tighten the approval mode ([Budget and cost](/askx/budget/), [Policy and approval](/askx/policy/)). Durations print in full, so `1h` comes back as `1h0m0s`. An unknown key given to `config set` is exit 2, and a value that breaks the config is exit 3, with nothing written.

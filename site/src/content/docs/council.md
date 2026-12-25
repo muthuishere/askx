@@ -48,6 +48,23 @@ run e74524a7f069c376  5 calls  ~10,007 tokens  usd -
 \- 791df25b61ffb90e  codex-cli  text  ok(0)  23.5s  ~2,483 tokens  usd -
 ```
 
+## Is it worth the calls?
+
+On 2026-12-25 we gave four agents two drafts of our own blog post and asked which to publish and what to change: a reader (on Codex), an editor (Claude), a sceptic (Grok) and the maker (Devin), two rounds, settled by a fifth model. It took 9 calls, 152 seconds and about 39,500 tokens. Then we gave one model the same question: 1 call, about 3,000 tokens.
+
+- **The main answer was the same.** Both picked the same draft and wanted changes in the same three places.
+- **The debate caught bad advice.** The reader proposed a new example command. Three others replied that it had never been run, and the settled answer left it out.
+- **Minds changed for a reason.** The maker wanted to cut two lines of real output, read the objections and wrote: "I change my mind: keep both lines."
+
+That is one question, not a benchmark. Our reading: use a debate where a wrong suggestion is costly, or to see what is still in dispute. For the rest, one call is enough.
+
+## Ask a better question
+
+- **Give each member a role.** Four agents with four jobs raised four different objections. The same model under two names mostly agrees with itself.
+- **Ask for it:** "say so when you change your mind", "say what is still in dispute".
+- **Set a word limit for each turn**, and another for the final answer, which the first does not bind.
+- **Do not call your options A and B.** Members are A, B and C to each other, so "B is right" gets mixed up. Use names or numbers.
+
 ## Make it an agent
 
 ```bash
@@ -79,7 +96,7 @@ Any agent can have members. Give a reviewer `ask: [claude-cli, codex-cli]` and t
 
 ## Cost and limits
 
-- **It is many calls.** Three members and two rounds are 7: six answers and the one that settles it. All of them count in [the budget](/askx/budget/) of the run. The first round runs at the same time, so it can pass a limit before it is stopped.
+- **It is many calls.** Three members and two rounds are 7: six answers and the one that settles it. All of them count in [the budget](/askx/budget/) of the run. `usage` in `--json` is the settling call alone; `askx audit` shows the whole run. The first round runs at the same time, so it can pass a limit before it is stopped.
 - **Members have no tools**, because they share one directory. An agent whose file sets `tools` keeps them. An agent CLI may still use tools of its own ([Limitations](/askx/limitations/#safety)).
 - **A member that fails is left out**, and stderr says so. With fewer than two answers the call fails: exit 1, or 4 at a limit.
 - **Agreement is not proof.** Models learn from much the same text and can be wrong together. When it matters, check the reasons.
