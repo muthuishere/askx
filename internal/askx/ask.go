@@ -1102,7 +1102,7 @@ func (r *run) sessionSnapshot() func() {
 		if now, rerr := os.ReadFile(path); rerr == nil && string(now) == string(before) {
 			return
 		}
-		if werr := os.WriteFile(path, before, 0o600); werr != nil {
+		if werr := writeAtomic(path, before, 0o600); werr != nil {
 			r.warn("the session could not be put back after the failed call: %v", werr)
 		}
 	}

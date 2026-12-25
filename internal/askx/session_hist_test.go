@@ -1,6 +1,8 @@
 package askx
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	tn "github.com/muthuishere/toolnexus/golang"
@@ -129,5 +131,46 @@ func TestBranchAndSidecarsStayOutOfSessionList(t *testing.T) {
 	}
 	if _, _, err := SessionMessages(h, "../x"); err == nil {
 		t.Error("path traversal must be rejected")
+	}
+}
+
+// A call that failed or was cancelled puts the conversation back while the next one may be reading
+// it: a reader finds one conversation or the other, never an empty or half a file.
+func TestSession_PuttingItBackIsNeverSeenHalfDone(t *testing.T) {
+	h := t.TempDir()
+	st, _ := tn.NewFileConversationStore(sessionDir(h))
+	long := []any{map[string]any{"role": "user", "content": strings.Repeat("x", 1<<18)}}
+	if err := st.Save("s", long); err != nil {
+		t.Fatal(err)
+	}
+	r := &run{o: &callOpts{home: h, session: "s"}}
+	stop, read := make(chan struct{}), make(chan error)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				read <- nil
+				return
+			default:
+				if msgs, err := st.Get("s"); err != nil || len(msgs) != 1 {
+					read <- fmt.Errorf("%d messages, %v", len(msgs), err)
+					return
+				}
+			}
+		}
+	}()
+	for range 200 {
+		putBack := r.sessionSnapshot()
+		if err := st.Save("s", []any{map[string]any{"role": "user", "content": "failed"}}); err != nil {
+			t.Fatal(err)
+		}
+		putBack()
+	}
+	close(stop)
+	if err := <-read; err != nil {
+		t.Fatal(err)
+	}
+	if msgs, _ := st.Get("s"); fmt.Sprint(msgs) != fmt.Sprint(long) {
+		t.Fatal("the conversation is not back")
 	}
 }

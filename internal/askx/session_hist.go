@@ -84,7 +84,7 @@ func saveMeta(h, id string, m sessionMeta) error {
 		return err
 	}
 	b, _ := json.Marshal(m)
-	return os.WriteFile(metaPath(h, id), b, 0o600)
+	return writeAtomic(metaPath(h, id), b, 0o600)
 }
 
 // reconcile assigns IDs: messages that still match the stored prefix keep their ID, the
@@ -277,7 +277,7 @@ func backupSession(h, id string, msgs []any, meta sessionMeta) (string, error) {
 	}
 	name := time.Now().UTC().Format("20060102T150405.000000000Z") + ".json"
 	b, _ := json.Marshal(map[string]any{"version": 1, "messages": msgs, "ids": meta.IDs, "hashes": meta.Hashes})
-	return name, os.WriteFile(filepath.Join(dir, name), b, 0o600)
+	return name, writeAtomic(filepath.Join(dir, name), b, 0o600)
 }
 
 func applyEdit(h, id, action string, keepMsg func(i, turn int) bool, yes bool) (*HistEdit, error) {
