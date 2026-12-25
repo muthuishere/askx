@@ -99,9 +99,10 @@ func Main(args []string, o IO) int {
 			fmt.Fprint(o.Stdout, s)
 			return ExitOK
 		case "install":
-			return installCmd(args[1:], o, false)
+			// it was a command up to 0.6.1; without this the word would go to a model as a prompt
+			return fail(o, ExitUsage, "there is no askx install: askx init sets up your coding agents")
 		case "uninstall":
-			return installCmd(args[1:], o, true)
+			return uninstallCmd(args[1:], o)
 		case "version", "--version":
 			fmt.Fprintln(o.Stdout, "askx "+Version)
 			return ExitOK

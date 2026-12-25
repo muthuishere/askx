@@ -1,7 +1,7 @@
 @echo off
 REM Install askx prebuilt binary on Windows from GitHub Releases (pure CMD, no PowerShell).
 REM   curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd && install.cmd
-REM It then runs askx install, which adds the askx skill and your askx agents to the coding agents it finds.
+REM It then adds the askx skill and your askx agents to the coding agents it finds.
 REM Set ASKX_NO_HOSTS=1 to leave them alone.
 setlocal enabledelayedexpansion
 
@@ -70,7 +70,7 @@ if errorlevel 1 (
 
 echo Installed askx %VERSION% -^> %INSTALL_DIR%\askx.exe
 if "%ASKX_NO_HOSTS%"=="" (
-  "%INSTALL_DIR%\askx.exe" install <nul || echo The askx skill was not added to your coding agents. Try again with: askx install
+  "%INSTALL_DIR%\askx.exe" init --hosts <nul || echo The askx skill was not added to your coding agents. askx init tries again.
 )
 echo Next: askx init ^&^& askx doctor
 rmdir /S /Q "%TMPDIR%" >nul 2>&1

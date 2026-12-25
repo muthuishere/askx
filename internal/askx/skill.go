@@ -12,7 +12,7 @@ import (
 
 // The askx skill (spec section 7). Every text run that has tools is given it, as one line in
 // the skill list until the model needs it; the model then reads it and calls other models and
-// agents through the shell with `askx @agent "..."`. The same file is what askx install writes
+// agents through the shell with `askx @agent "..."`. The same file is what askx init writes
 // into the hosts, so a model inside Claude Code or Codex learns the same thing.
 
 type skillDoc struct {

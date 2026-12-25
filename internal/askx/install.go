@@ -38,28 +38,42 @@ func skillTargets(userHome string) []string {
 	}
 }
 
-// installCmd is askx install | uninstall: the askx skill and the exported agents, into every
-// host found on this machine.
-func installCmd(args []string, o IO, remove bool) int {
+// uninstallCmd is askx uninstall: it takes the skill and the exported agents out of every host.
+// askx init puts them there.
+func uninstallCmd(args []string, o IO) int {
 	if len(args) > 0 {
-		verb := "install"
-		if remove {
-			verb = "uninstall"
+		return fail(o, ExitUsage, "askx uninstall takes no arguments")
+	}
+	return uninstallHosts(o)
+}
+
+// syncHosts writes the global agents again into the hosts that have the askx skill, after one was
+// added or removed. A host without the skill was never set up, or askx uninstall cleared it.
+func syncHosts(o IO) (written []string, err error) {
+	if envLookup(o.Env, loadEnvFiles(o.Env))(noHostsEnv) != "" {
+		return nil, nil
+	}
+	var targets []hostTarget
+	for _, t := range detectedHostTargets(userHome(o.Env)) {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(t.dir), "skills", "askx", "SKILL.md")); err == nil {
+			targets = append(targets, t)
 		}
-		return fail(o, ExitUsage, "askx %s takes no arguments", verb)
 	}
-	if remove {
-		return uninstallHosts(o)
+	if len(targets) == 0 {
+		return nil, nil
 	}
-	done, gone, code, err := installHosts(o)
+	agents, err := exportable(home(o.Env), "", o.Env, true)
 	if err != nil {
-		return fail(o, code, "%v", err)
+		return nil, err
 	}
-	res := map[string]any{"status": "ok", "installed": done}
-	if len(gone) > 0 {
-		res["removed"] = gone
+	for _, t := range targets {
+		w, _, err := exportTo(t, agents)
+		written = append(written, w...)
+		if err != nil {
+			return written, err
+		}
 	}
-	return out(o, res)
+	return written, nil
 }
 
 // skillRoots are the skill targets whose agent is on this machine.

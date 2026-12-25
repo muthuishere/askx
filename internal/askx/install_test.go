@@ -14,7 +14,7 @@ func TestS16_0_Install_WritesTheSkillIntoDetectedHostsAndUninstallRemovesIt(t *t
 	if err := os.MkdirAll(filepath.Dir(skills), 0o755); err != nil { // the agent is installed when its directory exists
 		t.Fatal(err)
 	}
-	m, o := e.cmd("install")
+	m, o := e.cmd("init", "--hosts")
 	if o.code != 0 || m["status"] != "ok" {
 		t.Fatalf("%v %+v", m, o)
 	}
@@ -34,9 +34,40 @@ func TestS16_0_Install_WritesTheSkillIntoDetectedHostsAndUninstallRemovesIt(t *t
 func TestInstall_SomeoneWithOnlyOpenCodeGetsTheSkill(t *testing.T) {
 	e := newEnv(t)
 	e.hostHome(".config/opencode")
-	e.cmd("install")
+	e.cmd("init", "--hosts")
 	if _, err := os.Stat(filepath.Join(e.home, ".config", "opencode", "skills", "askx", "SKILL.md")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInstall_IsGoneAndIsNotAPrompt(t *testing.T) {
+	e := newEnv(t)
+	if o := e.run("", "install"); o.code != ExitUsage || !strings.Contains(o.stdout+o.stderr, "askx init") {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestAgentAdd_ReachesTheCodingAgentsThatHaveTheSkill(t *testing.T) {
+	e := newEnv(t)
+	e.hostHome(".claude", ".codex")
+	exported := filepath.Join(e.home, ".claude", "agents", "askx-plan.md")
+	there := func(p string) bool { _, err := os.Stat(p); return err == nil }
+
+	e.cmd("agent", "add", "plan")
+	if there(exported) {
+		t.Fatal("written into a host that was not set up")
+	}
+	e.cmd("agent", "remove", "plan")
+	e.cmd("init", "--hosts")
+	if m, o := e.cmd("agent", "add", "plan"); o.code != ExitOK || !there(exported) || len(m["hosts"].([]any)) != 2 {
+		t.Fatalf("%v %+v", m, o)
+	}
+	if e.cmd("agent", "remove", "plan"); there(exported) {
+		t.Fatal("a removed agent stayed in the host")
+	}
+	e.cmd("uninstall")
+	if e.cmd("agent", "add", "plan"); there(exported) {
+		t.Fatal("askx uninstall was undone by agent add")
 	}
 }
 
@@ -50,7 +81,7 @@ func TestInit_HelpIsHelpAndChangesNothing(t *testing.T) {
 	}
 }
 
-// The first install sets up the coding agents: askx init does what askx install does, so nobody has
+// The first install sets up the coding agents: askx init does it, so nobody has
 // to know a second command.
 func TestS16_0_Init_GivesTheHostsTheSkillAndTheAgentsUnlessToldNotTo(t *testing.T) {
 	initWith := func(e *env) (map[string]any, int) {
@@ -104,7 +135,7 @@ func TestS16_0_Init_GivesTheHostsTheSkillAndTheAgentsUnlessToldNotTo(t *testing.
 // Each command the skill teaches for agents and profiles works as written.
 func TestS7_Skill_TeachesHowToMakeAgentsAndProfilesAndTheCommandsWork(t *testing.T) {
 	for _, want := range []string{"askx agent add", "askx agent show", "askx agent remove", "askx profile list", "askx profile add",
-		"askx profile show", "askx profile test", "askx profile remove", "askx config set profiles.", "askx config set defaults.text", "askx install", ".askx/agents/"} {
+		"askx profile show", "askx profile test", "askx profile remove", "askx config set profiles.", "askx config set defaults.text", ".askx/agents/"} {
 		if !strings.Contains(skillText, want) {
 			t.Errorf("the skill must teach %q", want)
 		}
@@ -135,7 +166,7 @@ func TestS7_Skill_TeachesHowToMakeAgentsAndProfilesAndTheCommandsWork(t *testing
 
 func TestS16_0_Install_TakesNoFlags(t *testing.T) {
 	e := newEnv(t)
-	if o := e.run("", "install", "--dir", t.TempDir()); o.code != ExitUsage {
+	if o := e.run("", "uninstall", "--dir", t.TempDir()); o.code != ExitUsage {
 		t.Fatalf("exit %d", o.code)
 	}
 }

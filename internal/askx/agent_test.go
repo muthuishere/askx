@@ -785,7 +785,7 @@ func TestS16_0_Install_ExportsTheGlobalAgentsAndUninstallRemovesThem(t *testing.
 	e.hostHome(".claude", ".codex")
 	e.globalAgent("reviewer", agentFile("does: text\ndescription: d", "x"))
 	e.projectAgent("repo-only", agentFile("does: text\ndescription: d", "x"))
-	m, o := e.cmd("install")
+	m, o := e.cmd("init", "--hosts")
 	if o.code != 0 {
 		t.Fatalf("%v %+v", m, o)
 	}
@@ -822,7 +822,7 @@ func TestS16_0_Install_ABrokenAgentIsExit3AndNothingIsInstalled(t *testing.T) {
 	e := newEnv(t)
 	e.hostHome(".claude")
 	e.globalAgent("bad", "no frontmatter\n")
-	if o := e.run("", "install"); o.code != ExitConfig {
+	if o := e.run("", "init", "--hosts"); o.code != ExitConfig {
 		t.Fatalf("%+v", o)
 	}
 	if _, err := os.Stat(filepath.Join(e.home, ".claude", "skills", "askx")); err == nil {

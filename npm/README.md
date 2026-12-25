@@ -29,10 +29,10 @@ The first run adds the Askx skill to the coding agents it finds: Claude Code, Co
 - "Ask Askx to summarize this log."
 - "Make me an Askx agent that checks SQL migrations."
 - "Use the Askx reviewer agent on this diff."
-- "Ask Claude and Grok to debate this design and settle on one."
+- "Ask Claude and Codex to debate this design and settle on one."
 - "Add a profile for my local Ollama model."
 
-`askx install` adds the skill and your agents again after you create one. `askx uninstall` takes them out. Set `ASKX_NO_HOSTS=1` before the first run to leave your coding agents alone.
+An agent you add later goes there too. `askx uninstall` takes it all out. Set `ASKX_NO_HOSTS=1` before the first run to leave your coding agents alone.
 
 ## Use it from the terminal
 
@@ -73,14 +73,14 @@ askx agent add council    # several models debate and settle on one recommendati
 
 ## Let models debate
 
-In your coding agent, say it: "ask Claude and Grok to debate this design and settle on one". The Askx skill does the rest. From the terminal:
+In your coding agent, say it: "ask Claude and Codex to debate this design and settle on one". The Askx skill does the rest. From the terminal:
 
 ```sh
-askx "Postgres or SQLite for a 20-user tool?" --ask claude-cli,grok-acp,@review --rounds 2
+askx "Postgres or SQLite for a 20-user tool?" --ask claude-cli,codex-cli --rounds 2
 askx @council "Postgres or SQLite for a 20-user tool?"
 ```
 
-`--ask` takes profiles and `@agents`. They answer side by side, read each other, answer again, and one model settles it. Three members and two rounds are 7 calls, all inside one budget. Models can also be wrong together, so read the reasons.
+`--ask` takes profiles and `@agents`. They answer side by side, then take turns replying to each other, and one model settles it. Two members and two rounds are 5 calls, all inside one budget. Models can also be wrong together, so read the reasons.
 
 ## Use it over HTTP or MCP
 

@@ -61,9 +61,9 @@ shell may leave stdin open, and askx would wait for it. `askx help` lists every 
 
 ## Have models or agents debate
 
-When the person says "ask Claude and Grok to debate this", "get a second opinion from several models"
-or "have the reviewer and the critic argue it out", make one call. The members answer side by side,
-read each other, answer again, and one model settles it:
+When the person says "ask Claude and Codex to debate this", "get a second opinion from several models"
+or "have the reviewer and the critic argue it out", make one call. The members answer side by
+side, then take turns replying to each other, and one model settles it:
 
     askx "Postgres or SQLite for this service? Two people run it, 20 users." -f design.md \
       --ask PROFILE,PROFILE,@AGENT --rounds 2 </dev/null
@@ -78,8 +78,9 @@ read each other, answer again, and one model settles it:
    create one (below).
 4. **Time and cost.** 3 members and 2 rounds are 7 calls and can take a few minutes: give the shell
    command a long timeout, and keep it for questions that deserve it.
-5. **Report** the recommendation, where they disagreed, and any member that failed (stderr names it).
-   With `--json`, `council` holds what each one said. Do not present it as your own view, and do not
+5. **Report** use `--json`: `council` holds every turn of each member in `turns`. Give the
+   recommendation first, then the debate as short turns in the order they spoke, one or two lines each
+   ("Claude: ...", "Codex: ..."), saying who changed their mind and on what. Name any that failed. Do not present it as your own view, and do not
    take agreement for proof.
 
 If they will want it again, make it an agent: `askx agent add council --ask PROFILE,@AGENT`, then
@@ -95,7 +96,6 @@ and add it when they agree:
     askx agent add sql-check --does text --description "Check a SQL migration for data loss" \
       --tools none --body "You check SQL migrations. Name each statement that can lose data. If none can, say so."
     askx @sql-check "is this safe?" -f 004_drop.sql        # try it before you say it works
-    askx install                                           # offer it in the person's other coding agents too
 
 Four come ready-made and need only their name: `askx agent add review`, `debug`, `plan` and
 `council`. `council` picks up to three of the person's profiles; name others with `--ask`. Tell the

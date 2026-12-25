@@ -182,7 +182,7 @@ An agent such as Claude Code, Codex or OpenCode can call Askx through its own sh
 askx @reviewer "check this diff" -f change.patch
 ```
 
-- `askx install` writes the Askx skill and one exported agent for each global Askx agent into the hosts it finds, so the host knows the call and what the exit codes mean. `askx agent export --dir D` writes the agents into a directory you name, and `askx uninstall` removes what `install` wrote.
+- `askx init` writes the Askx skill and one exported agent for each global Askx agent into the hosts it finds, so the host knows the call and what the exit codes mean. `askx agent export --dir D` writes the agents into a directory you name, and `askx uninstall` removes them.
 - A call that starts inside a shell Askx itself started is a child: it joins the run, counts against the same budget and cannot loosen the approval mode ([Composition](/askx/composition/)). A call from a shell that Askx did not start is a run of its own, at the top, with the budget and policy of the config.
 
 Checked on 2026-12-19 against scripted local endpoints (no hosted provider): the exit codes, stdin handling and the approval stop (`TestS12_Exit_*`, `TestS3_Decide_ExitCodesFollowTheBandsAndBothEndsAreInclusive`, `TestS9_Approval_*`).

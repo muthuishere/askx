@@ -32,6 +32,9 @@ func TestCouncil_MembersAnswerEachOtherAndTheCallersModelSettlesIt(t *testing.T)
 	if !strings.Contains(second, "TWO-FIRST") || !strings.Contains(second, "ONE-FIRST") {
 		t.Errorf("the second round must hold both first answers: %s", second)
 	}
+	if reply := bodyOf(b.Requests()[1]); !strings.Contains(reply, "ONE-SECOND") || strings.Contains(reply, "ONE-FIRST") {
+		t.Errorf("after the first round they take turns, so two replies to the latest of one: %s", reply)
+	}
 	if !strings.Contains(last, "ONE-SECOND") || !strings.Contains(last, "TWO-SECOND") || strings.Contains(last, "ONE-FIRST") || !strings.Contains(last, "Postgres or SQLite?") {
 		t.Errorf("the judge must see the question and the last answers: %s", last)
 	}
@@ -40,7 +43,7 @@ func TestCouncil_MembersAnswerEachOtherAndTheCallersModelSettlesIt(t *testing.T)
 			t.Errorf("nobody in a council has tools unless a file asks: %v", n)
 		}
 	}
-	if len(res.Council) != 2 || res.Council[0].Member != "one" || res.Council[0].Answer != "ONE-SECOND" || res.Council[1].Rounds != 2 {
+	if len(res.Council) != 2 || res.Council[0].Member != "one" || res.Council[0].Answer != "ONE-SECOND" || res.Council[1].Rounds != 2 || strings.Join(res.Council[1].Turns, " ") != "TWO-FIRST TWO-SECOND" {
 		t.Errorf("council %+v", res.Council)
 	}
 	recs := e.auditRecords()

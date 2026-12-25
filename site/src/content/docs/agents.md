@@ -54,7 +54,7 @@ askx agent add plan       # a goal into a short, ordered plan
 askx agent add council    # several models answer, debate and settle on one recommendation
 ```
 
-Each becomes a file in `~/.config/askx/agents/` that you can read and change; the flags of `agent add` replace what is in it. They have no tools: they work from the text and files you give them. `askx install` puts them into your coding agents, and `askx serve` offers them [over MCP](/askx/serve/#mcp) as `askx_review`, `askx_debug`, `askx_plan` and `askx_council`.
+Each becomes a file in `~/.config/askx/agents/` that you can read and change; the flags of `agent add` replace what is in it. They have no tools: they work from the text and files you give them. They also go to the coding agents that `askx init` set up, and `askx serve` offers them [over MCP](/askx/serve/#mcp) as `askx_review`, `askx_debug`, `askx_plan` and `askx_council`.
 
 ## Call an agent
 

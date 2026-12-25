@@ -10,11 +10,11 @@ async function main() {
   if (!bin) {
     bin = await fetchBinary();
     const npx = process.env.npm_command === "exec"; // askx is not on the PATH afterwards
-    if (!npx && !process.env.ASKX_NO_HOSTS && args[0] !== "install" && args[0] !== "uninstall") {
+    if (!npx && !process.env.ASKX_NO_HOSTS && args[0] !== "init" && args[0] !== "uninstall") {
       // the skill and the agents, for the coding agents on this machine; askx works without it
-      const res = spawnSync(bin, ["install"], { stdio: ["ignore", 2, 2] });
+      const res = spawnSync(bin, ["init", "--hosts"], { stdio: ["ignore", 2, 2] });
       if (res.status !== 0) {
-        console.error("The askx skill was not added to your coding agents. Try again with: askx install");
+        console.error("The askx skill was not added to your coding agents. askx init tries again.");
       }
     }
   }

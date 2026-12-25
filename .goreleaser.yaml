@@ -43,4 +43,4 @@ homebrew_casks:
       template: "https://example.invalid/askx/{{ .Tag }}/{{ .ArtifactName }}"
     description: Lets your coding agent use other agents and other models. One call in, one result out, inside a budget, a policy and an audit trail. Built on ToolNexus.
     caveats: |
-      Install the agent skill with: askx install
+      Set it up with: askx init

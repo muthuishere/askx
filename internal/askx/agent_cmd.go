@@ -253,6 +253,19 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	if len(a.Ask) > 0 {
 		m["ask"] = a.Ask // who it will ask, which a ready-made council chose itself
 	}
+	return outSynced(o, m)
+}
+
+// outSynced brings the agents in the coding agents up to date and prints m. The agent file is
+// written either way, so a problem there is reported and does not fail the command.
+func outSynced(o IO, m map[string]any) int {
+	w, err := syncHosts(o)
+	if len(w) > 0 {
+		m["hosts"] = w
+	}
+	if err != nil {
+		m["hosts_error"] = err.Error()
+	}
 	return out(o, m)
 }
 
@@ -277,7 +290,7 @@ func agentRemove(h string, args []string, o IO) int {
 		}
 		return fail(o, ExitConfig, "no global agent %q (askx agent list)", name)
 	}
-	return out(o, map[string]any{"status": "ok", "removed": name})
+	return outSynced(o, map[string]any{"status": "ok", "removed": name})
 }
 
 // exportable are the agents an export writes. Without a directory they are the global agents,
