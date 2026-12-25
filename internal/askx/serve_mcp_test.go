@@ -276,6 +276,52 @@ func TestS11_MCP_AMessageThatIsNotACallOfAToolIsAProtocolError(t *testing.T) {
 	}
 }
 
+// The Streamable HTTP transport asks both of a server: a web page of another site is refused even
+// with the token (403), and so is a protocol version the server does not speak (400).
+func TestS11_MCP_AForeignOriginAndAnUnknownVersionAreRefused(t *testing.T) {
+	e := newEnv(t)
+	llm := e.mock("m", testkit.OpenAI, say("x"))
+	e.globalAgent("writer", agentFile("does: text\ndescription: Writes\nprofile: m", "You write."))
+	s := e.serve()
+	for _, c := range []struct {
+		header, value string
+		status        int
+	}{
+		{"Origin", "https://evil.example", http.StatusForbidden},
+		{"Origin", "http://127.0.0.1.evil.example", http.StatusForbidden},
+		{"Origin", "http://localhost.evil.example:7711", http.StatusForbidden},
+		{"Origin", "null", http.StatusForbidden},
+		{"Origin", "http://localhost:6274", http.StatusOK},
+		{"Origin", "http://127.0.0.1:7711", http.StatusOK},
+		{"Origin", "http://[::1]:7711", http.StatusOK},
+		{"MCP-Protocol-Version", "1999-01-01", http.StatusBadRequest},
+		{"MCP-Protocol-Version", "2026-07-28", http.StatusBadRequest},
+		{"MCP-Protocol-Version", "2025-06-18", http.StatusOK},
+		{"MCP-Protocol-Version", "2024-11-05", http.StatusOK},
+	} {
+		req, err := http.NewRequest("POST", s.url+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"askx_writer","arguments":{"prompt":"hi"}}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+serveToken)
+		req.Header.Set(c.header, c.value)
+		hits := llm.Hits()
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		err = json.NewDecoder(resp.Body).Decode(&m)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != c.status {
+			t.Errorf("%s %q: HTTP %d, want %d: %v %v", c.header, c.value, resp.StatusCode, c.status, m, err)
+		}
+		if c.status != http.StatusOK && (rpcErrorCode(m) != rpcInvalidRequest || llm.Hits() != hits) {
+			t.Errorf("%s %q: what is refused starts no call: %v", c.header, c.value, m)
+		}
+	}
+}
+
 func TestS11_MCP_ABatchIsAnsweredAndNotificationsAreNot(t *testing.T) {
 	e := newEnv(t)
 	e.mock("m", testkit.OpenAI, say("x"))

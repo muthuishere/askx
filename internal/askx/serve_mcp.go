@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -54,7 +56,31 @@ func rpcFail(id json.RawMessage, code int, format string, a ...any) *rpcResponse
 	return &rpcResponse{JSONRPC: "2.0", ID: id, Error: &rpcError{Code: code, Message: fmt.Sprintf(format, a...)}}
 }
 
+// localOrigin says whether a request may come from where its Origin header says. A program sends
+// none. A web page always does, and only a page this machine serves is let through: the transport
+// asks for this check, so that a site whose name is made to resolve to this machine is refused.
+func localOrigin(origin string) bool {
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	return strings.EqualFold(u.Hostname(), "localhost") || ip != nil && ip.IsLoopback()
+}
+
 func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
+	if !localOrigin(r.Header.Get("Origin")) {
+		writeJSON(w, http.StatusForbidden, rpcFail(nil, rpcInvalidRequest, "a request from another origin is not served"))
+		return
+	}
+	// A client that names no version is one from before the header, and is served.
+	if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !mcpVersions[v] {
+		writeJSON(w, http.StatusBadRequest, rpcFail(nil, rpcInvalidRequest, "MCP-Protocol-Version %q is not served: use the version initialize answers with", v))
+		return
+	}
 	b, ok := readBody(w, r)
 	if !ok {
 		return

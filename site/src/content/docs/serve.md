@@ -130,8 +130,9 @@ The HTTP status says the request was understood. The object says how the call en
 | HTTP | When |
 |---|---|
 | 200 | the call was made, whatever its exit code. The object has `status` and `exit_code` |
-| 400 | a body Askx cannot read: empty, not JSON, a field the route does not take, or more than one value |
+| 400 | a body Askx cannot read: empty, not JSON, a field the route does not take, or more than one value. On `/mcp`, also a protocol version that is not served |
 | 401 | the token is missing or wrong |
+| 403 | `POST /mcp` with the `Origin` of another site |
 | 404, 405 | a route or a method that is not served. `GET /mcp` is 405 |
 | 413 | a body over 1 MiB. Files are named in the request, not sent |
 
@@ -206,6 +207,7 @@ See [Policy and approval](/askx/policy/) for what is asked about and [Sessions](
 `POST /mcp` is a JSON-RPC 2.0 endpoint in the plain form of the Streamable HTTP transport, with the same bearer token. It offers tools only.
 
 - It answers `initialize`, `ping`, `tools/list` and `tools/call`. `initialize` answers with the protocol version the client named when it is `2025-06-18`, `2025-03-26` or `2024-11-05`, and `2025-06-18` otherwise.
+- A request with an `Origin` that is not a page of this machine (`localhost` or a loopback address) is 403. An `MCP-Protocol-Version` header that names another version than the three above is 400. A client that sends neither is served.
 - Each message gets one JSON answer, an array for a batch. A notification gets `202` and no body. There is no stream and no `Mcp-Session-Id`.
 - An agent is a tool named `askx_<agent>`. A tool name longer than 64 characters is not listed, and image and video agents are not offered.
 - A tool takes `prompt` (required) and `files` for every agent; `schema`, `tools`, `budget` and `session` for a text agent; and `pick`, `rank` and `filter` for a decision agent. It takes no other argument. A call is the request of `/v1/ask` or `/v1/decide` for that agent.
