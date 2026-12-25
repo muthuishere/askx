@@ -76,9 +76,9 @@ res, err := c.Ask(ctx, "summarize this", askx.File("notes.md"))`,
 ];
 
 const promises = [
-	{ q: 'What can it cost me?', a: 'A run stops at its budget: 1 million tokens unless you say otherwise, or dollars when your profiles have prices. Everything the run starts counts too.', link: ['Budget and cost', 'budget'] },
-	{ q: 'What can it touch?', a: 'By default a call that reaches outside the working directory, or that pays for an image or a video, is refused. Commands that can wreck a machine are refused in every mode.', link: ['Policy and approval', 'policy'] },
-	{ q: 'What did it do?', a: 'Every call leaves a record: who called whom, each tool call and why it was allowed, tokens and cost. Keys and attachments are never written to it.', link: ['Audit', 'audit'] },
+	{ q: 'What can it cost me?', a: 'A run stops at its budget: 1 million tokens unless you say otherwise, or dollars when your profiles have prices. The calls Askx starts inside it count too. Some agent CLIs report no token counts, so those are estimates.', link: ['Budget and cost', 'budget'] },
+	{ q: 'What can it touch?', a: 'By default Askx refuses file tools outside the working directory and a model\'s own paid image or video. A deny list stops obvious accidents. It is not a sandbox: a shell can still change what you can.', link: ['Policy and approval', 'policy'] },
+	{ q: 'What did it do?', a: 'Every call leaves a record: who called whom, the tool calls Askx ran and why each was allowed, tokens and cost. Tools that another agent CLI runs by itself are not in it. Keys and attachments are never written.', link: ['Audit', 'audit'] },
 ];
 ---
 
@@ -88,21 +88,22 @@ const promises = [
 		template: 'splash',
 		tableOfContents: false,
 		description:
-			'Askx lets Claude Code, Codex, OpenCode and your scripts use agents you choose or create, on any model you have: text, images, video and yes or no decisions, inside a budget. Open source, MIT.',
+			'Askx lets Claude Code, Codex, OpenCode and your scripts use agents you choose or create, on any model you have: text, images, video and yes or no decisions, with a budget. Open source, MIT.',
 	}}
 >
 	<div class="front not-content">
 		<section class="hero">
+			<p class="lede"><strong>Like ffmpeg, but for AI models: one command for the models you already have.</strong></p>
 			<p class="lede">
 				Askx lets Claude Code, Codex and OpenCode use agents you choose or create, on any model you
 				have. They can make images and video, answer yes or no about a picture, a recording or a PDF,
-				and get a second opinion from another vendor's model, all inside a budget you set.
+				and get a second opinion from another vendor's model, with a budget you set.
 			</p>
 			<div class="actions">
 				<LinkButton href={`${base}/quickstart/`}>Get started</LinkButton>
 				<LinkButton href={repo} variant="secondary">View on GitHub</LinkButton>
 			</div>
-			<p class="small">Free and open source (MIT). Works with the models, local servers and agent CLIs you already have.</p>
+			<p class="small">Free and open source (MIT). Askx runs no model itself: it calls the ones you have, and your provider or plan may charge for them.</p>
 			<Tabs>
 				<TabItem label="npm"><Code code={installNpm} lang="bash" /></TabItem>
 				<TabItem label="macOS / Linux"><Code code={installSh} lang="bash" /></TabItem>

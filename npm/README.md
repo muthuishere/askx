@@ -1,12 +1,14 @@
 # Askx
 
-**Let your coding agent use other agents and other models.** Create an agent once and call it from Claude Code, Codex, OpenCode, a script or your terminal. One call in, one result out, always inside a budget, a policy and an audit trail.
+**Like ffmpeg, but for AI models: one command for the models you already have.** Text, images, video, and yes or no decisions. Create an agent once and call it from Claude Code, Codex, OpenCode, a script or your terminal. One call in, one result out, with a budget, a policy and an audit record.
 
 ```sh
 npm install -g @muthuishere/askx
 askx init
 askx "summarize this in 3 bullets" -f notes.md
 ```
+
+Askx runs no model itself. It calls the ones you have, and your provider or plan may charge for them. It is not a sandbox, and when a call goes to another agent's CLI, Askx sees the prompt and the answer, not the tools that CLI uses on its own. Askx is not related to the FFmpeg project.
 
 Docs: **https://muthuishere.github.io/askx/** · Source: https://github.com/muthuishere/askx · MIT
 
