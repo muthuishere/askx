@@ -53,6 +53,7 @@ func TestMade_ByACommand(t *testing.T) {
 		"it was there and did not change":   {"cat old.txt; ls", "old.txt is there", "", ""},
 		"it was there and changed":          {"echo y >> old.txt", "done", "old.txt", ""},
 		"a copy that keeps the date":        {"cp -p old.txt copy.txt", "done", "copy.txt", ""},
+		"such a copy, by the answer only":   {"sh copy.sh", "I made silent.txt", "", "silent.txt"},
 		"hidden, node_modules and a link":   {"mkdir -p .h node_modules; echo x | tee .h/a.png node_modules/b.png .c.png; ln -s old.txt l.txt", "done", "", ""},
 		"a command that failed half way":    {"echo x > half.png; exit 3", "sorry", "half.png", ""},
 		"a name that is part of another":    {"echo x > a.png; echo x > b-a.png", "done", "a.png b-a.png", ""},
@@ -64,6 +65,7 @@ func TestMade_ByACommand(t *testing.T) {
 			e := newEnv(t)
 			e.old("old.txt", "x\n")
 			e.old("make.sh", "n=silent; echo x > $n.mp4\n")
+			e.old("copy.sh", "n=silent; cp -p old.txt $n.txt\n")
 			os.Mkdir(e.path("sub"), 0o755)
 			if strings.Contains(name, "home") {
 				e.home = e.path("home")
@@ -92,7 +94,6 @@ func TestMade_AFileOfSomeoneElse(t *testing.T) {
 			return bash("echo mine > mine.png")
 		case 2:
 			e.writeFile("theirs.png", "x") // between two commands
-			time.Sleep(50 * time.Millisecond)
 			return bash("ls")
 		}
 		return say("mine.png and theirs.png")
@@ -107,6 +108,17 @@ func TestMade_NothingIsLookedForWithoutAReason(t *testing.T) {
 	e.old("a.txt", "x")
 	e.mock("m", testkit.OpenAI, call("read", map[string]any{"path": "a.txt"}), say("a.txt"))
 	e.made(t, "", "")
+}
+
+// A file finished just before the run is not the run's, though a command and the answer name it.
+func TestMade_AFileFromJustBefore(t *testing.T) {
+	needsShell(t)
+	for range 20 {
+		e := newEnv(t)
+		e.mock("m", testkit.OpenAI, bash("ls just.png"), say("just.png"))
+		e.writeFile("just.png", "x")
+		e.made(t, "", "")
+	}
 }
 
 // Codex and the ACP agents write with tools of their own.

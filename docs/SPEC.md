@@ -1322,7 +1322,8 @@ its commands ran and that command, its output or the answer names it. For an age
 tools the whole run counts as the command and the answer must name the file. A name in the answer
 counts only when no other run of the same process was at work in that directory. Every other file
 that changed during the run is in `files_unsure`: another run, an editor or a silent script may have
-made it. The look stops after 2 seconds or 100,000 entries, and each list holds at most 100 files; a
+made it. A file of which only the metadata changed, such as a copy that keeps its date, is the run's
+own only when the command or its output names it. The look stops after 2 seconds or 100,000 entries, and each list holds at most 100 files; a
 limit that was met is a warning in the audit record. Hidden files and directories, `node_modules`
 and `$ASKX_HOME` are skipped, links are not followed, and in a home directory only its own files are
 looked at. What the members of a council made counts too.

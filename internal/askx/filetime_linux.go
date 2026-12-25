@@ -4,6 +4,8 @@ import (
 	"os"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // metaTime is when anything of a file changed last, its name and mode included.
@@ -14,5 +16,17 @@ func metaTime(fi os.FileInfo) time.Time {
 	return fi.ModTime()
 }
 
-// clockSlack is how far the date of a new file may lie before the time it was made.
-const clockSlack = 10 * time.Millisecond // file systems use the time of the last tick
+// fileMoment returns a time between what was written before the call and what is written after it. A
+// Linux file system takes its times from a clock that moves once in some milliseconds, so this waits
+// until that clock is past the moment: else a file written next could look older than it.
+func fileMoment() time.Time {
+	t := time.Now()
+	for range 50 {
+		var ts unix.Timespec
+		if unix.ClockGettime(unix.CLOCK_REALTIME_COARSE, &ts) != nil || time.Unix(ts.Unix()).After(t) {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return t
+}

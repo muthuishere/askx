@@ -151,7 +151,7 @@ func (g *gate) workdir(ev tn.BeforeToolEvent) *verdict {
 // before is the BeforeTool hook.
 func (g *gate) before(ctx context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
 	r := g.r
-	r.toolBegan(ev.ID)
+	r.toolBegan(ev.Name, ev.ID)
 	if isDestructive(ev) {
 		r.mu.Lock()
 		r.destructive[ev.ID] = true

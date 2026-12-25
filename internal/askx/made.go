@@ -50,19 +50,24 @@ type made struct {
 // quietTools change nothing in the working directory, or name what they change.
 var quietTools = map[string]bool{"read": true, "grep": true, "glob": true, "webfetch": true, "history": true, "skill": true, "todowrite": true}
 
-func (r *run) toolBegan(id string) {
+func (r *run) toolBegan(name, id string) {
+	if fileWriters[name] || quietTools[name] {
+		return
+	}
+	now := fileMoment()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.made.began == nil {
 		r.made.began = map[string]time.Time{}
 	}
-	r.made.began[id] = time.Now()
+	r.made.began[id] = now
 }
 
 func (r *run) toolRan(ev tn.AfterToolEvent) {
 	if fileWriters[ev.Name] || quietTools[ev.Name] {
 		return
 	}
+	now := fileMoment()
 	var b strings.Builder
 	for _, v := range ev.Args {
 		if s, ok := v.(string); ok {
@@ -80,7 +85,7 @@ func (r *run) toolRan(ev tn.AfterToolEvent) {
 	if !ok {
 		from = r.made.from
 	}
-	r.made.ran = append(r.made.ran, ranTool{from, time.Now(), w})
+	r.made.ran = append(r.made.ran, ranTool{from, now, w})
 }
 
 // mayMake notes that the run may make files in dir from now on.
@@ -89,7 +94,7 @@ func (r *run) mayMake(dir string, own bool) {
 	defer r.mu.Unlock()
 	r.made.dir, r.made.ownTool = dir, own
 	if r.made.from.IsZero() {
-		r.made.from = r.start
+		r.made.from = fileMoment()
 	}
 	if r.made.claim == nil {
 		r.made.claim = claimFolder(realPath(dir))
@@ -98,7 +103,7 @@ func (r *run) mayMake(dir string, own bool) {
 
 // forgetMade is for a profile that failed: the next one of the chain answers for its own files only.
 func (r *run) forgetMade() {
-	r.made.from, r.made.began, r.made.ran, r.made.ownTool = time.Now(), nil, nil, false
+	r.made.from, r.made.began, r.made.ran, r.made.ownTool = fileMoment(), nil, nil, false
 }
 
 // addMember takes what a member of the council made: it is of this run too.
@@ -155,7 +160,7 @@ func (r *run) addMade() {
 			case real[filepath.Join(root, f.path)]:
 			case m.owns(f, r.res.Answer, alone):
 				sure = append(sure, f.path)
-			case !f.old: // opening a file may change its metadata, so that alone says nothing
+			case !f.old, names(r.res.Answer, filepath.Base(f.path)): // a file nobody named and that only its metadata says changed is left out
 				unsure[f.path] = true
 			}
 		}
@@ -190,11 +195,11 @@ func (m *made) owns(f foundFile, answer string, alone bool) bool {
 	name := filepath.Base(f.path)
 	inAnswer := alone && names(answer, name)
 	for _, c := range m.ran {
-		if f.in(c.from, c.to) && (names(c.words, name) || inAnswer) {
+		if f.in(c.from, c.to) && (names(c.words, name) || inAnswer && !f.old) {
 			return true
 		}
 	}
-	return m.ownTool && inAnswer
+	return m.ownTool && inAnswer && !f.old
 }
 
 // names says whether a text has a file name in it, as a word.
@@ -226,8 +231,9 @@ type foundFile struct {
 	old  bool      // only the metadata changed
 }
 
+// in says whether the file changed between two moments (fileMoment).
 func (f foundFile) in(from, to time.Time) bool {
-	is := func(t time.Time) bool { return !t.Before(from.Add(-clockSlack)) && !t.After(to) }
+	is := func(t time.Time) bool { return t.After(from) && !t.After(to) }
 	return is(f.mod) || is(f.meta)
 }
 
@@ -238,7 +244,6 @@ func (f foundFile) in(from, to time.Time) bool {
 func changedSince(dir, home, user string, since time.Time) (out []foundFile, all bool) {
 	root, own := realPath(dir), realPath(home)
 	top := user != "" && inside(root, realPath(user))
-	since = since.Add(-clockSlack)
 	end := time.Now().Add(madeTime)
 	seen := 0
 	for queue := []string{"."}; len(queue) > 0; queue = queue[1:] {
@@ -259,8 +264,8 @@ func changedSince(dir, home, user string, since time.Time) (out []foundFile, all
 				if err != nil {
 					continue
 				}
-				f := foundFile{path: p, mod: st.ModTime(), meta: metaTime(st), old: st.ModTime().Before(since)}
-				if !f.old || !f.meta.Before(since) {
+				f := foundFile{path: p, mod: st.ModTime(), meta: metaTime(st), old: !st.ModTime().After(since)}
+				if !f.old || f.meta.After(since) {
 					out = append(out, f)
 				}
 			}
