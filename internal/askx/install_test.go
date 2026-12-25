@@ -127,7 +127,7 @@ func TestS16_0_Init_GivesTheHostsTheSkillAndTheAgentsUnlessToldNotTo(t *testing.
 	// a broken agent does not undo the config that init wrote
 	e, _, _ = host(t)
 	e.globalAgent("bad", "---\ndoes: nothing\n---\n")
-	if m, code := initWith(e); code != ExitOK || m["install_error"] == nil || m["config"] == nil {
+	if m, code := initWith(e); code != ExitOK || m["agents_skipped"] == nil || m["config"] == nil {
 		t.Fatalf("%d %v", code, m)
 	}
 }

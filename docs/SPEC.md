@@ -1023,6 +1023,10 @@ Details the table does not show:
   `--pick` and `--rank` take a comma-separated list, and each may be given more than once.
   `askx profile test NAME` of a decision profile asks one yes-or-no question and says the profile
   works when it answers yes, no or unsure.
+- `askx init` is idempotent: run again with nothing new it changes no file. It drops a default or a
+  fallback that names no profile of that type, replaces its own starter profile as the default once
+  a model answers, and restores the skill and the agents in the hosts. A profile the person wrote or
+  edited is not changed, and a config it cannot put right is left as it is (exit 3).
 - `askx init` makes one small call to each server, CLI and key it finds, adds the ones that answer,
   lists the rest under `not_added` and never overwrites a profile; `--no-test` makes no call.
   `askx doctor --live` makes the same call with each text and decision profile in askx.yaml.

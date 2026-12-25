@@ -59,6 +59,15 @@ askx profile list
 
 `askx init` looks for a local Ollama (`127.0.0.1:11434`), a local OpenAI-compatible server (`127.0.0.1:8080`), the agent CLIs on your `PATH` (Devin, FreeHand, OpenCode, Claude, Copilot, Gemini, Codex, Grok) and the keys `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY`, set as variables or kept in `sec`. It makes one small call to each and adds the ones that answer; `not_added` in its output says why the others did not, such as a CLI that is signed out. `askx init --no-test` adds what it finds without a call. It writes one profile for each into `~/.config/askx/askx.yaml` (mode 0600) and, when you have no default yet, sets `defaults.text` to the first one it found. It stores the *name* of a key variable, never a key, and it never overwrites a profile that is already there. With nothing found and no profiles yet it writes one starter profile, `local`, for a server at `127.0.0.1:8080`.
 
+Run `askx init` again whenever you like: after you install a new tool, or when something looks wrong. With nothing new it changes no file. Otherwise it:
+
+- adds what is new, and what did not answer the last time;
+- takes out a default or a fallback that names a profile that is gone;
+- moves the default off the starter profile once a model answers;
+- puts back a skill or an agent that is missing, old or damaged in your coding agents. An agent file with a mistake is listed under `agents_skipped`, and the others still go in.
+
+`fixed` in its output says what it changed in `askx.yaml`. A mistake it cannot put right, such as an unknown key, is an error that names it, and the file stays as it is.
+
 On the machine used for this page it found the mock as `ollama` and printed what it did (`config` is the path of your `askx.yaml`):
 
 ```json

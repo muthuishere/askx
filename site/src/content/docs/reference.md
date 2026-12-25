@@ -11,7 +11,7 @@ This page is the reference. The pages it links to explain each part. `askx help`
 |---|---|
 | `askx [flags] [@AGENT] PROMPT` | one call. `@AGENT` is the first word of the prompt when it starts with `@`; a word that starts with `@` and is not a valid agent name is exit 2 |
 | `askx decide [flags] [@AGENT] PROMPT` | a yes, no or unsure (exit 0, 8 or 9); `--pick`, `--rank` or `--filter` for the other forms. See [Decide](/askx/decide/) |
-| `askx init` | finds local servers, agent CLIs and key variables, and writes `askx.yaml`. It makes one small call to each, adds the ones that answer, lists the others under `not_added`, and never overwrites a profile. `--no-test` adds what it finds without a call |
+| `askx init` | finds local servers, agent CLIs and key variables, and writes `askx.yaml`. It makes one small call to each, adds the ones that answer, lists the others under `not_added`, and never overwrites a profile. Run it again at any time: with nothing new it changes no file, and `fixed` names what it put right. `--no-test` adds what it finds without a call |
 | `askx doctor` | checks every profile. Exit 0 when they are fine, 3 when one has a problem or there are none. `--live` also makes one small call with each text and decision profile |
 | `askx config` | prints the effective config, every default filled in and no secret value |
 | `askx config get KEY` | prints one key: a scalar bare, a mapping as YAML. A valid key that is not set prints its default |

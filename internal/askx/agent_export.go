@@ -1,6 +1,7 @@
 package askx
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -135,8 +136,9 @@ func hostFiles(agents []*Agent, ext string) (map[string]*Agent, error) {
 }
 
 // exportTo writes the agents into one host directory and removes the askx-* files an earlier
-// export left there for agents that are gone. It returns the paths written and removed.
-func exportTo(t hostTarget, agents []*Agent) (written, removed []string, err error) {
+// export left there for agents that are gone. The file of an agent in skipped stays: its agent is
+// still there. It returns the paths written and removed.
+func exportTo(t hostTarget, agents []*Agent, skipped map[string]string) (written, removed []string, err error) {
 	files, err := hostFiles(agents, t.ext)
 	if err != nil {
 		return nil, nil, err
@@ -151,17 +153,21 @@ func exportTo(t hostTarget, agents []*Agent) (written, removed []string, err err
 	sort.Strings(names)
 	for _, f := range names {
 		p := filepath.Join(t.dir, f)
-		if err := writeAtomic(p, []byte(files[f].renderHost(t.format)), 0o644); err != nil {
+		if err := writeChanged(p, []byte(files[f].renderHost(t.format)), 0o644); err != nil {
 			return written, removed, fmt.Errorf("%w: %v", ErrIO, err)
 		}
 		written = append(written, p)
+	}
+	still := map[string]bool{}
+	for name := range skipped {
+		still[hostSlug(name)+t.ext] = true
 	}
 	stale, err := exportedFiles(t)
 	if err != nil {
 		return written, nil, err
 	}
 	for _, p := range stale {
-		if _, keep := files[filepath.Base(p)]; keep {
+		if _, keep := files[filepath.Base(p)]; keep || still[filepath.Base(p)] {
 			continue
 		}
 		if err := os.Remove(p); err != nil {
@@ -215,16 +221,54 @@ func exportedFiles(t hostTarget) ([]string, error) {
 	return out, nil
 }
 
-// writeAtomic writes a file through a temporary file in the same directory, so a reader never
-// sees half of it.
+// writeAtomic writes a file through a temporary file of its own in the same directory, so a reader
+// never sees half of it and two writers do not share one.
 func writeAtomic(path string, data []byte, mode os.FileMode) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, mode); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	tmp := f.Name()
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, mode)
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
 		os.Remove(tmp)
-		return err
 	}
-	return nil
+	return err
+}
+
+// writeChanged writes a file unless it already holds data.
+func writeChanged(path string, data []byte, mode os.FileMode) error {
+	if b, err := os.ReadFile(path); err == nil && bytes.Equal(b, data) {
+		return nil
+	}
+	return writeAtomic(path, data, mode)
+}
+
+// hostAgents are the global agents that can be exported, and why each of the others cannot. One
+// broken file does not keep the rest from the coding agents.
+func hostAgents(h string) (agents []*Agent, skipped map[string]string) {
+	skipped = map[string]string{}
+	slugs := map[string]string{}
+	for _, e := range discover([]agentDir{{globalAgentDir(h), agentGlobal}}) {
+		switch other := slugs[hostSlug(e.Name)]; {
+		case !e.Active:
+		case e.Err != nil:
+			skipped[e.Name] = e.Err.Error()
+		case other != "":
+			skipped[e.Name] = fmt.Sprintf("it would have the same name there as %q; rename one", other)
+		default:
+			slugs[hostSlug(e.Name)] = e.Name
+			agents = append(agents, e.Agent)
+		}
+	}
+	return agents, skipped
 }

@@ -6,7 +6,8 @@ USAGE
   askx init                              find local servers, agent CLIs and keys, try each with one small call,
                                          add what answers to askx.yaml (--no-test: no calls);
                                          then add the askx skill and your agents to the coding agents
-                                         found, unless ASKX_NO_HOSTS is set (--hosts: only that)
+                                         found, unless ASKX_NO_HOSTS is set (--hosts: only that).
+                                         Run it again at any time: it adds what is new and repairs the rest
   askx doctor                            check every profile; calls no hosted provider (only asks a local endpoint if it answers).
                                          --live makes one small call with each profile
   askx config [get KEY | set KEY VALUE | price [--refresh]]   show or change askx.yaml; show prices

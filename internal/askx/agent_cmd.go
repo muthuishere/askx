@@ -259,7 +259,10 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 // outSynced brings the agents in the coding agents up to date and prints m. The agent file is
 // written either way, so a problem there is reported and does not fail the command.
 func outSynced(o IO, m map[string]any) int {
-	w, err := syncHosts(o)
+	w, skipped, err := syncHosts(o)
+	if len(skipped) > 0 {
+		m["agents_skipped"] = skipped
+	}
 	if len(w) > 0 {
 		m["hosts"] = w
 	}
@@ -341,7 +344,7 @@ func agentExport(h string, args []string, o IO) int {
 	}
 	written, removed := []string{}, []string{}
 	for _, t := range targets {
-		w, r, err := exportTo(t, agents)
+		w, r, err := exportTo(t, agents, nil)
 		written, removed = append(written, w...), append(removed, r...)
 		if err != nil {
 			return fail(o, exportExit(err), "%v", err)

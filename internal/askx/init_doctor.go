@@ -24,7 +24,7 @@ type initDeps struct {
 	// secNames lists the names of the keys sec holds, never a value; nil when sec is not used
 	secNames func(IO) map[string]bool
 	// hosts puts the skill and the agents into the coding agents on the machine; nil does not
-	hosts func(IO) (done, gone []string, code int, err error)
+	hosts func(IO) (hostsDone, error)
 	// try makes one small call with each profile; nil adds what is found without one
 	try func(o IO, profiles map[string]*Profile, env []string) (map[string]liveResult, error)
 }
@@ -113,26 +113,62 @@ func initCmd(args []string, o IO) int {
 		fmt.Fprintln(o.Stdout, "askx init [--no-test | --hosts]\n  Finds local servers, agent CLIs and keys, tries each with one small call and adds what answers\n  to askx.yaml. --no-test makes no calls. Then adds the askx skill and your agents to the\n  coding agents it finds, unless ASKX_NO_HOSTS is set. --hosts does only that.")
 		return ExitOK
 	case len(args) == 1 && args[0] == "--hosts": // the first install: askx.yaml is left for askx init
-		done, _, code, err := installHosts(o)
+		done, err := installHosts(o)
 		if err != nil {
-			return fail(o, code, "%v", err)
+			return fail(o, ExitIO, "%v", err)
 		}
-		return out(o, map[string]any{"status": "ok", "installed": done})
+		m := map[string]any{"status": "ok"}
+		done.report(m, nil)
+		return out(o, m)
 	case len(args) > 0:
 		return fail(o, ExitUsage, "usage: askx init [--no-test | --hosts]")
 	}
 	return runInit(o, deps)
 }
 
+// starterProfile is what init writes when it finds nothing, so there is a profile to edit.
+func starterProfile() *Profile {
+	return &Profile{Does: DoesText, Provider: "openai", URL: "http://127.0.0.1:8080/v1",
+		Model: "local", Description: "starter profile for a local server; edit it with askx config set profiles.local.url URL"}
+}
+
+// sameProfile reports whether two profiles would be written the same way.
+func sameProfile(a, b *Profile) bool {
+	x, errx := yaml.Marshal(a)
+	y, erry := yaml.Marshal(b)
+	return errx == nil && erry == nil && string(x) == string(y)
+}
+
+// runInit can be run any number of times. It adds what is new on the machine, puts right what it can
+// (fixed says what) and never changes a profile the person wrote or edited. With nothing new, it
+// changes no file.
 func runInit(o IO, deps initDeps) int {
 	h := home(o.Env)
+	fixed := []string{}
 	cfg := &Config{Profiles: map[string]*Profile{}}
 	if _, err := os.Stat(configPath(h)); err == nil {
 		c, err := loadConfig(h)
-		if err != nil {
-			return fail(o, ExitConfig, "%v", err)
+		if err != nil { // a name that leads nowhere is put right; anything else is for the person
+			var dropped []string
+			if ferr := editConfig(h, func(root *yaml.Node) error { dropped = dropDangling(root); return nil }); ferr != nil || len(dropped) == 0 {
+				return fail(o, ExitConfig, "%v", err)
+			}
+			fixed = append(fixed, dropped...)
+			if c, err = loadConfig(h); err != nil {
+				return fail(o, ExitConfig, "%v", err)
+			}
 		}
 		cfg = c
+	}
+
+	// the starter, as init wrote it, is a place holder and not a choice
+	starter := cfg.Profiles["local"] != nil && sameProfile(cfg.Profiles["local"], starterProfile())
+	// mine is the profile the person has under that name
+	mine := func(name string) *Profile {
+		if name == "local" && starter {
+			return nil
+		}
+		return cfg.Profiles[name]
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -175,10 +211,8 @@ func runInit(o IO, deps initDeps) int {
 		found = append(found, candidate{"anthropic", &Profile{Does: DoesText, Provider: "anthropic",
 			Model: "claude-haiku-4-5", KeyEnv: "ANTHROPIC_API_KEY", Description: "Anthropic, from ANTHROPIC_API_KEY"}})
 	}
-	decision := ""
 	if has(geminiKeyEnv) {
-		decision = "gemini-decision"
-		found = append(found, candidate{decision, &Profile{Does: DoesDecision, Provider: providerGemini,
+		found = append(found, candidate{"gemini-decision", &Profile{Does: DoesDecision, Provider: providerGemini,
 			Model: geminiModel, KeyEnv: geminiKeyEnv, Description: "Gemini Decision 2: yes or no about text, images, audio, video and PDFs"}})
 	}
 	// 4. one small call to each new one: only what answers is added
@@ -186,7 +220,7 @@ func runInit(o IO, deps initDeps) int {
 	if deps.try != nil {
 		fresh, env := map[string]*Profile{}, []string{}
 		for _, c := range found {
-			if cfg.Profiles[c.name] != nil {
+			if mine(c.name) != nil {
 				continue
 			}
 			fresh[c.name] = c.profile
@@ -213,22 +247,30 @@ func runInit(o IO, deps initDeps) int {
 			found = works
 		}
 	}
-	if failed[decision] != "" {
-		decision = ""
-	}
-	there := map[string]bool{}
-	for name := range cfg.Profiles {
-		there[name] = true
-	}
+	// what each name does once this run is over: the person's profile wins over one that was found
+	does := map[string]string{}
 	for _, c := range found {
-		there[c.name] = true
+		does[c.name] = c.profile.Does
 	}
-	for _, c := range found { // a fallback that did not answer is not one
-		c.profile.Fallback = slices.DeleteFunc(slices.Clone(c.profile.Fallback), func(n string) bool { return !there[n] })
+	for name, p := range cfg.Profiles {
+		if name != "local" || !starter || does[name] == "" {
+			does[name] = p.Does
+		}
+	}
+	// a fallback that is not there, did not answer or does something else is not one
+	usable := func(p *Profile, there func(string) bool) *Profile {
+		cp := *p
+		cp.Fallback = nil
+		for _, n := range p.Fallback {
+			if there(n) {
+				cp.Fallback = append(cp.Fallback, n)
+			}
+		}
+		return &cp
 	}
 	if len(found) == 0 && len(cfg.Profiles) == 0 {
-		found = append(found, candidate{"local", &Profile{Does: DoesText, Provider: "openai", URL: "http://127.0.0.1:8080/v1",
-			Model: "local", Description: "starter profile for a local server; edit it with askx config set profiles.local.url URL"}})
+		found = append(found, candidate{"local", starterProfile()})
+		does["local"] = DoesText
 	}
 
 	added, kept := []string{}, []string{}
@@ -238,33 +280,63 @@ func runInit(o IO, deps initDeps) int {
 			return err
 		}
 		for _, c := range found {
-			if _, exists := cfg.Profiles[c.name]; exists {
-				kept = append(kept, c.name)
-				continue
+			now := usable(c.profile, func(n string) bool { return does[n] == c.profile.Does })
+			had := mine(c.name)
+			if had == nil && mapGet(ps, c.name) != nil && !(c.name == "local" && starter) {
+				had = now // another askx added it since this one read the config
 			}
-			n, err := profileNode(c.profile)
+			if had != nil {
+				kept = append(kept, c.name)
+				// init left out a fallback that did not work then and does now
+				then := usable(c.profile, func(n string) bool { return cfg.Profiles[n] != nil && cfg.Profiles[n].Does == c.profile.Does })
+				if had == now || len(now.Fallback) == len(then.Fallback) || !sameProfile(had, then) {
+					continue
+				}
+				fixed = append(fixed, fmt.Sprintf("profiles.%s has its fallback %s again", c.name, strings.Join(now.Fallback, ", ")))
+			} else {
+				added = append(added, c.name)
+			}
+			n, err := profileNode(now)
 			if err != nil {
 				return err
 			}
 			mapSet(ps, c.name, n)
-			added = append(added, c.name)
 		}
-		text := ""
-		for _, c := range found {
-			if c.profile.Does == DoesText {
-				text = c.name
-				break
+		for _, d := range []string{DoesText, DoesDecision} {
+			name := ""
+			for _, c := range found {
+				if c.profile.Does == d && does[c.name] == d {
+					name = c.name
+					break
+				}
 			}
-		}
-		for _, d := range []struct{ does, name string }{{DoesText, text}, {DoesDecision, decision}} {
-			if d.name == "" || cfg.defaultFor(d.does) != "" {
+			if name == "" { // nothing found: the only one the person has, if there is one
+				var have []string
+				for _, n := range cfg.names() {
+					if cfg.Profiles[n].Does == d {
+						have = append(have, n)
+					}
+				}
+				if len(have) == 1 {
+					name = have[0]
+				}
+			}
+			was := cfg.defaultFor(d)
+			placeholder := d == DoesText && was == "local" && starter && !slices.Contains(added, "local")
+			if name == "" || name == was || was != "" && !placeholder {
 				continue
 			}
 			ds, err := ensureMap(root, "defaults")
 			if err != nil {
 				return err
 			}
-			mapSet(ds, d.does, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: d.name})
+			if v := mapGet(ds, d); v != nil && v.Value != was { // set by another askx meanwhile
+				continue
+			}
+			mapSet(ds, d, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name})
+			if placeholder {
+				fixed = append(fixed, fmt.Sprintf("defaults.%s is %s; it was the starter profile, which nothing answered", d, name))
+			}
 		}
 		return nil
 	})
@@ -279,15 +351,15 @@ func runInit(o IO, deps initDeps) int {
 		"status": "ok", "config": configPath(h), "defaults": after.Defaults,
 		"added": added, "kept": kept, "total": len(after.Profiles),
 	}
+	if len(fixed) > 0 {
+		res["fixed"] = fixed
+	}
 	if len(failed) > 0 { // found on the machine, but the test call did not work
 		res["not_added"] = failed
 	}
 	if deps.hosts != nil && lookup(noHostsEnv) == "" {
-		done, _, _, err := deps.hosts(o)
-		res["installed"] = done
-		if err != nil { // the config is written and works; askx init --hosts says the same and exits non-zero
-			res["install_error"] = err.Error()
-		}
+		done, err := deps.hosts(o)
+		done.report(res, err) // the config is written and works either way
 	}
 	return out(o, res)
 }
