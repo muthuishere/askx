@@ -22,9 +22,11 @@ var Version = "0.1.0-dev"
 type IO struct {
 	Stdin      io.Reader
 	StdinPiped bool
-	Stdout     io.Writer
-	Stderr     io.Writer
-	Env        func(string) string // nil = os.Getenv
+	// StdinSocket is true when stdin is a socket, as a program that starts askx may give it (stdin.go)
+	StdinSocket bool
+	Stdout      io.Writer
+	Stderr      io.Writer
+	Env         func(string) string // nil = os.Getenv
 	// Terminal is true when a person is at the keyboard: stdin and stderr are both a terminal.
 	// Only then may an approval be asked there (spec section 9).
 	Terminal bool
@@ -225,6 +227,7 @@ func runCall(args []string, o IO, decide bool) int {
 	if err != nil {
 		return early(ExitConfig, "%v", err)
 	}
+	co.stdin = callStdin(o, &co)
 	c := &Client{base: co, cfg: cfg}
 	ctx, stop := callContext()
 	defer stop()

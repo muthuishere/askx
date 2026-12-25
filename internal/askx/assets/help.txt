@@ -37,6 +37,7 @@ FLAGS
   --stream           print events as NDJSON
   --pick A,B  --rank A,B  --filter     askx decide only: see DECIDE (one of them at most)
   Prompt text also comes from stdin when it is piped. Nothing else is a flag.
+  A script that pipes nothing in ends the command with </dev/null.
 
 OUTPUT
   Plain text by default: the answer, nothing else; errors go to stderr and the exit code

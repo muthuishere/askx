@@ -63,11 +63,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: sync npm package version & README
+      - name: sync npm package version
         run: |
           cd npm
           npm version "${{ steps.tag.outputs.ver }}" --no-git-tag-version --allow-same-version
-          cp ../README.md README.md
 
       - name: publish @muthuishere/askx via OIDC
         run: |

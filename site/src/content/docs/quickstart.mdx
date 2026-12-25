@@ -12,6 +12,12 @@ Everything after the install step was run on 2026-12-19 against a local mock ser
 ## 1. Install
 
 <Tabs>
+<TabItem label="npm">
+```bash
+npm install -g @muthuishere/askx
+```
+For macOS, Linux and Windows, with Node 18 or newer. The first run downloads the binary for your system and checks its SHA-256; there is no install script to allow.
+</TabItem>
 <TabItem label="macOS / Linux">
 ```bash
 curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.sh | sh
@@ -22,7 +28,7 @@ Installs the latest release into `~/.local/bin` after checking its SHA-256 again
 ```bat
 curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -o install.cmd && install.cmd
 ```
-Installs the latest release into `%LOCALAPPDATA%\askx\bin`. askx builds for Windows (amd64), but it has not been run on Windows.
+Installs the latest release into `%LOCALAPPDATA%\askx\bin`. The installer and basic commands have been run on Windows; the test suite has not.
 </TabItem>
 <TabItem label="Go">
 ```bash
@@ -41,7 +47,7 @@ These pages describe the current `main`. A binary from a release made before 202
 askx version
 ```
 
-The installer also adds the askx skill, and any askx agents you have, to the coding agents it finds: Claude Code, Codex, OpenCode and Devin. From then on you can ask them to use an askx agent, or to make you one. If you installed with Go or from an archive, `askx init` below does it. Set `ASKX_NO_HOSTS=1` to leave them alone, and run `askx uninstall` to take it out again.
+The installer, or with npm the first run, also adds the askx skill, and any askx agents you have, to the coding agents it finds: Claude Code, Codex, OpenCode and Devin. From then on you can ask them to use an askx agent, or to make you one. If you installed with Go or from an archive, `askx init` below does it. Set `ASKX_NO_HOSTS=1` to leave them alone, and run `askx uninstall` to take it out again.
 
 ## 2. Find what you already have
 
