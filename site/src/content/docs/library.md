@@ -1,6 +1,6 @@
 ---
 title: Go library
-description: Call askx from Go with New, Ask and Decide; one client holds the config, budget and policy, and each call returns the object the command prints.
+description: Call Askx from Go with New, Ask and Decide; one client holds the config, budget and policy, and each call returns the object the command prints.
 ---
 
 The library is the command as a Go package. `askx.New` reads the same `askx.yaml`, and `Ask` and `Decide` make the same call as `askx` and `askx decide`, under the same budget, policy and audit. A call returns the object that `--json` prints, as a Go struct.
@@ -48,7 +48,7 @@ Run against a local test server that returns a fixed reply, it printed `The note
 | `c.Decide(ctx, prompt, opts ...Option) (*Result, error)` | `askx decide [flags] PROMPT` |
 | `c.Approve(ctx, session, requestID, opts ...Option) (*Result, error)` | `askx session approve SESSION REQUEST_ID` |
 | `c.Decline(ctx, session, requestID, reason, opts ...Option) (*Result, error)` | `askx session decline SESSION REQUEST_ID [REASON]` |
-| `askx.DefaultHome(env func(string) string) string` | the askx home: `$ASKX_HOME`, `$XDG_CONFIG_HOME/askx` or `~/.config/askx`. Pass `nil` to read the process environment |
+| `askx.DefaultHome(env func(string) string) string` | the Askx home: `$ASKX_HOME`, `$XDG_CONFIG_HOME/askx` or `~/.config/askx`. Pass `nil` to read the process environment |
 
 - An option given to `New` applies to every call the client makes. The same option given to a call wins.
 - A `Client` is safe for concurrent use.
@@ -58,7 +58,7 @@ Run against a local test server that returns a fixed reply, it printed `The note
 
 | Option | Sets |
 |---|---|
-| `Home(dir)` | the askx home directory |
+| `Home(dir)` | the Askx home directory |
 | `Workdir(dir)` | the directory the tools work in and write inside |
 | `Agent(name)` | calls an agent, as `@AGENT` |
 | `Profile(name)` | the profile, as `-p` |
@@ -254,7 +254,7 @@ func priced() (*askx.Client, error) {
 }
 ```
 
-askx ships no prices, so the numbers are yours. See [Budget and cost](/askx/budget/).
+Askx ships no prices, so the numbers are yours. See [Budget and cost](/askx/budget/).
 
 ## Images and files
 
@@ -326,7 +326,7 @@ Inside a run, `Budget` and `BudgetUSD` may only lower what the run has, and `App
 
 ## Sessions
 
-The session functions are the same code as `askx session ...`. Each takes the askx home first, from `askx.DefaultHome(nil)` or your own. Without `yes`, `SessionRewind` and `SessionDrop` only preview:
+The session functions are the same code as `askx session ...`. Each takes the Askx home first, from `askx.DefaultHome(nil)` or your own. Without `yes`, `SessionRewind` and `SessionDrop` only preview:
 
 ```go
 func history() {
@@ -362,4 +362,4 @@ The edits return a `*HistEdit`, with a `Notice`: they change the conversation on
 
 [`examples/library`](https://github.com/muthuishere/askx/tree/main/examples/library), [`examples/decide`](https://github.com/muthuishere/askx/tree/main/examples/decide) and [`examples/vision`](https://github.com/muthuishere/askx/tree/main/examples/vision).
 
-Checked on 2026-12-19: `go test ./...` passed, including `TestS16_13_Library_*` (in `askx_test.go`, at the root of the repository) against scripted local endpoints, with no hosted provider. The nested call above was run through the askx binary against a local test server.
+Checked on 2026-12-19: `go test ./...` passed, including `TestS16_13_Library_*` (in `askx_test.go`, at the root of the repository) against scripted local endpoints, with no hosted provider. The nested call above was run through the Askx binary against a local test server.

@@ -3,7 +3,7 @@ title: Policy and approval
 description: What a call may do without being asked, the approval modes, the deny list, the working directory, who answers a request, how a run stops and waits, and the optional guard.
 ---
 
-askx holds every tool call to the same few rules, whichever provider answers: commands that can wreck a machine are refused, file tools stay inside the working directory, and paid generation needs a yes. `--approve` decides what happens at the edge of those rules, and the default is to refuse. askx is an accident guard and not a sandbox; the last section says what that means.
+Askx holds every tool call to the same few rules, whichever provider answers: commands that can wreck a machine are refused, file tools stay inside the working directory, and paid generation needs a yes. `--approve` decides what happens at the edge of those rules, and the default is to refuse. Askx is an accident guard and not a sandbox; the last section says what that means.
 
 ## The defaults
 
@@ -11,7 +11,7 @@ askx holds every tool call to the same few rules, whichever provider answers: co
 |---|---|---|
 | `approve` | `deny` | `--approve MODE` for one call, `askx config set approve MODE` for all |
 | `deny_list` | `on` | `askx config set deny_list on` or `off` |
-| working directory | where askx runs | `--workdir DIR` |
+| working directory | where Askx runs | `--workdir DIR` |
 | `approve_ttl` | `1h` | `askx config set approve_ttl 30m` |
 | `guard` | `off` | `askx config set guard on` (needs `defaults.decision`) |
 
@@ -58,11 +58,11 @@ These are refused before they run, in every mode, and `ask` never puts them to a
 askx: policy denied: denied command (privilege escalation)     # the model ran sudo -n true
 ```
 
-`bypass` does not lift the list. It is checked again when an approved call runs, so a pending file edited by hand cannot carry a refused command. The one switch is `deny_list: off` in `askx.yaml`. With it off, a model's `bash` can run these commands as you, and nothing else in askx stands in the way.
+`bypass` does not lift the list. It is checked again when an approved call runs, so a pending file edited by hand cannot carry a refused command. The one switch is `deny_list: off` in `askx.yaml`. With it off, a model's `bash` can run these commands as you, and nothing else in Askx stands in the way.
 
 ## The working directory
 
-The working directory is where askx runs, or `--workdir DIR`. Relative paths and the start of every `bash` command are there. `read`, `grep`, `glob`, `write`, `edit` and `apply_patch` are held to it with symlinks resolved, so a link inside the directory that points outside is outside.
+The working directory is where Askx runs, or `--workdir DIR`. Relative paths and the start of every `bash` command are there. `read`, `grep`, `glob`, `write`, `edit` and `apply_patch` are held to it with symlinks resolved, so a link inside the directory that points outside is outside.
 
 `bash` is held to its `workdir` argument and to the deny list, and to nothing more: once a command runs it can read or change whatever you can.
 
@@ -138,9 +138,9 @@ The sessions that are waiting are not listed as conversations: [Sessions](/askx/
 
 ## ACP agents
 
-An ACP profile runs an agent that keeps its own session and answers its own permission requests, and a run cannot be stopped in one process and resumed in another. So askx starts it in bypass and answers its permission requests with allow, whatever `approve` says. The audit record says `bypass (acp)`.
+An ACP profile runs an agent that keeps its own session and answers its own permission requests, and a run cannot be stopped in one process and resumed in another. So Askx starts it in bypass and answers its permission requests with allow, whatever `approve` says. The audit record says `bypass (acp)`.
 
-- The tools askx itself runs for that profile still go through the deny list, the workdir rules and the audit. Under `ask` they can be put to a terminal or `OnApproval`, but they never stop the run: with nobody to answer, `ask` is `deny` for them.
+- The tools Askx itself runs for that profile still go through the deny list, the workdir rules and the audit. Under `ask` they can be put to a terminal or `OnApproval`, but they never stop the run: with nobody to answer, `ask` is `deny` for them.
 - `approve: ask` has no effect on what the agent does inside its own session.
 - Under `approve: deny` an ACP profile still runs.
 
@@ -174,6 +174,6 @@ A request to `askx serve` has no field for the approval mode. With a `session` a
 
 ## Not a sandbox
 
-The deny list catches obvious accidents, and `bash` can still change anything you can. Isolation is a container's job: for work that must not be able to reach something, use `--tools none` or run askx in one. A model that clears the variables of its own shell starts a separate run; [Composition](/askx/composition/) says what that does and does not hold.
+The deny list catches obvious accidents, and `bash` can still change anything you can. Isolation is a container's job: for work that must not be able to reach something, use `--tools none` or run Askx in one. A model that clears the variables of its own shell starts a separate run; [Composition](/askx/composition/) says what that does and does not hold.
 
 Checked on 2026-12-19 with the binary built from this repository against a scripted model endpoint: the table above, the terminal prompt (through a pseudo terminal), the stop with `session approve` and `session decline`, and the messages quoted here. The guard and ACP behaviour are covered by tests with scripted classifiers and a scripted ACP program; neither was run against a real classifier or agent. Tests: `TestS9_Approval_*`, `TestS9_Approve_*`, `TestS9_DenyList_*`, `TestS9_Policy_*`, `TestS9_Guard_*`, `TestS9_ACP_*`, `TestS9_Media_*`.

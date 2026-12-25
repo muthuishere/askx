@@ -1,11 +1,11 @@
 ---
 title: Quick start
-description: Install askx, let it find the models you already have, and make a first call.
+description: Install Askx, let it find the models you already have, and make a first call.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-askx lets your coding agent, your scripts and you use other agents and other models: one call in, one result out, inside a budget, a policy and an audit trail. This page installs it, writes a first config and makes the calls you will use most.
+Askx lets your coding agent, your scripts and you use other agents and other models: one call in, one result out, inside a budget, a policy and an audit trail. This page installs it, writes a first config and makes the calls you will use most.
 
 Everything after the install step was run on 2026-12-19 against a local mock server that speaks the OpenAI wire format, not against a live provider. The replies, token counts and ids shown are examples; yours will differ.
 
@@ -47,7 +47,7 @@ These pages describe the current `main`. A binary from a release made before 202
 askx version
 ```
 
-The installer, or with npm the first run, also adds the askx skill, and any askx agents you have, to the coding agents it finds: Claude Code, Codex, OpenCode and Devin. From then on you can ask them to use an askx agent, or to make you one. If you installed with Go or from an archive, `askx init` below does it. Set `ASKX_NO_HOSTS=1` to leave them alone, and run `askx uninstall` to take it out again.
+The installer, or with npm the first run, also adds the Askx skill, and any Askx agents you have, to the coding agents it finds: Claude Code, Codex, OpenCode and Devin. From then on you can ask them to use an Askx agent, or to make you one. If you installed with Go or from an archive, `askx init` below does it. Set `ASKX_NO_HOSTS=1` to leave them alone, and run `askx uninstall` to take it out again.
 
 ## 2. Find what you already have
 
@@ -166,7 +166,7 @@ askx: token budget 100 used up: 212 tokens spent over 1 turn(s)
 4
 ```
 
-A budget in dollars (`--budget '$0.50'`) needs a price for the profile, and askx ships none: without one the call is refused with exit 3 before anything is sent. See [Budget and cost](/askx/budget/).
+A budget in dollars (`--budget '$0.50'`) needs a price for the profile, and Askx ships none: without one the call is refused with exit 3 before anything is sent. See [Budget and cost](/askx/budget/).
 
 ## 7. Where files live
 

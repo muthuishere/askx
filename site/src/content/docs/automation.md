@@ -1,9 +1,9 @@
 ---
 title: Automation and scripting
-description: Run askx from scripts, cron, CI and git hooks, with the exit codes as the contract between the call and the script.
+description: Run Askx from scripts, cron, CI and git hooks, with the exit codes as the contract between the call and the script.
 ---
 
-askx is made to be called by other programs: one call in, one answer out, and an exit code that says how it ended. This page covers running it where nobody is watching. The commands were run on 2026-12-19 against a local test server that returns a fixed reply, so the model's text in the examples is an example.
+Askx is made to be called by other programs: one call in, one answer out, and an exit code that says how it ended. This page covers running it where nobody is watching. The commands were run on 2026-12-19 against a local test server that returns a fixed reply, so the model's text in the examples is an example.
 
 ## The exit code is the contract
 
@@ -50,7 +50,7 @@ git diff --cached | askx decide "does this diff add a hard-coded secret?"
 
 `-f -` reads stdin as an attached file.
 
-**Close stdin when you have no input for it.** When stdin is not a terminal, askx treats it as input and waits for it to end. A cron job, a CI step or a tool runner can hand a command a pipe that never closes, and the call then waits; after 3 seconds it says so on stderr. When stdin is a socket, as it is for a command started from Node, and the call already has a prompt or a file, askx goes on without stdin after those 3 seconds. Give a command that has no piped input `</dev/null`:
+**Close stdin when you have no input for it.** When stdin is not a terminal, Askx treats it as input and waits for it to end. A cron job, a CI step or a tool runner can hand a command a pipe that never closes, and the call then waits; after 3 seconds it says so on stderr. When stdin is a socket, as it is for a command started from Node, and the call already has a prompt or a file, Askx goes on without stdin after those 3 seconds. Give a command that has no piped input `</dev/null`:
 
 ```bash
 askx "list the TODO comments under src" </dev/null
@@ -62,15 +62,15 @@ A job that nobody watches needs the same settings as any call, set so that nothi
 
 | Setting | What it does for a job |
 |---|---|
-| the key | A profile names the environment variable that holds its key (`key_env: OPENAI_API_KEY`). askx reads it from the process environment, then `$ASKX_HOME/.env`, then `~/.env`, then [sec](/askx/profiles/#keys-from-sec). In cron or CI, export the variable from your secret store. A key that is not set is exit 3, naming the variable, before any call. A decision profile's key is read only from the process environment |
+| the key | A profile names the environment variable that holds its key (`key_env: OPENAI_API_KEY`). Askx reads it from the process environment, then `$ASKX_HOME/.env`, then `~/.env`, then [sec](/askx/profiles/#keys-from-sec). In cron or CI, export the variable from your secret store. A key that is not set is exit 3, naming the variable, before any call. A decision profile's key is read only from the process environment |
 | `--budget N` | Bounds the run: `200k`, `1m` or `none` for tokens, or `$0.50` for USD. The default is 1m tokens for each run. The run stops with exit 4 when it reaches the limit. A USD budget needs a price for every profile it may use: see [Budget and cost](/askx/budget/) |
 | `--tools none` | Gives the model no tools: nothing to deny or approve, and no shell |
-| `--workdir DIR` | Where the tools work and what the file tools may write. The default is the directory askx is started in |
+| `--workdir DIR` | Where the tools work and what the file tools may write. The default is the directory Askx is started in |
 | `ASKX_HOME` | Where `askx.yaml`, the agents, the sessions and the audit log are. Export it when the config is not in `~/.config/askx` |
 
 ### Approvals
 
-`--approve` is `deny` unless the config says otherwise. Under `deny`, a call that needs an approval ends the run with exit 6, so nothing in a script ever waits for an answer. askx asks a question only when stdin and stderr are both terminals; a pipe is never asked ([Policy and approval](/askx/policy/)).
+`--approve` is `deny` unless the config says otherwise. Under `deny`, a call that needs an approval ends the run with exit 6, so nothing in a script ever waits for an answer. Askx asks a question only when stdin and stderr are both terminals; a pipe is never asked ([Policy and approval](/askx/policy/)).
 
 - `--approve ask --session NAME` stops the run instead, when the run has the standard tools: the exit code is 7, the object with the request in `pending` is printed on stdout, and the request is kept in the session until someone answers it with `askx session approve NAME REQUEST_ID` or `askx session decline NAME REQUEST_ID [REASON]`.
 - `--approve bypass` lifts only the confinement of the file tools to the working directory. The deny list stays. `bash` is not a sandbox, so a model that has it with `bypass` can change anything you can: use a container or a throwaway checkout.
@@ -90,7 +90,7 @@ fi
 
 ### Time
 
-askx has no flag that limits how long a call takes. If a job must end by a deadline, run it under `timeout`. A call that is killed, by `timeout` for example, writes no audit record.
+Askx has no flag that limits how long a call takes. If a job must end by a deadline, run it under `timeout`. A call that is killed, by `timeout` for example, writes no audit record.
 
 ## A yes or no in a shell
 
@@ -176,13 +176,13 @@ When the caller is a service, or an agent that speaks MCP, run [`askx serve`](/a
 
 ## From another agent's shell
 
-An agent such as Claude Code, Codex or OpenCode can call askx through its own shell tool, and read the exit code and `--json` as a script would:
+An agent such as Claude Code, Codex or OpenCode can call Askx through its own shell tool, and read the exit code and `--json` as a script would:
 
 ```bash
 askx @reviewer "check this diff" -f change.patch
 ```
 
-- `askx install` writes the askx skill and one exported agent for each global askx agent into the hosts it finds, so the host knows the call and what the exit codes mean. `askx agent export --dir D` writes the agents into a directory you name, and `askx uninstall` removes what `install` wrote.
-- A call that starts inside a shell askx itself started is a child: it joins the run, counts against the same budget and cannot loosen the approval mode ([Composition](/askx/composition/)). A call from a shell that askx did not start is a run of its own, at the top, with the budget and policy of the config.
+- `askx install` writes the Askx skill and one exported agent for each global Askx agent into the hosts it finds, so the host knows the call and what the exit codes mean. `askx agent export --dir D` writes the agents into a directory you name, and `askx uninstall` removes what `install` wrote.
+- A call that starts inside a shell Askx itself started is a child: it joins the run, counts against the same budget and cannot loosen the approval mode ([Composition](/askx/composition/)). A call from a shell that Askx did not start is a run of its own, at the top, with the budget and policy of the config.
 
 Checked on 2026-12-19 against scripted local endpoints (no hosted provider): the exit codes, stdin handling and the approval stop (`TestS12_Exit_*`, `TestS3_Decide_ExitCodesFollowTheBandsAndBothEndsAreInclusive`, `TestS9_Approval_*`).

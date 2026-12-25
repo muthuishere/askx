@@ -60,7 +60,7 @@ The other exit codes keep their usual meaning: 1 model or endpoint failure, 2 ba
 
 These are exit 2, before anything is sent:
 
-- A file that is not text and not an image, audio, video or PDF type askx knows. A file of those types that the profile cannot take is exit 3: [Images, audio, video and PDFs](/askx/decide-media/).
+- A file that is not text and not an image, audio, video or PDF type Askx knows. A file of those types that the profile cannot take is exit 3: [Images, audio, video and PDFs](/askx/decide-media/).
 - `--session`, `--schema` and `--system`: a decision has no conversation, answer shape or system prompt of its own. A decision agent's body is its role.
 - More than one of `--pick`, `--rank` and `--filter`; fewer than two distinct options or items for `--pick` or `--rank`; `--filter` with no prompt or with no items; no question at all.
 - `askx decide @NAME` where the agent does not do `decision`.

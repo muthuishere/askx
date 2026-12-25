@@ -1,27 +1,27 @@
 ---
-title: askx and similar tools
-description: askx next to Sub-Agents Skills, Summon, acpx, PAL MCP and Coder, which also let one coding agent call other agents and models. What each does better, and when to choose it.
+title: Askx and similar tools
+description: Askx next to Sub-Agents Skills, Summon, acpx, PAL MCP and Coder, which also let one coding agent call other agents and models. What each does better, and when to choose it.
 tableOfContents: false
 ---
 
-askx is not the only way to let your coding agent call other agents and models. These five projects do the same job in different ways. This page says what each is best at, from its own documentation, read on 2026-12-25. Nothing here was timed or scored.
+Askx is not the only way to let your coding agent call other agents and models. These five projects do the same job in different ways. This page says what each is best at, from its own documentation, read on 2026-12-25. Nothing here was timed or scored.
 
-For Claude Code, Codex, OpenCode, Pi, llm and AIChat, see [askx and other agents](/askx/compare-agents/).
+For Claude Code, Codex, OpenCode, Pi, llm and AIChat, see [Askx and other agents](/askx/compare-agents/).
 
 ## Which one to choose
 
 | You want | Choose |
 |---|---|
-| To write an agent once and run it on whichever coding CLI you like | Sub-Agents Skills, or askx |
+| To write an agent once and run it on whichever coding CLI you like | Sub-Agents Skills, or Askx |
 | Several models to answer, debate and settle on one recommendation | Summon, or PAL MCP |
 | Long sessions with almost any coding agent, with one command for all | acpx |
 | Ready-made review, debugging and planning steps, over MCP | PAL MCP |
 | Agents that live in Slack, GitHub and Linear, and tasks you can watch and steer | Coder |
-| Agents that also make images and video or answer yes or no, with one token or dollar limit on all of it | askx |
+| Agents that also make images and video or answer yes or no, with one token or dollar limit on all of it | Askx |
 
 ## Side by side
 
-| | askx | Sub-Agents Skills | Summon | acpx | PAL MCP | Coder |
+| | Askx | Sub-Agents Skills | Summon | acpx | PAL MCP | Coder |
 |---|---|---|---|---|---|---|
 | Your agent reaches it by | skill, subagents, shell, MCP, HTTP | skill | skill, shell | skill, shell | MCP | skill, MCP, shell |
 | Needs | one binary | Python | Python | Node.js | Python | npm package |
@@ -43,35 +43,35 @@ For Claude Code, Codex, OpenCode, Pi, llm and AIChat, see [askx and other agents
 
 ### Sub-Agents Skills
 
-The closest to askx in idea: an agent is a markdown file, and one line in it picks the tool that runs it. It supports more coding CLIs than askx, including Cursor, and runs GLM and Kimi models through Claude Code. It installs as a plugin in Claude Code and Codex.
+The closest to Askx in idea: an agent is a markdown file, and one line in it picks the tool that runs it. It supports more coding CLIs than Askx, including Cursor, and runs GLM and Kimi models through Claude Code. It installs as a plugin in Claude Code and Codex.
 
-**Choose it** when all your agents work on code through a CLI you already pay for. **Choose askx** when an agent should call a model directly, make media, return checked data or stay under a limit.
+**Choose it** when all your agents work on code through a CLI you already pay for. **Choose Askx** when an agent should call a model directly, make media, return checked data or stay under a limit.
 
 ### Summon
 
 The widest set of ways to combine models. It has a council that answers, ranks and concludes, batches that can resume, missions with a coordinator, and a separate git worktree for each editing agent. It checks answers against a schema too.
 
-**Choose it** when you want models to compete or debate. **Choose askx** for a smaller tool where every single run has a limit.
+**Choose it** when you want models to compete or debate. **Choose Askx** for a smaller tool where every single run has a limit.
 
 ### acpx
 
 One command for about 30 coding agents over the Agent Client Protocol. Sessions last between calls, prompts queue, and it shows tool calls and changes as they happen. Its flows are written in TypeScript.
 
-**Choose it** to drive full coding agents over a long piece of work. **Choose askx** when you want named agents with their own instructions, or a model without a coding agent around it.
+**Choose it** to drive full coding agents over a long piece of work. **Choose Askx** when you want named agents with their own instructions, or a model without a coding agent around it.
 
 ### PAL MCP
 
 Formerly Zen MCP. It gives your agent ready-made tools for review, debugging, planning and consensus, and carries one conversation across several models.
 
-**Choose it** for those built-in working methods. **Choose askx** when you want to write your own agents, or when you want risky steps refused by default.
+**Choose it** for those built-in working methods. **Choose Askx** when you want to write your own agents, or when you want risky steps refused by default.
 
 ### Coder
 
 By Wular. Hosted or self-hosted agents that answer in Slack, GitHub and Linear, and a local tool that takes tasks from Claude Code or Codex. You can watch, steer and stop each task.
 
-**Choose it** for agents a whole team talks to. **Choose askx** when you want something local with no server or account.
+**Choose it** for agents a whole team talks to. **Choose Askx** when you want something local with no server or account.
 
-## What the others have and askx does not
+## What the others have and Askx does not
 
 - A built-in council or debate between models.
 - Separate git worktrees for agents that edit at the same time.

@@ -9,6 +9,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const repo = 'https://github.com/muthuishere/askx';
 const raw = 'https://raw.githubusercontent.com/muthuishere/askx/main';
 
+const installNpm = `npm install -g @muthuishere/askx
+askx init`;
 const installSh = `curl -fsSL ${raw}/install.sh | sh`;
 const installCmd = `curl -fsSL ${raw}/install.cmd -o install.cmd && install.cmd`;
 const installGo = `go install github.com/muthuishere/askx/cmd/askx@latest`;
@@ -40,7 +42,7 @@ askx decide "is the screen cracked?" --filter -f 1.jpg -f 2.jpg`,
 	{
 		who: 'You work with coding agents',
 		title: 'Let your agent hand work to another model',
-		body: 'Claude Code, Codex and OpenCode can call your askx agents through the shell: a cheaper model for the routine part, a specialist for the review. Work that askx itself runs shares one budget, however deep it nests.',
+		body: 'Claude Code, Codex and OpenCode can call your askx agents through the shell: a cheaper model for the routine part, a specialist for the review. Work that Askx itself runs shares one budget, however deep it nests.',
 		code: `# your coding agent runs this when you say "have the reviewer check this"
 askx @reviewer "check this diff" -f change.patch`,
 		lang: 'bash',
@@ -86,13 +88,13 @@ const promises = [
 		template: 'splash',
 		tableOfContents: false,
 		description:
-			'askx lets Claude Code, Codex, OpenCode and your scripts use agents you choose or create, on any model you have: text, images, video and yes or no decisions, inside a budget. Open source, MIT.',
+			'Askx lets Claude Code, Codex, OpenCode and your scripts use agents you choose or create, on any model you have: text, images, video and yes or no decisions, inside a budget. Open source, MIT.',
 	}}
 >
 	<div class="front not-content">
 		<section class="hero">
 			<p class="lede">
-				askx lets Claude Code, Codex and OpenCode use agents you choose or create, on any model you
+				Askx lets Claude Code, Codex and OpenCode use agents you choose or create, on any model you
 				have. They can make images and video, answer yes or no about a picture, a recording or a PDF,
 				and get a second opinion from another vendor's model, all inside a budget you set.
 			</p>
@@ -102,6 +104,7 @@ const promises = [
 			</div>
 			<p class="small">Free and open source (MIT). Works with the models, local servers and agent CLIs you already have.</p>
 			<Tabs>
+				<TabItem label="npm"><Code code={installNpm} lang="bash" /></TabItem>
 				<TabItem label="macOS / Linux"><Code code={installSh} lang="bash" /></TabItem>
 				<TabItem label="Windows (CMD)"><Code code={installCmd} lang="bat" /></TabItem>
 				<TabItem label="Go"><Code code={installGo} lang="bash" /></TabItem>
@@ -125,6 +128,23 @@ const promises = [
 		</section>
 
 		<section>
+			<h2 id="images-and-video">It makes images and video too</h2>
+			<div class="made">
+				<figure>
+					<img src={`${base}/media/fox.jpg`} alt="A flat vector drawing of a red fox" loading="lazy" />
+					<figcaption><code>askx "a red fox, flat vector" -o fox.png</code></figcaption>
+					<p><a href={`${base}/image/`}>Make an image →</a></p>
+				</figure>
+				<figure>
+					<video src={`${base}/media/fox-run.mp4`} poster={`${base}/media/fox-run.jpg`} controls muted loop playsinline preload="none" aria-label="A red fox running through snow"></video>
+					<figcaption><code>askx "a red fox runs through snow, 5 seconds" -o run.mp4</code></figcaption>
+					<p><a href={`${base}/video/`}>Make a video →</a></p>
+				</figure>
+			</div>
+			<p class="small">Real results of these two commands, made with the Grok CLI as the provider.</p>
+		</section>
+
+		<section>
 			<h2 id="what-every-call-comes-with">What every call comes with</h2>
 			<div class="three">
 				{promises.map((p) => (
@@ -141,7 +161,7 @@ const promises = [
 			<h2 id="works-with">Works with what you have</h2>
 			<p>
 				<code>askx init</code> finds what is on your machine and sets it up. Your keys stay in your
-				environment: askx stores the name of the variable, never the key.
+				environment: Askx stores the name of the variable, never the key.
 			</p>
 			<dl>
 				<div><dt>Text</dt><dd>Anthropic, any OpenAI-compatible server (Ollama, llama.cpp, vLLM, a hosted gateway), and the CLIs of Claude, Codex, Gemini, Copilot, Devin and OpenCode</dd></div>
@@ -156,14 +176,15 @@ const promises = [
 			<ul>
 				<li>You want to chat. There is no interactive mode: a call is one prompt in and one result out.</li>
 				<li>You need to run untrusted work. The policy catches accidents and is not a sandbox: use a container.</li>
-				<li>You need Windows today. Binaries are built for it, and nobody has tested them there.</li>
+				<li>You need Windows to be fully tested. Installing and basic commands work there; the test suite has only run on macOS and Linux.</li>
 			</ul>
 			<p><a href={`${base}/limitations/`}>All limitations →</a></p>
 		</section>
 
 		<section class="last">
-			<h2 id="start">Two commands to a first answer</h2>
-			<Code code={`askx init && askx doctor      # find your models and check them
+			<h2 id="start">Three commands to a first answer</h2>
+			<Code code={`npm install -g @muthuishere/askx
+askx init                     # find your models and try each one
 askx "summarize this in 3 bullets" -f notes.md`} lang="bash" />
 			<div class="actions">
 				<LinkButton href={`${base}/quickstart/`}>Read the quick start</LinkButton>
@@ -176,7 +197,7 @@ askx "summarize this in 3 bullets" -f notes.md`} lang="bash" />
 		</section>
 
 		<footer>
-			<span>askx by Muthuishere · MIT · built on <a href="https://github.com/muthuishere/toolnexus">ToolNexus</a></span>
+			<span>Askx by Muthuishere · MIT · built on <a href="https://github.com/muthuishere/toolnexus">ToolNexus</a></span>
 			<span>
 				<a href={`${repo}/releases`}>Releases</a>{' · '}
 				<a href="https://pkg.go.dev/github.com/muthuishere/askx">pkg.go.dev</a>{' · '}
@@ -187,6 +208,26 @@ askx "summarize this in 3 bullets" -f notes.md`} lang="bash" />
 </StarlightPage>
 
 <style>
+	.made {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+		gap: 2rem;
+		align-items: start;
+	}
+	.made figure {
+		margin: 0;
+	}
+	.made img,
+	.made video {
+		display: block;
+		width: 100%;
+		aspect-ratio: 16 / 9;
+		object-fit: cover;
+		background: #000;
+	}
+	.made figcaption {
+		margin-top: 0.75rem;
+	}
 	:global(html:not([data-has-sidebar])) {
 		--sl-content-width: 64rem;
 	}

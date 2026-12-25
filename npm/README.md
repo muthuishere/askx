@@ -1,4 +1,4 @@
-# askx
+# Askx
 
 **Let your coding agent use other agents and other models.** Create an agent once and call it from Claude Code, Codex, OpenCode, a script or your terminal. One call in, one result out, always inside a budget, a policy and an audit trail.
 
@@ -20,11 +20,11 @@ To try it without installing: `npx @muthuishere/askx help`.
 
 ## Use it from your coding agent
 
-The first run adds the askx skill to the coding agents it finds: Claude Code, Codex, OpenCode and Devin. Then ask in your own words:
+The first run adds the Askx skill to the coding agents it finds: Claude Code, Codex, OpenCode and Devin. Then ask in your own words:
 
-- "Ask askx to summarize this log."
-- "Make me an askx agent that checks SQL migrations."
-- "Use the askx reviewer agent on this diff."
+- "Ask Askx to summarize this log."
+- "Make me an Askx agent that checks SQL migrations."
+- "Use the Askx reviewer agent on this diff."
 - "Add a profile for my local Ollama model."
 
 `askx install` adds the skill and your agents again after you create one. `askx uninstall` takes them out. Set `ASKX_NO_HOSTS=1` before the first run to leave your coding agents alone.
@@ -89,7 +89,7 @@ askx profile test local
 askx config set defaults.text local              # the profile a call uses when you name none
 ```
 
-A key is never stored: a profile holds the *name* of the environment variable. If the variable is not set and you use [sec](https://muthuishere.github.io/askx/profiles/#keys-from-sec), askx finds the key there. Profiles live in `~/.config/askx/askx.yaml`.
+A key is never stored: a profile holds the *name* of the environment variable. If the variable is not set and you use [sec](https://muthuishere.github.io/askx/profiles/#keys-from-sec), Askx finds the key there. Profiles live in `~/.config/askx/askx.yaml`.
 
 ## Limits and safety
 
@@ -134,4 +134,4 @@ curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -
 go install github.com/muthuishere/askx/cmd/askx@latest
 ```
 
-askx runs on macOS and Linux (x64 and arm64) and Windows (x64; arm64 uses the x64 build).
+Askx runs on macOS and Linux (x64 and arm64) and Windows (x64; arm64 uses the x64 build).

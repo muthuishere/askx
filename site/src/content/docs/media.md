@@ -1,9 +1,9 @@
 ---
-title: Images and video
-description: How -o makes an image or a video call, the image and video profiles and their providers, what a generation costs, the rule for a model's paid generation under each approve mode, and where its files go.
+title: Cost, approval and files
+description: The rules of image and video calls - how the type is chosen, what is refused, providers, what a generation costs, when a model needs approval, and where its files go.
 ---
 
-askx makes an image or a video the way it makes text: a prompt, a profile that says who does the work, and a file to write. `-o` names the file, and its extension says what kind it is. A generation is paid for, so askx holds a model's own generation to your approval.
+These are the rules behind [Make an image](/askx/image/) and [Make a video](/askx/video/). Askx makes an image or a video the way it makes text: a prompt, a profile that says who does the work, and a file to write. `-o` names the file, and its extension says what kind it is. A generation is paid for, so Askx holds a model's own generation to your approval.
 
 ## Make one
 
@@ -22,7 +22,7 @@ A call that works prints nothing: the file is the result. With `--json` the obje
 - **The profile** is `-p`, else the agent's, else `defaults.image` or `defaults.video`.
 - **`-o` is required**, and its extension must be one of the type. A call that disagrees with itself (an image profile with `-o run.mp4`) is exit 2 and generates nothing.
 - **The prompt** is text: the words, then each `-f` file, then the text piped in, with a blank line between and no frame or file name around them, so nothing that names a local file is sent to a provider. The body of an image or video agent goes first, because an image model has no system prompt to put it in.
-- **The file** is written whole or not at all: a temporary file beside it is moved into place, and a directory that is not there is made. A reply that is only a URL is exit 1, because askx fetches no address a provider names. If a reply holds more than one file the first is written and the audit record says how many there were; a file of another type than the call's is written with a warning.
+- **The file** is written whole or not at all: a temporary file beside it is moved into place, and a directory that is not there is made. A reply that is only a URL is exit 1, because Askx fetches no address a provider names. If a reply holds more than one file the first is written and the audit record says how many there were; a file of another type than the call's is written with a warning.
 
 ```bash
 printf 'on a snowy hill\n' > scene.txt
@@ -94,7 +94,7 @@ A generation is one turn, counted when it is made. [Budget and cost](/askx/budge
 
 | | |
 |---|---|
-| Units | 1 for an image. For a video, the `seconds` the call asked for (the argument of a model's tool call), else the length in the movie header of an MP4 or MOV file, rounded up to a whole second, else 1 with a warning. askx reads no other format |
+| Units | 1 for an image. For a video, the `seconds` the call asked for (the argument of a model's tool call), else the length in the movie header of an MP4 or MOV file, rounded up to a whole second, else 1 with a warning. Askx reads no other format |
 | Tokens | what the provider reported, as given; else the profile's `cost` times the units, marked `estimated`; else 0, with a warning in the audit record |
 | USD | the cost the provider reported, used as it is; else the profile's `price` `unit` (or the hook's) times the units |
 
@@ -141,4 +141,4 @@ A model's files are kept in `$ASKX_HOME/media/RUN_ID/`, mode 0700, made when the
 
 `askx serve` makes no image or video: an image or video agent is exit 2 there, because the server writes no file to a path a caller names ([Serve](/askx/serve/)).
 
-Checked on 2026-12-19 with the binary built from this repository against a scripted image endpoint in the shape of the OpenAI image API and a scripted text model: direct image calls, each refusal quoted above, the model's `generate_image` under each mode with the stop and its approval, a generation started from a model's shell, cost, and the limits. A video was not generated: its rules come from the spec and from tests with a scripted client, and no hosted provider was called. Tests: `TestS3_Media_*`, `TestS8_Media_*`, `TestS9_Media_*`.
+Checked on 2026-12-19 with the binary built from this repository against a scripted image endpoint in the shape of the OpenAI image API and a scripted text model: direct image calls, each refusal quoted above, the model's `generate_image` under each mode with the stop and its approval, a generation started from a model's shell, cost, and the limits. On 2026-12-25 one image and one video were made for real with `grok-cli`: both worked, and the cost came back from the CLI. The other providers have not been called live. Tests: `TestS3_Media_*`, `TestS8_Media_*`, `TestS9_Media_*`.

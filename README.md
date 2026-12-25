@@ -1,12 +1,12 @@
-# askx
+# Askx
 
 [![Release](https://img.shields.io/github/v/release/muthuishere/askx)](https://github.com/muthuishere/askx/releases/latest)
 [![Go Reference](https://pkg.go.dev/badge/github.com/muthuishere/askx.svg)](https://pkg.go.dev/github.com/muthuishere/askx)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-38bdf8)](https://muthuishere.github.io/askx/)
 
-AskX by Muthuishere is open source (MIT).
+Askx by Muthuishere is open source (MIT).
 
-**askx lets your coding agent use other agents and other models.** Create an agent once and call it from Claude Code, Codex, OpenCode or a script. One call in, one result out, always inside a budget, a policy and an audit trail. The same call works from a terminal, cron, CI, another agent's shell, a server and a Go program.
+**Askx lets your coding agent use other agents and other models.** Create an agent once and call it from Claude Code, Codex, OpenCode or a script. One call in, one result out, always inside a budget, a policy and an audit trail. The same call works from a terminal, cron, CI, another agent's shell, a server and a Go program.
 
 ```sh
 askx "summarize this" -f notes.md                       # a direct call, to the default text profile
@@ -124,7 +124,7 @@ askx "a red fox, flat vector" -o fox.png
 askx "a fox runs through snow" -o run.mp4
 ```
 
-**One model calling another** goes through the shell: a run with tools is given the askx skill, so a model can run `askx @reviewer "check this diff"` itself. The child joins the run it was started from, so one budget and one policy hold the whole tree, and a child may only tighten them (`askx help composition`).
+**One model calling another** goes through the shell: a run with tools is given the Askx skill, so a model can run `askx @reviewer "check this diff"` itself. The child joins the run it was started from, so one budget and one policy hold the whole tree, and a child may only tighten them (`askx help composition`).
 
 ## Budget
 
@@ -133,7 +133,7 @@ askx --budget 200k "..."        # tokens
 askx --budget '$0.50' "..."     # USD
 ```
 
-The default is 1m tokens per run, covering every call nested under it. An agent or a profile may lower the budget and never raise it. A limit stops the run with exit 4 and keeps the usage so far. A backend that reports no usage (agent CLIs, ACP) is estimated, and the result says so. USD needs prices, and askx ships none: set `price` on a profile, `default_price`, or a `price_hook`; a call that nothing prices cannot run under a USD limit. `askx config price` shows where each rate came from.
+The default is 1m tokens per run, covering every call nested under it. An agent or a profile may lower the budget and never raise it. A limit stops the run with exit 4 and keeps the usage so far. A backend that reports no usage (agent CLIs, ACP) is estimated, and the result says so. USD needs prices, and Askx ships none: set `price` on a profile, `default_price`, or a `price_hook`; a call that nothing prices cannot run under a USD limit. `askx config price` shows where each rate came from.
 
 ## Safety defaults
 
@@ -206,7 +206,7 @@ Checked on 2026-12-19 on Linux: `task check` and `go test -race ./...` pass. Eve
 
 - Not a sandbox (above).
 - A one-shot CLI profile cannot stream (exit 3). Images and PDFs cannot be sent with `--stream` (exit 2).
-- An external CLI's own tool turns are not seen by askx, so its token estimate can undercount, and its own tools are not under askx's policy.
+- An external CLI's own tool turns are not seen by Askx, so its token estimate can undercount, and its own tools are not under Askx's policy.
 - `--tools code` needs node 18 or later, or bun 1.3.14 or later; without one the call is exit 3.
 - `askx serve` does not serve image or video agents.
 - The Devin provider speaks to an API that is not documented; see [docs/DEVIN.md](docs/DEVIN.md).
@@ -217,7 +217,7 @@ Checked on 2026-12-19 on Linux: `task check` and `go test -race ./...` pass. Eve
 - Local gate: `task check` (`gofmt`, `go vet`, the `SKILL.md` copies in sync, `GOOS=windows` and `GOOS=linux` cross-compiles, tests).
 - Release build, without publishing: `task release:snapshot`.
 - The specification the code follows: [docs/SPEC.md](docs/SPEC.md). Provider notes: [docs/DEVIN.md](docs/DEVIN.md), [docs/FREEHAND.md](docs/FREEHAND.md).
-- Agent skill: [skills/askx/SKILL.md](skills/askx/SKILL.md). The install scripts and `askx init` put it into the coding agents they find (`ASKX_NO_HOSTS=1` stops them), and `askx install` does it again after you add an agent. It teaches them to call an askx agent, create one, and add, list and edit profiles.
+- Agent skill: [skills/askx/SKILL.md](skills/askx/SKILL.md). The install scripts and `askx init` put it into the coding agents they find (`ASKX_NO_HOSTS=1` stops them), and `askx install` does it again after you add an agent. It teaches them to call an Askx agent, create one, and add, list and edit profiles.
 
 ## Documentation
 
@@ -231,7 +231,8 @@ https://muthuishere.github.io/askx/ :
 [Decide about images, audio, video and PDFs](https://muthuishere.github.io/askx/decide-media/) ·
 [Structured output](https://muthuishere.github.io/askx/structured-output/) ·
 [Attachments](https://muthuishere.github.io/askx/attachments/) ·
-[Images and video](https://muthuishere.github.io/askx/media/) ·
+[Make an image](https://muthuishere.github.io/askx/image/) ·
+[Make a video](https://muthuishere.github.io/askx/video/) ·
 [Sessions](https://muthuishere.github.io/askx/sessions/) ·
 [Tools](https://muthuishere.github.io/askx/tools/) ·
 [Policy and approval](https://muthuishere.github.io/askx/policy/) ·

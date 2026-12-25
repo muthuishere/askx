@@ -1,6 +1,6 @@
 ---
 title: CLI and exit codes
-description: Every askx command and flag, the exit codes, the files under ASKX_HOME, the environment variables and every key of askx.yaml with its default.
+description: Every Askx command and flag, the exit codes, the files under ASKX_HOME, the environment variables and every key of askx.yaml with its default.
 ---
 
 This page is the reference. The pages it links to explain each part. `askx help` and `askx help TOPIC` print the same material in the terminal; the topics are `output`, `tools`, `permissions`, `profiles`, `agents`, `composition`, `decide`, `media`, `budget`, `config`, `audit`, `serve` and `exit`.
@@ -29,7 +29,7 @@ This page is the reference. The pages it links to explain each part. `askx help`
 | `askx session approve ID REQUEST_ID`, `decline ID REQUEST_ID [REASON]` | continue a run that stopped for an approval. See [Policy and approval](/askx/policy/) |
 | `askx audit [list \| show RUN_ID] [--json]` | the last run as a tree, the last 20 runs, or one run. See [Audit](/askx/audit/) |
 | `askx serve [--addr A] [--token-env NAME]` | HTTP and MCP on a loopback address, with a bearer token. See [Server and MCP](/askx/serve/) |
-| `askx install`, `askx uninstall` | write, or remove, the askx skill and the exported agents in the hosts it finds. The install scripts and `askx init` do the first one for you (`ASKX_NO_HOSTS=1` stops them) |
+| `askx install`, `askx uninstall` | write, or remove, the Askx skill and the exported agents in the hosts it finds. The install scripts and `askx init` do the first one for you (`ASKX_NO_HOSTS=1` stops them) |
 | `askx help [TOPIC]`, `askx version` | help, and the version |
 
 `profile`, `agent` and `session` print one JSON object on stdout. A failure of `config`, `profile`, `agent`, `session`, `audit` or `serve` prints `{"error":"...","status":"error"}` on stdout and exits with the code; `askx doctor` prints its checks with `"status":"error"`. `config`, `audit`, `decide`, `help` and `version` print text. A call prints what [Output and streaming](/askx/output/) describes.
@@ -96,7 +96,7 @@ Every call ends with one of these, and so does every other command that can fail
 | 9 | `decide`: unsure | `ok` |
 
 - In a shell `if`, `askx decide` is true only for yes. A no, an unsure and every error fall to the `else` branch, and `$?` says which.
-- The turn limit is 10 turns of the tool loop. askx sets none of its own, and no flag or key changes it. A run that reaches it ends with the error `stopped by limit maxTurns before an answer` and keeps the tool calls it made.
+- The turn limit is 10 turns of the tool loop. Askx sets none of its own, and no flag or key changes it. A run that reaches it ends with the error `stopped by limit maxTurns before an answer` and keeps the tool calls it made.
 - A profile's `fallback` list moves to the next profile only after exit 1.
 
 ## Files
@@ -116,13 +116,13 @@ Under `$ASKX_HOME`, which is `~/.config/askx`, or `$XDG_CONFIG_HOME/askx` when t
 | `cache/prices.json` | the price hook cache |
 | `warm/KEY.call` | the variables of the call a warm process of `askx serve` is serving, mode `0600` |
 
-Project agents are `.askx/agents/NAME.md` in the repository. askx finds them by walking up from the working directory (`--workdir`, else the current directory). It reads each `.askx/agents` it meets and stops after the first directory that holds a `.git`, or after the home directory, so a directory above a repository cannot add agents to it. The nearest directory wins for a name, and any project agent wins over a global one. See [Agents](/askx/agents/).
+Project agents are `.askx/agents/NAME.md` in the repository. Askx finds them by walking up from the working directory (`--workdir`, else the current directory). It reads each `.askx/agents` it meets and stops after the first directory that holds a `.git`, or after the home directory, so a directory above a repository cannot add agents to it. The nearest directory wins for a name, and any project agent wins over a global one. See [Agents](/askx/agents/).
 
 ## Environment variables
 
 | Variable | Meaning |
 |---|---|
-| `ASKX_HOME` | the askx home directory |
+| `ASKX_HOME` | the Askx home directory |
 | `XDG_CONFIG_HOME` | when `ASKX_HOME` is not set, the home is `$XDG_CONFIG_HOME/askx` |
 | `ASKX_SERVE_TOKEN` | the variable `askx serve` reads its token from, unless `--token-env` names another |
 | `ASKX_RUN_ID` | the ID of the top run; names the ledger |
@@ -133,14 +133,14 @@ Project agents are `.askx/agents/NAME.md` in the repository. askx finds them by 
 | `ASKX_MAX_IMAGE_MB` | the size limit of one attached image or PDF, in MB. The default is 20. See [Attachments](/askx/attachments/) |
 | `ASKX_FETCH_TIMEOUT_S` | how long to wait for an attachment named by a URL, in seconds. The default is 20 |
 | `ASKX_ALLOW_PRIVATE_URLS` | `1` allows an attachment URL that points to a loopback, private or link-local address |
-| the key variables | named by each profile's `key_env` (`OPENAI_API_KEY` and so on). askx reads the name from `askx.yaml` and the value from the process environment, then `$ASKX_HOME/.env`, then `~/.env`. A decision profile's key is read from the process environment only. A key found in none of them comes from [sec](/askx/profiles/#keys-from-sec) |
+| the key variables | named by each profile's `key_env` (`OPENAI_API_KEY` and so on). Askx reads the name from `askx.yaml` and the value from the process environment, then `$ASKX_HOME/.env`, then `~/.env`. A decision profile's key is read from the process environment only. A key found in none of them comes from [sec](/askx/profiles/#keys-from-sec) |
 | `ASKX_SEC` | `off` never looks for a key in sec |
 
-askx sets `ASKX_RUN_ID`, `ASKX_PARENT_ID`, `ASKX_DEPTH`, `ASKX_APPROVE` and `ASKX_HOME` for every tool it runs and every child process, so a child askx joins the run. A run at the top has none of them. A value that makes no sense, such as a run ID that is not letters, digits, `-` and `_`, is exit 3 naming the variable. See [Composition](/askx/composition/).
+Askx sets `ASKX_RUN_ID`, `ASKX_PARENT_ID`, `ASKX_DEPTH`, `ASKX_APPROVE` and `ASKX_HOME` for every tool it runs and every child process, so a child Askx joins the run. A run at the top has none of them. A value that makes no sense, such as a run ID that is not letters, digits, `-` and `_`, is exit 3 naming the variable. See [Composition](/askx/composition/).
 
 ## `askx.yaml`
 
-`askx config` prints every key with its default filled in; `askx config set KEY VALUE` changes one, with dotted keys such as `budget.tokens`. A key askx does not know is an error that names it. This is what `askx config` prints in a new home, with no `askx.yaml` yet:
+`askx config` prints every key with its default filled in; `askx config set KEY VALUE` changes one, with dotted keys such as `budget.tokens`. A key Askx does not know is an error that names it. This is what `askx config` prints in a new home, with no `askx.yaml` yet:
 
 ```text
 budget:
@@ -178,7 +178,7 @@ decide:
 | `audit.keep_days` | a whole number | `30` | how many days of audit files are kept |
 | `price_hook` | an absolute path, or one that starts with `~/` | none | an executable that prices a model. Run as given, never looked up on `PATH` |
 | `price_ttl` | a duration | `24h` | how long a hook's answer is cached |
-| `default_price` | `{in, out}` | `{in: 0, out: 0}` | USD per 1M tokens. Zero prices nothing, and askx ships no prices |
+| `default_price` | `{in, out}` | `{in: 0, out: 0}` | USD per 1M tokens. Zero prices nothing, and Askx ships no prices |
 | `decide.yes` | a number | `0.8` | a probability at or above this is yes |
 | `decide.no` | a number | `0.2` | a probability at or below this is no. It must be below `decide.yes`, and both are from 0 to 1 |
 | `defaults.text`, `defaults.image`, `defaults.video`, `defaults.decision` | a profile name | none | the profile a call of that type uses when none is named |

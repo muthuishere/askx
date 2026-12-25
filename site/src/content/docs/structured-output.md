@@ -3,7 +3,7 @@ title: Structured output
 description: Validate the model's answer against a JSON Schema with --schema; the parsed value comes back in data.
 ---
 
-`--schema FILE|JSON` makes the final answer a JSON value that matches a JSON Schema. askx tells the model to answer with only that JSON, checks the reply, asks the model to repair a reply that does not match, and puts the parsed value in `data`. The check is the same on every backend.
+`--schema FILE|JSON` makes the final answer a JSON value that matches a JSON Schema. Askx tells the model to answer with only that JSON, checks the reply, asks the model to repair a reply that does not match, and puts the parsed value in `data`. The check is the same on every backend.
 
 ## Use it
 
@@ -48,7 +48,7 @@ A file that cannot be read, or JSON that does not parse, is exit 3 and nothing i
 
 ## Repair
 
-A reply that is not valid JSON, or does not match the schema, is not returned. A reply wrapped in a single markdown code fence is unwrapped first. If it still does not match, askx sends the model the validation error, its previous reply and the schema, and asks again, up to twice. Each attempt is another turn: it counts in `turns` and in the budget.
+A reply that is not valid JSON, or does not match the schema, is not returned. A reply wrapped in a single markdown code fence is unwrapped first. If it still does not match, Askx sends the model the validation error, its previous reply and the schema, and asks again, up to twice. Each attempt is another turn: it counts in `turns` and in the budget.
 
 When the reply is still invalid after the second repair, the call is exit 1. The object has `status` `error`, an empty `answer`, `data` `null`, and `error` says what failed:
 

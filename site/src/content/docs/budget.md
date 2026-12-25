@@ -3,7 +3,7 @@ title: Budget and cost
 description: How a run is limited in tokens and optionally in USD, how the ledger shares one budget across nested calls, how unmetered backends are estimated, and where a price comes from.
 ---
 
-Every run has a budget in tokens: 1,000,000 by default, covering every call nested in it. A limit in USD is optional and off by default. A token count does not move when a provider changes its prices, so tokens come first. askx ships no price table: you give it prices, or a hook that looks them up, and askx does the arithmetic.
+Every run has a budget in tokens: 1,000,000 by default, covering every call nested in it. A limit in USD is optional and off by default. A token count does not move when a provider changes its prices, so tokens come first. Askx ships no price table: you give it prices, or a hook that looks them up, and Askx does the arithmetic.
 
 ## Set a limit
 
@@ -36,7 +36,7 @@ A profile's budget against the config's is the lower of the two, and a flag over
 
 A decision call and each [guard](/askx/policy/#the-guard) check count too.
 
-An estimate is `ceil(bytes / 4)` of everything the turn sent plus everything it received, and a backend is never counted as zero. A run is stopped by an estimate as it is by a count. It is a floor: the framing an adapter wraps around a request, and the prompt a harness adds, are not counted, and when an external CLI runs its own tool turns askx sees only the prompt and the final answer, so the estimate can undercount heavily.
+An estimate is `ceil(bytes / 4)` of everything the turn sent plus everything it received, and a backend is never counted as zero. A run is stopped by an estimate as it is by a count. It is a floor: the framing an adapter wraps around a request, and the prompt a harness adds, are not counted, and when an external CLI runs its own tool turns Askx sees only the prompt and the final answer, so the estimate can undercount heavily.
 
 ```json
 {"status":"ok","answer":"hello from a stand-in command line agent","usage":{"in":1633,"out":10,"cached":0,"total":1643,"estimated":true},"usd":0,"usd_source":"none"}
@@ -78,7 +78,7 @@ What was spent is kept: `usage` in the result (`askx --json`), the line in the l
 |---|---|
 | USD | `USD budget $0.0001 used up: $0.0026 spent` |
 | depth | `depth limit reached: ...`, see [Composition](/askx/composition/) |
-| turns | `stopped by limit maxTurns before an answer`: 10 turns of the tool loop, a limit of the tool loop that askx does not set. The run keeps the calls it made |
+| turns | `stopped by limit maxTurns before an answer`: 10 turns of the tool loop, a limit of the tool loop that Askx does not set. The run keeps the calls it made |
 
 A generation is different. There must be room before one starts, and one that ends over a limit is delivered (written to `-o`, or handed to the model) and stops the run with exit 4, because throwing away a file that was paid for would be paying twice.
 
@@ -103,7 +103,7 @@ The rate for a call comes from the first of these that has one:
 | 4 | `default_price` in `askx.yaml` (ships as zeros, so it prices nothing until you set it) | `default` |
 | | none of them | `none`, with `usd: 0` |
 
-A reported cost is read from the reply of a call that is not streamed, on the OpenAI wire (the `usage.cost` field some gateways add). A streamed call and the Anthropic wire show askx no cost, so they are priced from rates. A call that mixes sources has the `usd_source` of the last turn that was priced, and `usd` is the sum.
+A reported cost is read from the reply of a call that is not streamed, on the OpenAI wire (the `usage.cost` field some gateways add). A streamed call and the Anthropic wire show Askx no cost, so they are priced from rates. A call that mixes sources has the `usd_source` of the last turn that was priced, and `usd` is the sum.
 
 A turn costs `(in - cached) x in-rate + cached x cached-rate + out x out-rate`, per 1M tokens. `cached` defaults to the `in` rate, and cache writes count as input. Image and video use `unit`, USD per image or per second.
 
@@ -146,7 +146,7 @@ case "$req" in
 esac
 ```
 
-An answer is cached per provider, model and type in `$ASKX_HOME/cache/prices.json` for `price_ttl` (24 hours by default), so the hook runs once per model and not once per call. An answer of all zeros is cached and is not a price, so the next step applies. When the hook fails (an error, the timeout, bad output), askx uses the last cached answer if there is one, and otherwise falls through to the profile's price. The failure is not cached, so the next call asks again and can wait up to the timeout, and it is written to the audit record:
+An answer is cached per provider, model and type in `$ASKX_HOME/cache/prices.json` for `price_ttl` (24 hours by default), so the hook runs once per model and not once per call. An answer of all zeros is cached and is not a price, so the next step applies. When the hook fails (an error, the timeout, bad output), Askx uses the last cached answer if there is one, and otherwise falls through to the profile's price. The failure is not cached, so the next call asks again and can wait up to the timeout, and it is written to the audit record:
 
 ```text
    warning price hook failed (exit status 1: oops)

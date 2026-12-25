@@ -1,9 +1,9 @@
 ---
 title: Tools and MCP
-description: The four --tools modes and what each gives the model, the profile's MCP servers and skills, and the askx skill.
+description: The four --tools modes and what each gives the model, the profile's MCP servers and skills, and the Askx skill.
 ---
 
-`--tools` sets what the model can use while it works on a call. The tools are askx's own: askx runs them, so the [policy](/askx/policy/), the [budget](/askx/budget/) and the [audit record](/askx/audit/) cover each call, whichever provider answers.
+`--tools` sets what the model can use while it works on a call. The tools are Askx's own: Askx runs them, so the [policy](/askx/policy/), the [budget](/askx/budget/) and the [audit record](/askx/audit/) cover each call, whichever provider answers.
 
 ## The four modes
 
@@ -23,10 +23,10 @@ askx --tools code "count the lines in every .go file"
 
 - The model calls a tool only when the task needs it.
 - `code` runs the script with `node` or `bun`. One of them has to be on `PATH`; without one the call is exit 3.
-- Relative paths, and the working directory of `bash`, are the workdir: where askx runs, or `--workdir DIR`.
+- Relative paths, and the working directory of `bash`, are the workdir: where Askx runs, or `--workdir DIR`.
 - An image, video or decision call has no tools. It accepts `--tools` and ignores it.
 - A `standard` or `code` call may also be offered `generate_image` and `generate_video`: see [Images and video](/askx/media/). A `freehand` call is not, and a profile's `mcp` and `skills` are not loaded under it.
-- ToolNexus's `question` builtin is not offered: a headless call has nobody to answer it, and askx answers only the approval requests it raises itself.
+- ToolNexus's `question` builtin is not offered: a headless call has nobody to answer it, and Askx answers only the approval requests it raises itself.
 
 Every mode goes through the same policy. In `code` mode each `ops.NAME` call is checked as a call of its own, the deny list included. A call made inside a script cannot be paused, so under `--approve ask` it is denied rather than asked about ([Policy and approval](/askx/policy/)).
 
@@ -63,7 +63,7 @@ profiles:
     skills: [/home/you/skills]   # folders of skills
 ```
 
-Write the full path in `askx.yaml`: askx does not expand `~` there, and a file that is not found is exit 3 for `mcp`. On the command line the shell expands it, so `askx profile add claude ... --mcp ~/mcp.json --skills ~/skills` stores the full path.
+Write the full path in `askx.yaml`: Askx does not expand `~` there, and a file that is not found is exit 3 for `mcp`. On the command line the shell expands it, so `askx profile add claude ... --mcp ~/mcp.json --skills ~/skills` stores the full path.
 
 **MCP.** `mcp` is the path to a file in the usual format:
 
@@ -72,14 +72,14 @@ Write the full path in `askx.yaml`: askx does not expand `~` there, and a file t
 ```
 
 - Each tool of a server reaches the model as `SERVER_TOOL`: the tool `word_count` of the server `demo` is `demo_word_count`, and it is listed under that name in `tool_calls`.
-- `${VAR}` in `command`, `args`, `env`, `url` and `cwd` is filled from askx's environment, so the file can hold names and no secret.
-- A server that askx starts as a process is given the variables of the run (`ASKX_RUN_ID` and the rest, see [Composition](/askx/composition/)), so a server that starts askx belongs to the run.
+- `${VAR}` in `command`, `args`, `env`, `url` and `cwd` is filled from Askx's environment, so the file can hold names and no secret.
+- A server that Askx starts as a process is given the variables of the run (`ASKX_RUN_ID` and the rest, see [Composition](/askx/composition/)), so a server that starts Askx belongs to the run.
 
 **Skills.** Each entry of `skills` is a folder holding skills, one folder to a skill, each with a `SKILL.md` whose frontmatter gives a `name` and a `description`. The system prompt lists every skill by name and description; the model loads the text of one with the `skill` tool when a task matches.
 
 Both need tools: `--tools none` gives the model neither. They are for text profiles only.
 
-## The askx skill
+## The Askx skill
 
 Every run that has tools is given one more skill, `askx`. It costs one line in the system prompt until the model needs it. Under `freehand` there is no skill tool, so the line itself tells the model to run `askx help composition` and `askx agent list` with `bash`. When the model loads it, it reads how to call another model or an agent through the shell, `askx @reviewer "check this diff"`, what the exit codes mean, and the rules for a call made inside a run. What it loads ends with the agents visible from the workdir, one line each from the agent's `description`; past 30 agents it says to run `askx agent list`.
 
@@ -87,6 +87,6 @@ Every run that has tools is given one more skill, `askx`. It costs one line in t
 
 ## Agent programs as providers
 
-A `cli` or `acp` provider is an agent program. askx still offers it the tools above and runs them, but the program may also use tools of its own that askx does not see: an ACP session starts in bypass, and for a CLI that runs its own tool turns askx sees only the prompt and the final answer. See [Policy and approval](/askx/policy/) and [Budget and cost](/askx/budget/). `--tools freehand` is the harness described above; `freehand-acp` and `freehand-cli` are providers that run the FreeHand program itself.
+A `cli` or `acp` provider is an agent program. Askx still offers it the tools above and runs them, but the program may also use tools of its own that Askx does not see: an ACP session starts in bypass, and for a CLI that runs its own tool turns Askx sees only the prompt and the final answer. See [Policy and approval](/askx/policy/) and [Budget and cost](/askx/budget/). `--tools freehand` is the harness described above; `freehand-acp` and `freehand-cli` are providers that run the FreeHand program itself.
 
 Checked on 2026-12-19 against scripted local endpoints and a local stand-in MCP server, with no hosted provider: the tool list each mode sends, the precedence above, and the MCP tool names. Tests: `TestS6_Tools_*`, `TestS7_Skill_*`.

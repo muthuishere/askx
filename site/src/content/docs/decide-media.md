@@ -38,7 +38,7 @@ askx decide "is there a person?" -f https://example.com/door.jpg
 askx decide "is this speech?" -f audio/mp3:https://example.com/stream
 ```
 
-Google fetches the address, not askx. The type comes from the extension; put it in front, as in the last line, when there is none. A YouTube address is a video. A page or a file Google cannot fetch is exit 1. In `--pick`, `--rank` and the lines of `--filter` a URL is only its text: give it with `-f` to have it looked at. `askx serve` takes no URL.
+Google fetches the address, not Askx. The type comes from the extension; put it in front, as in the last line, when there is none. A YouTube address is a video. A page or a file Google cannot fetch is exit 1. In `--pick`, `--rank` and the lines of `--filter` a URL is only its text: give it with `-f` to have it looked at. `askx serve` takes no URL.
 
 ## Types and limits
 
@@ -65,7 +65,7 @@ A `fallback` is for a provider that fails, so it is not tried here. Name a profi
 
 ## Privacy
 
-The bytes go to the provider as they are: askx does not blur, cut or redact a file. Google says that content sent on its free tier may be used to improve its products, and content on the paid tier is not. The audit log never holds the bytes; with `audit.content: true` it holds a marker such as `[attachment: shot.png (image/png, 73 bytes)]`, and a URL without its query.
+The bytes go to the provider as they are: Askx does not blur, cut or redact a file. Google says that content sent on its free tier may be used to improve its products, and content on the paid tier is not. The audit log never holds the bytes; with `audit.content: true` it holds a marker such as `[attachment: shot.png (image/png, 73 bytes)]`, and a URL without its query.
 
 ## From Go
 

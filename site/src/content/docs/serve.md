@@ -1,11 +1,11 @@
 ---
 title: Server and MCP
-description: Run askx as an HTTP and MCP server on a loopback address with a bearer token, and what a request may and may not do.
+description: Run Askx as an HTTP and MCP server on a loopback address with a bearer token, and what a request may and may not do.
 ---
 
 `askx serve` makes the call that the command line makes available over HTTP, and offers every agent as an MCP tool. It runs in the foreground, listens on a loopback address, and requires a bearer token on every request.
 
-The replies on this page were produced on 2026-12-19 by the askx binary against a local test server that returns a fixed reply. The model's text is an example; IDs and timings are different on every run.
+The replies on this page were produced on 2026-12-19 by the Askx binary against a local test server that returns a fixed reply. The model's text is an example; IDs and timings are different on every run.
 
 ## Start it
 
@@ -24,7 +24,7 @@ askx serve: listening on http://127.0.0.1:7711 (bearer token from $ASKX_SERVE_TO
 | `--token-env NAME` | `ASKX_SERVE_TOKEN` | the variable that holds the token |
 
 - **The token is always required**, on a loopback address too. With no token set, `askx serve` prints a JSON error on stdout and exits 3, naming the variable. You choose the secret; `openssl rand -hex 24` is one way.
-- askx removes the variable from its own environment as soon as it has read it and prints it nowhere, so a tool that a call starts cannot read it with `env`.
+- Askx removes the variable from its own environment as soon as it has read it and prints it nowhere, so a tool that a call starts cannot read it with `env`.
 - The banner goes to stderr. Nothing goes to stdout while the server runs. A usage error is exit 2, a config that does not load or a missing token is exit 3, and an address that cannot be listened on is exit 5, each as JSON on stdout.
 - The config is read when the server starts and again for each request, so a profile, an agent or a budget you change while it runs is what the next call has.
 - The server runs in the foreground only. Run it under whatever keeps a process up for you, such as a service manager or a terminal multiplexer.
@@ -128,12 +128,12 @@ The HTTP status says the request was understood. The object says how the call en
 | HTTP | When |
 |---|---|
 | 200 | the call was made, whatever its exit code. The object has `status` and `exit_code` |
-| 400 | a body askx cannot read: empty, not JSON, a field the route does not take, or more than one value |
+| 400 | a body Askx cannot read: empty, not JSON, a field the route does not take, or more than one value |
 | 401 | the token is missing or wrong |
 | 404, 405 | a route or a method that is not served. `GET /mcp` is 405 |
 | 413 | a body over 1 MiB. Files are named in the request, not sent |
 
-A field askx does not know is 400, so a misspelt `budget` is not a call with no budget:
+A field Askx does not know is 400, so a misspelt `budget` is not a call with no budget:
 
 ```bash
 curl -sS -i http://127.0.0.1:7711/v1/ask \
@@ -243,10 +243,10 @@ An MCP client needs the URL, `http://127.0.0.1:7711/mcp`, and the header `Author
 
 A session of an ACP agent, or of a CLI profile that streams `stream-json`, keeps one process warm between calls, so the next call on that session does not start it again.
 
-- There is one process for each askx session. The calls of a session take turns on its process.
+- There is one process for each Askx session. The calls of a session take turns on its process.
 - It is closed after 10 minutes with no call, when a call on it fails or is cancelled, and when the server stops.
 - A call with no `session` starts its own process, as on the command line.
-- The process is started before the call it serves, so askx gives it `ASKX_HOME` and `ASKX_CALL_FILE`: a file the server rewrites with the variables of each call before the call starts and removes when it ends. What the process runs through a shell belongs to the run of the call it is serving (see [Composition](/askx/composition/)).
+- The process is started before the call it serves, so Askx gives it `ASKX_HOME` and `ASKX_CALL_FILE`: a file the server rewrites with the variables of each call before the call starts and removes when it ends. What the process runs through a shell belongs to the run of the call it is serving (see [Composition](/askx/composition/)).
 - A change to the profile or to the session starts a new process, and the old one closes when it has been idle.
 
 Checked on 2026-12-19 against scripted local endpoints (no hosted provider): the routes, the token, what a request may and may not do, MCP and the warm sessions (`TestS11_Serve_*`, `TestS11_MCP_*`, `TestS11_Warm_*`).
