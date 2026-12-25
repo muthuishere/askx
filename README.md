@@ -178,7 +178,7 @@ export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)
 askx serve --chat    # then open http://127.0.0.1:7711/chat/ and sign in with the token
 ```
 
-Talk to your agents and profiles from a browser: streamed answers and steps, conversations you can reopen, stop, and approve or decline when `approve: ask` is set. A run goes on when the page is closed. It works in the folder the server was started in and is off without `--chat`. See [Server](https://muthuishere.github.io/askx/serve/#chat-page).
+Talk to your agents and profiles from a browser: streamed answers and steps, the files a run made, another agent for the next message, conversations you can reopen, stop, and approve or decline when `approve: ask` is set. A run goes on when the page is closed. It works in the folder the server was started in and is off without `--chat`. See [Server](https://muthuishere.github.io/askx/serve/#chat-page).
 
 The markdown renderer of the page is copied from [Klark](https://github.com/muthuishere/klark) under Apache-2.0; its licence is in [internal/askx/chatmd/LICENSE](internal/askx/chatmd/LICENSE).
 

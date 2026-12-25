@@ -1311,8 +1311,21 @@ starts deletes the ledgers that nothing has written to for `audit.keep_days` day
  "usage":{"in":3465,"out":33,"cached":1738,"total":3498,"estimated":false},
  "usd":0.0112,"usd_source":"profile",
  "tool_calls":[{"name":"bash","ok":true,"decision":"allow","command":"wc -l < notes.txt"}],
- "pending":null,"exit_code":0}
+ "pending":null,"exit_code":0,"files_unsure":[]}
 ```
+
+`files` are the files the run made or changed, relative to the working directory: what a file tool
+wrote, `-o`, a generation, and what a command made. A command does not say what it writes, so after
+a run that used a tool other than a file tool, or that went to a CLI or ACP agent with tools of its
+own, askx looks once at the working directory. A file is the run's own when it changed while one of
+its commands ran and that command, its output or the answer names it. For an agent with its own
+tools the whole run counts as the command and the answer must name the file. A name in the answer
+counts only when no other run of the same process was at work in that directory. Every other file
+that changed during the run is in `files_unsure`: another run, an editor or a silent script may have
+made it. The look stops after 2 seconds or 100,000 entries, and each list holds at most 100 files; a
+limit that was met is a warning in the audit record. Hidden files and directories, `node_modules`
+and `$ASKX_HOME` are skipped, links are not followed, and in a home directory only its own files are
+looked at. What the members of a council made counts too.
 
 A failed call adds `"error":"..."`, the reason in one line. A `tool_calls` entry may also carry
 `reason` (why a call was denied), `path` (the file a file tool changed) and `error` (what a
@@ -1482,11 +1495,26 @@ offered.
 - **Runs** belong to the server and go on when the page closes; a page that returns gets what
   changed. One run at a time in a conversation. Stopping the server stops its runs, and they are
   marked as interrupted. A run is the call of `/v1/ask` with the same policy, budget and audit.
-- **Branching** copies the turns up to an answer, their images and the askx session up to there into
-  a new conversation, for the same agent or another. A council can be neither end of it.
+- **Agents.** Each message may name who answers it. An agent with a memory goes on with the
+  conversation from there, and what it stored is put in the form its API takes. A council and an
+  image or video agent keep no memory: they answer that one message, and nobody after them sees it.
+  Decision agents are not offered.
+- **Branching** copies the turns up to an answer, their files and the askx session up to there into
+  a new conversation, which whoever gave that answer goes on with.
+- **Images and videos.** A message to an image or video agent or profile, and `/image`, is the direct
+  call of section 3 with the same budget and audit. The server names the file.
+- **Files.** An answer shows `files`; `files_unsure` is behind a closed line. A file is served by an
+  ID and only from the conversation that lists it, with byte ranges, and its type is read from its
+  first bytes. Images, video, audio and PDF are shown. SVG is shown only inside `<img>`: its own
+  address is a download under `default-src 'none'; sandbox`. Everything else, HTML included, is only a
+  download, with the start of a text shown as text. Links are resolved, and a file outside the
+  working directory (or `$ASKX_HOME/media`) is not listed. Files are copied into the conversation up
+  to 64 MB each and 200 MB a run. A larger one, one that looks like it holds a secret and one of
+  `files_unsure` is left where it is and served from there while it has not changed. A file that
+  looks like it holds a secret has no preview. At most 40 files of a run are shown.
 - **Approval.** With `approve: ask` a run waits as in section 9 and the page shows the tool and its
   arguments; an answer runs that one call. The page cannot change the approval mode.
-- **Records.** `$ASKX_HOME/chats/ID/chat.json` (0600), with the images made; the memory is the askx
+- **Records.** `$ASKX_HOME/chats/ID/chat.json` (0600), with the files made; the memory is the askx
   session `chat-ID`. One server with `--chat` at a time for an `ASKX_HOME`.
 - **Untrusted text.** Answers are markdown rendered by the server with no raw HTML and no remote
   image, under a Content-Security-Policy that allows no inline script.

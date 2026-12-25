@@ -79,7 +79,8 @@ askx --json "summarize this" -f notes.md | jq .
 | `status` | `ok`, `error`, `incomplete`, `denied` or `pending` (next table) |
 | `answer` | the text that plain mode prints. Empty for an image or video call, and when `-o` wrote the answer to a file |
 | `data` | with `--schema`, the parsed answer; for `askx decide`, the decision (below); otherwise `null` |
-| `files` | the paths written: the `-o` file, files a file tool changed, files a model's `generate_*` call made |
+| `files` | the paths written: the `-o` file, files a file tool changed, files a model's `generate_*` call made, and files a command made. A command's file counts when it changed while the command ran and the command, its output or the answer names it |
+| `files_unsure` | other files that changed in the working directory during the run. Another run, an editor or a script that does not name its files may have made them |
 | `type` | `text`, `image`, `video` or `decision` |
 | `agent` | the agent named with `@AGENT`, or `""` |
 | `profile`, `model` | the profile and the model that answered |

@@ -51,7 +51,9 @@ OUTPUT
      "model":"...","session":"","run_id":"...","call_id":"...","turns":2,"duration_ms":2020,
      "usage":{"in":3465,"out":33,"cached":1738,"total":3498,"estimated":false},
      "usd":0,"usd_source":"none","tool_calls":[{"name":"bash","ok":true,"decision":"allow"}],
-     "pending":null,"exit_code":0}
+     "pending":null,"exit_code":0,"files_unsure":[]}
+  files are what the run made or changed, also by a command that names the file. files_unsure are
+  other files that changed in the folder meanwhile, which something else may have made.
   status is ok, error, incomplete, denied or pending; on failure "error" says why. A pending run
   (exit 7, waiting for approval) prints this object even without --json, with the request in pending.
   usage.in counts the cached part on both wires; usage.total is in plus out.
@@ -327,11 +329,12 @@ SERVE
   between calls. It is closed after 10 minutes idle, when a call on it fails or is cancelled, and
   when the server stops. Its calls belong to the run of the call it is serving (ASKX_CALL_FILE, see
   COMPOSITION).
-  Image and video agents are not served. Every request is audited like a call from the shell.
+  Image and video agents are served only on the chat page. Every request is audited like a call from the shell.
   --chat adds a chat page at http://127.0.0.1:7711/chat/. Sign in with the token, which must be at
   least 20 characters; a sign-in ends after 30 days, on Sign out, or when the server stops. Runs
   belong to the server, so one goes on when the page is closed. With approve: ask, a run that needs
   an approval waits and the page asks. The folder is the one the server was started in.
+  The page shows the files a run made, and any message can go to another agent.
   Conversations are kept in $ASKX_HOME/chats/, prompts and answers included, until you delete them.
   --origin https://NAME (repeatable) is an https address the page is also opened at, through a proxy
   of yours that ends TLS. Any other address is refused. Without --chat there is no page.
