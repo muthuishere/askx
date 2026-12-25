@@ -258,7 +258,7 @@ Open `http://127.0.0.1:7711/chat/` and sign in with the token, which must be at 
 - **Approvals.** With `askx config set approve ask`, a run that needs an approval waits, and the page shows the tool and what it wants to do, to approve or decline. With the default, `deny`, such a call is refused and the page says so. The page cannot change this setting.
 - **Commands.** Type `/`: `/new`, `/agent`, `/image`, `/undo`, `/rename`, `/cost`, `/help`.
 - **Not every profile streams.** The answer of a coding CLI arrives in one piece. A [council](/askx/council/) shows its members' turns when it has finished, and does not remember earlier messages.
-- **An ACP agent runs without asking**, under its own rules. The page marks it.
+- **An ACP agent runs without asking**, under its own rules. The page marks it. It cannot wait for an approval either: a call to one of Askx's own tools that needs one is refused.
 
 ### What is stored
 
