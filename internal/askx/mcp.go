@@ -6,6 +6,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	tn "github.com/muthuishere/toolnexus/golang"
 )
 
 var envRefFull = regexp.MustCompile("\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}")
@@ -63,6 +65,18 @@ func loadMcpExpanded(path string) (map[string]any, error) {
 		}
 	}
 	return doc, nil
+}
+
+// checkMcpFile reads an MCP config as a call does, without starting or reaching any server.
+func checkMcpFile(path string) error {
+	doc, err := loadMcpExpanded(path)
+	if err != nil {
+		return err
+	}
+	if _, err := tn.ParseMcpConfig(doc); err != nil {
+		return fmt.Errorf("mcp config %s: %v", path, err)
+	}
+	return nil
 }
 
 // withCallEnv gives every local (stdio) server of an MCP config the variables of the call, as

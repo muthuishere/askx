@@ -448,8 +448,11 @@ func checkProfile(ctx context.Context, name string, p *Profile, lookup func(stri
 			key(p.KeyEnv, lookup(p.KeyEnv) != "")
 		}
 		if p.MCP != "" {
-			if _, err := os.Stat(expandPath(p.MCP, lookup)); err != nil {
+			path := expandPath(p.MCP, lookup)
+			if _, err := os.Stat(path); err != nil {
 				problem(fmt.Sprintf("mcp %q not found", p.MCP), fmt.Sprintf("create %s or update mcp", p.MCP))
+			} else if err := checkMcpFile(path); err != nil { // a call with this profile is refused too
+				problem(err.Error(), fmt.Sprintf("correct %s", p.MCP))
 			}
 		}
 		for _, sd := range p.Skills {
