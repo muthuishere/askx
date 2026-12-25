@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -71,20 +73,32 @@ func localOrigin(origin string) bool {
 	return strings.EqualFold(u.Hostname(), "localhost") || ip != nil && ip.IsLoopback()
 }
 
+// versionProblem says why a request that names this protocol version is not served, or nothing. A
+// client that names none is one from before the header, and is served. The code of the answer is a
+// plain -32600 on purpose: the version error of 2026-07-28 tells a client not to fall back to
+// initialize, and every version served here starts with it.
+func versionProblem(v string) string {
+	if v == "" || mcpVersions[v] {
+		return ""
+	}
+	served := slices.Sorted(maps.Keys(mcpVersions))
+	slices.Reverse(served)
+	return fmt.Sprintf("MCP-Protocol-Version %q is not served: start with initialize and use one of %s", v, strings.Join(served, ", "))
+}
+
+// isInitialize: initialize is where a version is agreed, so it is answered whatever the header says.
+func isInitialize(q rpcRequest) bool { return q.Method == "initialize" }
+
 func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	if !localOrigin(r.Header.Get("Origin")) {
 		writeJSON(w, http.StatusForbidden, rpcFail(nil, rpcInvalidRequest, "a request from another origin is not served"))
-		return
-	}
-	// A client that names no version is one from before the header, and is served.
-	if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !mcpVersions[v] {
-		writeJSON(w, http.StatusBadRequest, rpcFail(nil, rpcInvalidRequest, "MCP-Protocol-Version %q is not served: use the version initialize answers with", v))
 		return
 	}
 	b, ok := readBody(w, r)
 	if !ok {
 		return
 	}
+	badVersion := versionProblem(r.Header.Get("MCP-Protocol-Version"))
 	t := bytes.TrimSpace(b)
 	if len(t) > 0 && t[0] == '[' { // a batch
 		var reqs []rpcRequest
@@ -92,8 +106,18 @@ func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, rpcFail(nil, rpcParse, "not a JSON-RPC batch"))
 			return
 		}
+		if badVersion != "" && !slices.ContainsFunc(reqs, isInitialize) {
+			writeJSON(w, http.StatusBadRequest, rpcFail(nil, rpcInvalidRequest, "%s", badVersion))
+			return
+		}
 		resps := []*rpcResponse{}
 		for _, q := range reqs {
+			if badVersion != "" && !isInitialize(q) { // initialize is answered, what came with it is not run
+				if q.Method != "" && len(q.ID) > 0 {
+					resps = append(resps, rpcFail(q.ID, rpcInvalidRequest, "%s", badVersion))
+				}
+				continue
+			}
 			if resp := s.rpc(r.Context(), q); resp != nil {
 				resps = append(resps, resp)
 			}
@@ -108,6 +132,10 @@ func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	var q rpcRequest
 	if err := json.Unmarshal(t, &q); err != nil {
 		writeJSON(w, http.StatusBadRequest, rpcFail(nil, rpcParse, "not JSON-RPC: %v", err))
+		return
+	}
+	if badVersion != "" && !isInitialize(q) {
+		writeJSON(w, http.StatusBadRequest, rpcFail(q.ID, rpcInvalidRequest, "%s", badVersion))
 		return
 	}
 	resp := s.rpc(r.Context(), q)
