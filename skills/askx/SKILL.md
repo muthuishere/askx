@@ -73,7 +73,8 @@ side, then take turns replying to each other, and one model settles it:
    nothing, say so and ask; do not put in another. If they named nobody, use `@council` when it is
    listed, else pick two or three text profiles of different makers and say which.
 2. **What.** Members see only the prompt and the files, not your conversation, and have no tools. Put
-   the question, the facts and the constraints in the prompt, and attach files with `-f`.
+   the question, the facts and the constraints in the prompt, and attach files with `-f`. Ask them
+   to say when they change their mind. Do not call the options A and B: members have those names.
 3. **Role.** To give a member a side ("one argues for a rewrite"), call an agent that holds it, or
    create one (below).
 4. **Time and cost.** 3 members and 2 rounds are 7 calls and can take a few minutes: give the shell
