@@ -955,7 +955,7 @@ askx session rewind ID --turn T [--yes] | drop ID --id T [--id T] [--yes]
 askx session branch ID NEW_ID [--to T] | backups ID | restore ID [--backup NAME]
 askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
 askx audit [list | show RUN_ID] [--json]
-askx serve [--addr A] [--token-env NAME]
+askx serve [--addr A] [--token-env NAME] [--chat [--origin URL]...]
 askx uninstall                        take the skill and exported agents out of the hosts
 ```
 
@@ -1423,7 +1423,7 @@ not a price, so the next step applies. A failure is not cached.
 ### 16.12 `askx serve`
 
 ```
-askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN]
+askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN] [--chat [--origin URL]...]
 POST /v1/ask      body: {"prompt","agent","profile","files","schema","tools","budget","session","stream"}
                   reply: the object in 16.8; with "stream":true, NDJSON
 POST /v1/decide   body: {"prompt","files","pick","rank","filter"}
@@ -1468,6 +1468,27 @@ text agent, and `pick`, `rank` and `filter` for a decision agent. A call is the 
 8 and 9 is `isError: true` with the error as its text and, for a run that is waiting for an
 approval, the request and the two commands that answer it. Image and video agents are not
 offered.
+
+`--chat` adds a chat page at `/chat/`, off by default. Without it nothing under `/chat` exists.
+
+- **Sign-in.** The page's files are public; every route under `/chat/api/` but the sign-in needs one.
+  The token is exchanged for a random ID in a cookie (HttpOnly, SameSite=Strict, path
+  `/chat/api/`, Secure over https), kept by the server as a hash in memory for 30 days, until sign
+  out or until the server stops. The bearer token does not open these routes and the cookie opens
+  no other. A token shorter than 20 characters is exit 3.
+- **Addresses.** Host must be a loopback name or an `--origin`, and a POST must have the matching
+  Origin and `application/json`; else 403 or 415. `--origin` must be https unless it is loopback.
+  `--chat` on an address that is not loopback needs one (exit 2).
+- **Runs** belong to the server and go on when the page closes; a page that returns gets what
+  changed. One run at a time in a conversation. Stopping the server stops its runs, and they are
+  marked as interrupted. A run is the call of `/v1/ask` with the same policy, budget and audit.
+- **Approval.** With `approve: ask` a run waits as in section 9 and the page shows the tool and its
+  arguments; an answer runs that one call. The page cannot change the approval mode.
+- **Records.** `$ASKX_HOME/chats/ID/chat.json` (0600), with the images made; the memory is the askx
+  session `chat-ID`. One server with `--chat` at a time for an `ASKX_HOME`.
+- **Untrusted text.** Answers are markdown rendered by the server with no raw HTML and no remote
+  image, under a Content-Security-Policy that allows no inline script.
+- A CLI profile's answer arrives in one piece, and a council has no memory between messages.
 
 `askx warm` is removed. The server keeps ACP and `stream-json` CLI sessions warm (sections 11
 and 14, and 16.5 for how their calls are told which run they belong to).

@@ -19,6 +19,7 @@ USAGE
   askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
   askx audit [list | show RUN_ID] [--json]   the last run as a tree; the last 20 runs; one run
   askx serve [--addr A] [--token-env NAME]   HTTP and MCP on a loopback address, with a bearer token
+  askx serve --chat [--origin URL]           the same, with a chat page for a browser at /chat/
   askx uninstall                         take the skill and the agents out of the coding agents
   askx help [TOPIC] | version
   topics: output tools permissions profiles agents council composition decide media budget config audit serve exit
@@ -327,6 +328,13 @@ SERVE
   when the server stops. Its calls belong to the run of the call it is serving (ASKX_CALL_FILE, see
   COMPOSITION).
   Image and video agents are not served. Every request is audited like a call from the shell.
+  --chat adds a chat page at http://127.0.0.1:7711/chat/. Sign in with the token, which must be at
+  least 20 characters; a sign-in ends after 30 days, on Sign out, or when the server stops. Runs
+  belong to the server, so one goes on when the page is closed. With approve: ask, a run that needs
+  an approval waits and the page asks. The folder is the one the server was started in.
+  Conversations are kept in $ASKX_HOME/chats/, prompts and answers included, until you delete them.
+  --origin https://NAME (repeatable) is an https address the page is also opened at, through a proxy
+  of yours that ends TLS. Any other address is refused. Without --chat there is no page.
 
 EXIT
   0 ok   1 model, endpoint or tool failure   2 bad flags or no input   3 config or profile problem
