@@ -1,7 +1,7 @@
 {
   "name": "@muthuishere/askx",
   "version": "0.3.0",
-  "description": "Askx lets your coding agent use other agents and other models. One call in, one result out, with a budget, a policy and an audit record.",
+  "description": "One command for the AI models you already have: text, images, video and yes or no decisions, from your terminal, a script or your coding agent.",
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -6,7 +6,9 @@
 
 Askx by Muthuishere is open source (MIT).
 
-**Like ffmpeg, but for AI models: one command for the models you already have.** Text, images, video, and yes or no decisions. Create an agent once and call it from Claude Code, Codex, OpenCode or a script. One call in, one result out, with a budget, a policy and an audit record. The same call works from a terminal, cron, CI, another agent's shell, a server and a Go program.
+**One command for the AI models you already have.** Ask for text, an image, a video, or a yes or no. Call it from your terminal, a script or your coding agent.
+
+Create an agent once and call it from Claude Code, Codex, OpenCode or a script. One call in, one result out, with a budget, a policy and an audit record. The same call works from a terminal, cron, CI, another agent's shell, a server and a Go program.
 
 ```sh
 askx "summarize this" -f notes.md                       # a direct call, to the default text profile
@@ -16,7 +18,7 @@ askx @reviewer "check this diff"                        # an agent
 askx decide "does this log show a failure?" -f ci.log   # yes, no or unsure, as the exit code
 ```
 
-**What it is not:** Askx runs no model itself. It calls the ones you have, and your provider or plan may charge for them. It is not a sandbox, and when a call goes to another agent's CLI, Askx sees the prompt and the answer, not the tools that CLI uses on its own. [All limitations](https://muthuishere.github.io/askx/limitations/). Askx is not related to the FFmpeg project.
+**Good to know:** Askx runs no model itself, so your provider or plan may charge for a call. It is not a sandbox. When a call goes to another agent's CLI, Askx sees the prompt and the answer, not the tools that CLI uses on its own. [All limitations](https://muthuishere.github.io/askx/limitations/).
 
 Built on [ToolNexus](https://github.com/muthuishere/toolnexus) v0.32.0. One static `CGO_ENABLED=0` binary for macOS and Linux; Windows builds are cross-compiled; the installer and basic commands have been run there, the tests have not.
 
