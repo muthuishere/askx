@@ -68,7 +68,8 @@ askx --json "summarize this" -f notes.md | jq .
   "usd_source": "none",
   "tool_calls": [],
   "pending": null,
-  "exit_code": 0
+  "exit_code": 0,
+  "files_unsure": []
 }
 ```
 
@@ -201,7 +202,7 @@ askx --stream "count the lines in notes.md"
 {"type":"text","delta":" has"}
 {"type":"text","delta":" 3"}
 {"type":"text","delta":" lines."}
-{"type":"done","result":{"status":"ok","answer":"The file has 3 lines.","data":null,"files":[],"type":"text","agent":"","profile":"local","model":"test-model","session":"","run_id":"d1661e9d804bb79e","call_id":"bcf97287775f758f","turns":2,"duration_ms":51,"usage":{"in":240,"out":36,"cached":0,"total":276,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[{"name":"bash","ok":true,"decision":"allow","command":"wc -l notes.md"}],"pending":null,"exit_code":0}}
+{"type":"done","result":{"status":"ok","answer":"The file has 3 lines.","data":null,"files":[],"type":"text","agent":"","profile":"local","model":"test-model","session":"","run_id":"d1661e9d804bb79e","call_id":"bcf97287775f758f","turns":2,"duration_ms":51,"usage":{"in":240,"out":36,"cached":0,"total":276,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[{"name":"bash","ok":true,"decision":"allow","command":"wc -l notes.md"}],"pending":null,"exit_code":0,"files_unsure":[]}}
 ```
 
 | `type` | Other keys | Meaning |

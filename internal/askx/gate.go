@@ -330,14 +330,14 @@ func (r *run) putToResolver(ctx context.Context, view *PendingRequest) (ok bool,
 // settle records how a request was answered: in the audit record, and, for a call that will not
 // run, as the call.
 func (r *run) settle(ac *askedCall, answer, by, reason string) {
+	if answer == answerApproved {
+		r.toolBegan(ac.tool, ac.callID) // it starts now, not when it was asked about
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	ac.answer, ac.by = answer, by
 	r.approvals = append(r.approvals, Approval{ID: ac.req.ID, Answer: answer, By: by})
 	if answer == answerApproved {
-		if r.made.began != nil {
-			r.made.began[ac.callID] = time.Now() // it starts now, not when it was asked about
-		}
 		return // the after-tool hook records the call, with its result
 	}
 	te := ToolCall{Name: ac.tool, Decision: actAsk, Reason: answer, Path: argPath(ac.args)}

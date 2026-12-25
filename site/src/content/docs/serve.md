@@ -88,7 +88,7 @@ curl -sS http://127.0.0.1:7711/v1/ask \
 ```
 
 ```json
-{"status":"ok","answer":"The notes list three tasks: write the spec, build the command and publish the docs.","data":null,"files":[],"type":"text","agent":"","profile":"local","model":"test-model","session":"","run_id":"b96641d932a476c4","call_id":"79f9cf73b9bc23d5","turns":1,"duration_ms":2,"usage":{"in":120,"out":18,"cached":0,"total":138,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[],"pending":null,"exit_code":0}
+{"status":"ok","answer":"The notes list three tasks: write the spec, build the command and publish the docs.","data":null,"files":[],"type":"text","agent":"","profile":"local","model":"test-model","session":"","run_id":"b96641d932a476c4","call_id":"79f9cf73b9bc23d5","turns":1,"duration_ms":2,"usage":{"in":120,"out":18,"cached":0,"total":138,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[],"pending":null,"exit_code":0,"files_unsure":[]}
 ```
 
 To call an agent, name it. An agent with `does: decision` decides, as `askx decide @AGENT` does:

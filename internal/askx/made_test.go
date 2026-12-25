@@ -121,6 +121,45 @@ func TestMade_AFileFromJustBefore(t *testing.T) {
 	}
 }
 
+// An approved command answers for what it made, not for what was there or was written while the run
+// waited for the answer. In a terminal another process runs it; in the chat page the same run does.
+func TestMade_ByAnApprovedCommand(t *testing.T) {
+	needsShell(t)
+	setup := func() *env {
+		e := newEnv(t).set("approve: ask")
+		e.old("old.txt", "x")
+		cmd := fmt.Sprintf("cd %s; ls old.txt meanwhile.txt; echo x > new.txt", e.work)
+		e.mock("m", testkit.OpenAI, call("bash", map[string]any{"command": cmd, "workdir": filepath.Dir(e.work)}), say("old.txt, meanwhile.txt and new.txt"))
+		return e
+	}
+	e := setup()
+	r, _ := e.ask("", "--session", "s", "go", "--json")
+	if r.Pending == nil {
+		t.Fatalf("it did not ask: %+v", r)
+	}
+	e.writeFile("meanwhile.txt", "x")
+	res, _ := e.answer("approve", "s", r.Pending.ID)
+	if strings.Join(res.Files, " ") != "new.txt" || len(res.FilesUnsure) != 0 {
+		t.Errorf("terminal: %v, unsure %v: %+v", res.Files, res.FilesUnsure, res)
+	}
+
+	e = setup()
+	p := e.chat().signIn()
+	id := p.start("profile", "m", "go")
+	tv := p.until(id, turnWaiting).end()
+	e.writeFile("meanwhile.txt", "x")
+	p.must("chats/"+id+"/answer", map[string]any{"request": tv.Ask.ID, "approve": true})
+	var got []string
+	for _, l := range p.until(id, turnDone).end().Legs {
+		for _, f := range l.Files {
+			got = append(got, fmt.Sprint(f.Caption, " ", f.Unsure))
+		}
+	}
+	if s := strings.Join(got, ", "); s != "new.txt false" && s != "new.txt false, meanwhile.txt true" {
+		t.Errorf("chat: %s", s)
+	}
+}
+
 // Codex and the ACP agents write with tools of their own.
 func TestMade_ByACLIWithItsOwnTools(t *testing.T) {
 	needsShell(t)
