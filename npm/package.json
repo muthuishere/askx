@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/muthuishere/askx.git"
+    "url": "git+https://github.com/muthuishere/askx.git"
   },
   "homepage": "https://muthuishere.github.io/askx/",
   "bugs": {
@@ -32,9 +32,6 @@
     "install.js",
     "README.md"
   ],
-  "scripts": {
-    "postinstall": "node install.js"
-  },
   "engines": {
     "node": ">=18"
   },

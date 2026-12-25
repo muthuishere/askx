@@ -16,13 +16,19 @@ askx @reviewer "check this diff"                        # an agent
 askx decide "does this log show a failure?" -f ci.log   # yes, no or unsure, as the exit code
 ```
 
-Built on [ToolNexus](https://github.com/muthuishere/toolnexus) v0.32.0. One static `CGO_ENABLED=0` binary for macOS and Linux; Windows builds are cross-compiled and have not been run on Windows.
+Built on [ToolNexus](https://github.com/muthuishere/toolnexus) v0.32.0. One static `CGO_ENABLED=0` binary for macOS and Linux; Windows builds are cross-compiled; the installer and basic commands have been run there, the tests have not.
 
 Docs site: **https://muthuishere.github.io/askx/**
 
 ---
 
 ## Install
+
+**npm (macOS, Linux, Windows):**
+```sh
+npm install -g @muthuishere/askx
+```
+The first run downloads the binary and checks it; there is no install script.
 
 **macOS & Linux (one-liner, no Go required):**
 ```sh
@@ -39,9 +45,8 @@ curl -fsSL https://raw.githubusercontent.com/muthuishere/askx/main/install.cmd -
 go install github.com/muthuishere/askx/cmd/askx@latest
 ```
 
-This page describes `main`, which replaced the earlier command surface on 2026-12-19. A release made before then has other commands (`askx help` in your binary shows which), and `go install github.com/muthuishere/askx/cmd/askx@main` builds the code this page describes. A `go install` build reports a development string in `askx version`. There is no npm package yet.
-
-Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`) and Windows (`amd64`, not run) with `checksums.txt` are on the [Releases page](https://github.com/muthuishere/askx/releases/latest).
+This page describes `main`, which replaced the earlier command surface on 2026-12-19. A release made before then has other commands (`askx help` in your binary shows which), and `go install github.com/muthuishere/askx/cmd/askx@main` builds the code this page describes. A `go install` build reports a development string in `askx version`.
+Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`) and Windows (`amd64`) with `checksums.txt` are on the [Releases page](https://github.com/muthuishere/askx/releases/latest).
 
 Then:
 ```sh
@@ -195,7 +200,7 @@ A call returns its `Result` whether or not it succeeded, and the error wraps the
 
 ## What was tested
 
-Checked on 2026-12-19 on Linux: `task check` and `go test -race ./...` pass. Every test runs against scripted mock servers (the OpenAI and Anthropic wires, an ACP agent, a CLI, the ToolNexus classifier, a media client), and the tests are named after the section of [docs/SPEC.md](docs/SPEC.md) they check (`TestS<section>_<Area>_<Claim>`). No test calls a hosted provider, uses a real key or starts an installed agent CLI. The one test that uses the network, for the Devin provider, runs only with `ASKX_DEVIN_LIVE=1` and was not run. Windows is cross-compiled by `task check` and not run.
+Checked on 2026-12-19 on Linux: `task check` and `go test -race ./...` pass. Every test runs against scripted mock servers (the OpenAI and Anthropic wires, an ACP agent, a CLI, the ToolNexus classifier, a media client), and the tests are named after the section of [docs/SPEC.md](docs/SPEC.md) they check (`TestS<section>_<Area>_<Claim>`). No test calls a hosted provider, uses a real key or starts an installed agent CLI. The one test that uses the network, for the Devin provider, runs only with `ASKX_DEVIN_LIVE=1` and was not run. Windows is cross-compiled by `task check`; the tests do not run there.
 
 ## Limitations
 

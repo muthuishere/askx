@@ -56,7 +56,8 @@ where the call itself runs in `bypass`: it takes the tighter of the run's mode a
 command must say `--approve bypass` too, which only a run in `bypass` allows. Otherwise it is exit 6.
 
 The prompt is the words, then each `-f` file (text is inlined; images and PDFs are sent as
-they are), then anything piped in. `askx help` lists every flag and topic.
+they are), then anything piped in. When you pipe nothing in, end the command with `</dev/null`: your
+shell may leave stdin open, and askx would wait for it. `askx help` lists every flag and topic.
 
 ## Create an agent
 
