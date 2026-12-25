@@ -104,6 +104,9 @@ func (a *Agent) view(cfg *Config) map[string]any {
 	if a.Tools != "" {
 		m["tools"] = a.Tools
 	}
+	if len(a.Ask) > 0 {
+		m["ask"], m["rounds"] = a.Ask, max(a.Rounds, 1)
+	}
 	if a.Budget != nil {
 		m["budget"] = a.Budget
 	}
@@ -138,8 +141,12 @@ func agentShow(h string, cfg *Config, args []string, o IO) int {
 }
 
 func agentAdd(h string, cfg *Config, args []string, o IO) int {
+	// a name that is ready-made and has no --does starts from the file askx carries
+	const usage = "usage: askx agent add NAME --does TYPE --description TEXT [flags], or a ready-made one: askx agent add "
 	var a Agent
 	var budgets multi
+	var ask listFlag
+	var rounds int
 	var schema, body string
 	fs := flag.NewFlagSet("agent add", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -149,6 +156,8 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	fs.StringVar(&a.Model, "model", "", "model override")
 	fs.StringVar(&a.Tools, "tools", "", "standard | none | freehand | code (text only)")
 	fs.StringVar(&schema, "schema", "", "JSON Schema, a file or inline JSON (text and decision)")
+	fs.Var(&ask, "ask", "a council: profiles and @agents that answer first (comma separated, text only)")
+	fs.IntVar(&rounds, "rounds", 0, "how often the council answers")
 	fs.Var(&budgets, "budget", "tokens (200k) or USD ($0.50); repeatable")
 	fs.StringVar(&body, "body", "", "the instructions; - reads them from stdin")
 	pos, err := parseInterspersed(fs, args)
@@ -156,15 +165,30 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 		return fail(o, ExitUsage, "%v", err)
 	}
 	if len(pos) != 1 {
-		return fail(o, ExitUsage, "usage: askx agent add NAME --does TYPE --description TEXT [flags]")
+		return fail(o, ExitUsage, "%s", usage+strings.Join(readyNames(), " | "))
 	}
 	a.Name = pos[0]
 	if !agentNameRe.MatchString(a.Name) {
 		return fail(o, ExitUsage, "%q is not an agent name: use lower case letters, digits, - and _", a.Name)
 	}
-	if a.Does == "" || strings.TrimSpace(a.Description) == "" {
-		return fail(o, ExitUsage, "usage: askx agent add NAME --does TYPE --description TEXT [flags]")
+	if ready := readyAgent(a.Name); ready != nil && a.Does == "" {
+		a.Does, a.Description = ready.Does, firstNonEmpty(a.Description, ready.Description)
+		a.Tools, body = firstNonEmpty(a.Tools, ready.Tools), firstNonEmpty(body, ready.Body)
+		if len(ready.Ask) > 0 {
+			if rounds == 0 {
+				rounds = ready.Rounds
+			}
+			if len(ask.items) == 0 {
+				if ask.items, err = pickMembers(cfg); err != nil {
+					return fail(o, ExitConfig, "%v", err)
+				}
+			}
+		}
 	}
+	if a.Does == "" || strings.TrimSpace(a.Description) == "" {
+		return fail(o, ExitUsage, "%s", usage+strings.Join(readyNames(), " | "))
+	}
+	a.Ask, a.Rounds = ask.items, rounds
 	for _, b := range budgets {
 		if a.Budget == nil {
 			a.Budget = &BudgetLimits{}
@@ -225,7 +249,11 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	if err := writeAtomic(path, data, 0o644); err != nil {
 		return fail(o, ExitIO, "%v", err)
 	}
-	return out(o, map[string]any{"status": "ok", "added": a.Name, "path": path})
+	m := map[string]any{"status": "ok", "added": a.Name, "path": path}
+	if len(a.Ask) > 0 {
+		m["ask"] = a.Ask // who it will ask, which a ready-made council chose itself
+	}
+	return out(o, m)
 }
 
 func agentRemove(h string, args []string, o IO) int {

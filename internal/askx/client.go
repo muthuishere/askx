@@ -24,6 +24,9 @@ type callOpts struct {
 	out     string
 	system  string
 
+	ask    []string // a council: the profiles and @agents that answer before the call's own model settles it
+	rounds int      // how often they answer; 0 means what the agent says, else once
+
 	budgetTokens limit // a limit given for this call; not set means the config decides
 	budgetUSD    limit
 	price        func(Model) (Rates, bool) // stands in for the price hook
@@ -33,6 +36,7 @@ type callOpts struct {
 	media  []MemMedia
 
 	prompt     string
+	input      *promptInput // the input of a council member, already read by the call that asks it
 	onEvent    func(StreamEvent)
 	stdin      io.Reader
 	stdinPiped bool
@@ -68,6 +72,7 @@ func (o callOpts) clone() callOpts {
 	o.files = append([]string(nil), o.files...)
 	o.attach = append([]string(nil), o.attach...)
 	o.media = append([]MemMedia(nil), o.media...)
+	o.ask = append([]string(nil), o.ask...)
 	o.pick = append([]string(nil), o.pick...)
 	o.rank = append([]string(nil), o.rank...)
 	return o
@@ -141,6 +146,12 @@ func WithOut(path string) Option { return func(o *callOpts) { o.out = path } }
 
 // WithSystem replaces the system prompt.
 func WithSystem(text string) Option { return func(o *callOpts) { o.system = text } }
+
+// WithCouncil has several profiles or @agents answer first, for rounds rounds, and the call's own
+// model settle it. Result.Council holds what each of them said.
+func WithCouncil(rounds int, members ...string) Option {
+	return func(o *callOpts) { o.ask, o.rounds = append([]string(nil), members...), rounds }
+}
 
 // WithPick makes a Decide call choose one of the options. A name that is a file stands for the
 // text of the file. At least two, at most 255.

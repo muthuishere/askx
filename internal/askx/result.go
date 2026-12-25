@@ -96,6 +96,9 @@ type Result struct {
 	ExitCode   int             `json:"exit_code"`
 	Error      string          `json:"error,omitempty"`
 
+	// Council is what each member of a council answered. Only a council has it.
+	Council []CouncilAnswer `json:"council,omitempty"`
+
 	// FallbackAttempts lists the profiles that failed before this one answered, for the audit
 	// record. It is not part of the printed object.
 	FallbackAttempts []FallbackAttempt `json:"-"`

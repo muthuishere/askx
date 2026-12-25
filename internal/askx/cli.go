@@ -126,6 +126,8 @@ func (l *listFlag) Set(s string) error {
 type askFlags struct {
 	profile, out, tools, budget, approve, session, schema, model, system, workdir string
 	files                                                                         multi
+	ask                                                                           listFlag // text only
+	rounds                                                                        int      // text only
 	json, stream                                                                  bool
 	pick, rank                                                                    listFlag // decide only
 	filter                                                                        bool     // decide only
@@ -151,6 +153,9 @@ func askFlagSet(f *askFlags, decide bool) *flag.FlagSet {
 		fs.Var(&f.pick, "pick", "choose one of these options (comma separated)")
 		fs.Var(&f.rank, "rank", "put these items in order (comma separated)")
 		fs.BoolVar(&f.filter, "filter", false, "keep the items that pass: the lines of -f files or stdin")
+	} else {
+		fs.Var(&f.ask, "ask", "have these profiles or @agents answer first (comma separated)")
+		fs.IntVar(&f.rounds, "rounds", 0, "how often they answer, reading each other from the second on")
 	}
 	return fs
 }
@@ -174,7 +179,7 @@ func runCall(args []string, o IO, decide bool) int {
 	co := callOpts{
 		home: h, env: o.Env, workdir: f.workdir, profile: f.profile, model: f.model,
 		tools: f.tools, approve: f.approve, session: f.session, schema: f.schema, out: f.out,
-		system: f.system, files: append([]string(nil), f.files...), media: o.media,
+		system: f.system, ask: f.ask.items, rounds: f.rounds, files: append([]string(nil), f.files...), media: o.media,
 		stdin: o.Stdin, stdinPiped: o.StdinPiped, stderr: o.Stderr,
 		decide: decide, pick: f.pick.items, rank: f.rank.items, filter: f.filter,
 	}

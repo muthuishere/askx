@@ -15,6 +15,7 @@ askx "summarize this" -f notes.md                       # a direct call, to the 
 askx "draw the auth flow" -o flow.png                   # the type of the output file picks the capability
 askx -p local "..."                                     # a profile of your choice
 askx @reviewer "check this diff"                        # an agent
+askx "Postgres or SQLite here?" --ask claude,grok --rounds 2   # they debate, and one model settles it
 askx decide "does this log show a failure?" -f ci.log   # yes, no or unsure, as the exit code
 ```
 
@@ -108,6 +109,16 @@ askx @reviewer -f change.patch --json
 ```
 
 An agent with a schema is a typed function: the same shape in `data` every time. A project agent can only name a profile that is already in `askx.yaml`, so a repository cannot bring its own provider, key, hook or policy. `askx install` also exports agents as definitions for Claude Code, Codex and OpenCode that run `askx @NAME`.
+
+Four agents come ready-made and need only their name: `askx agent add review`, `debug`, `plan` or `council`.
+
+**A council** is several models or agents that answer the same question, read each other, answer again, and have one model settle it:
+
+```sh
+askx "Postgres or SQLite for a 20-user tool?" --ask claude,grok,@reviewer --rounds 2
+```
+
+In your coding agent, say it: "ask Claude and Grok to debate this design". In an agent file it is `ask: [claude, grok]` and `rounds: 2`, so a council is an agent that you can call, export, serve over MCP or put in another council: [Ask several models](https://muthuishere.github.io/askx/council/).
 
 **A decision** is a yes, no or unsure, given as the exit code (0, 8, 9), or one of a list:
 

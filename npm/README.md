@@ -29,6 +29,7 @@ The first run adds the Askx skill to the coding agents it finds: Claude Code, Co
 - "Ask Askx to summarize this log."
 - "Make me an Askx agent that checks SQL migrations."
 - "Use the Askx reviewer agent on this diff."
+- "Ask Claude and Grok to debate this design and settle on one."
 - "Add a profile for my local Ollama model."
 
 `askx install` adds the skill and your agents again after you create one. `askx uninstall` takes them out. Set `ASKX_NO_HOSTS=1` before the first run to leave your coding agents alone.
@@ -60,6 +61,34 @@ askx agent list
 ```
 
 Give it a `--schema` and it answers with the same JSON shape every time. Put the file in `.askx/agents/` to share it with a repository.
+
+Four agents come ready-made. Add one by its name:
+
+```sh
+askx agent add review     # real defects in a diff, worst first
+askx agent add debug      # the likely cause of a failure, and the next check
+askx agent add plan       # a goal into a short, ordered plan
+askx agent add council    # several models debate and settle on one recommendation
+```
+
+## Let models debate
+
+In your coding agent, say it: "ask Claude and Grok to debate this design and settle on one". The Askx skill does the rest. From the terminal:
+
+```sh
+askx "Postgres or SQLite for a 20-user tool?" --ask claude-cli,grok-acp,@review --rounds 2
+askx @council "Postgres or SQLite for a 20-user tool?"
+```
+
+`--ask` takes profiles and `@agents`. They answer side by side, read each other, answer again, and one model settles it. Three members and two rounds are 7 calls, all inside one budget. Models can also be wrong together, so read the reasons.
+
+## Use it over HTTP or MCP
+
+```sh
+ASKX_SERVE_TOKEN=$(openssl rand -hex 24) askx serve     # http://127.0.0.1:7711, a token on every request
+```
+
+`POST /v1/ask` and `POST /v1/decide` make the same calls. `POST /mcp` offers each text and decision agent as a tool: `askx_review`, `askx_council` and your own. It speaks plain HTTP, so put TLS in front before anything but your own machine can reach it. [Server and MCP](https://muthuishere.github.io/askx/serve/)
 
 ## Ask for a decision
 

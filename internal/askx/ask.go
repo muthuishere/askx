@@ -56,6 +56,8 @@ type run struct {
 	depth int           // how deep this call is: 0 at the top
 	tree  *ledgerLimits // the limits of the tree it joined, nil at the top
 
+	council []councilMember // who answers before the call's own model does (council.go)
+
 	attempts []FallbackAttempt
 
 	evMu        sync.Mutex // serialises OnEvent: tool hooks and the stream loop both emit
@@ -366,6 +368,10 @@ func (r *run) exec(ctx context.Context) {
 		r.fail(ExitUsage, "-o %s is %s %s file, but %s: name the %s profile with -p, or call %s %s agent", filepath.Base(r.expand(o.out)), article(k), k, what, k, article(k), k)
 		return
 	}
+	if code, err := r.resolveCouncil(r.councilWorkdir(cwd)); err != nil {
+		r.fail(code, "%v", err)
+		return
+	}
 	defName, defKey := cfg.Defaults.Text, "defaults.text"
 	switch {
 	case r.decision:
@@ -407,6 +413,7 @@ func (r *run) exec(ctx context.Context) {
 		for _, pn := range chain {
 			need = append(need, cfg.Profiles[pn])
 		}
+		need = append(need, r.councilProfiles()...)
 		if cfg.guardOn() && !r.decision && r.media == "" {
 			need = append(need, cfg.Profiles[cfg.Defaults.Decision])
 		}
@@ -537,6 +544,8 @@ func (r *run) exec(ctx context.Context) {
 			return
 		}
 		r.input = in
+	} else if o.input != nil {
+		r.input = *o.input
 	} else if r.resume == nil { // a continued run has its prompt already, in the stored conversation
 		files := make([]string, 0, len(o.files)+len(o.attach)+len(o.media))
 		for _, f := range o.files {
@@ -573,6 +582,13 @@ func (r *run) exec(ctx context.Context) {
 				r.fail(ExitConfig, "profile %q has no price, and a USD budget needs one: set profiles.%s.price, default_price or price_hook (or use a token budget)", pn, pn)
 				return
 			}
+		}
+	}
+
+	if len(r.council) > 0 {
+		if code, msg := r.runCouncil(ctx); code != ExitOK {
+			r.fail(code, "%s", msg)
+			return
 		}
 	}
 
@@ -791,7 +807,11 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		AfterTool:  g.after,
 	}
 
-	sys := firstNonEmpty(o.system, defaultSystem)
+	sys := defaultSystem
+	if len(r.council) > 0 {
+		sys = councilJudgeSystem
+	}
+	sys = firstNonEmpty(o.system, sys)
 	if r.agent != nil && strings.TrimSpace(r.agent.Body) != "" {
 		sys = r.agent.Body
 	}

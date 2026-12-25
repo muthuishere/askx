@@ -109,6 +109,9 @@ func initCmd(args []string, o IO) int {
 	switch {
 	case len(args) == 1 && args[0] == "--no-test":
 		deps.try = nil
+	case len(args) == 1 && (args[0] == "-h" || args[0] == "--help"):
+		fmt.Fprintln(o.Stdout, "askx init [--no-test]\n  Finds local servers, agent CLIs and keys, tries each with one small call and adds what answers\n  to askx.yaml. --no-test makes no calls. Then does what askx install does, unless ASKX_NO_HOSTS is set.")
+		return ExitOK
 	case len(args) > 0:
 		return fail(o, ExitUsage, "usage: askx init [--no-test]")
 	}

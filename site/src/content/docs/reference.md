@@ -22,7 +22,7 @@ This page is the reference. The pages it links to explain each part. `askx help`
 | `askx profile test NAME` | checks one profile and makes one small live call. An image or video profile makes none, because a generation is paid for |
 | `askx profile models NAME` | lists the model IDs of a text profile |
 | `askx agent list`, `show NAME`, `remove NAME` | list the agent files found, show the one that wins, or delete a global agent |
-| `askx agent add NAME --does TYPE --description TEXT [flags]` | write a global agent |
+| `askx agent add NAME --does TYPE --description TEXT [flags]` | write a global agent; `review`, `debug`, `plan` and `council` need only the name |
 | `askx agent export [--dir D]` | write one definition for each agent into the hosts it finds, or into `D` |
 | `askx session list`, `show ID`, `delete ID` | list, show, or delete stored conversations |
 | `askx session rewind ID --turn N`, `drop ID --id N`, `branch ID NEW_ID`, `backups ID`, `restore ID` | edit a conversation; see [Sessions](/askx/sessions/) |
@@ -54,6 +54,8 @@ Prompt text also comes from stdin when it is piped. Nothing else is a flag.
 | `--schema FILE\|JSON` | validate the answer. The parsed value is in `data`. See [Structured output](/askx/structured-output/) |
 | `--model ID` | override the profile's model |
 | `--system TEXT` | replace the system prompt. With `@AGENT` it is exit 2 |
+| `--ask A,@B` | a [council](/askx/council/): 2 to 8 text profiles and `@agents` that answer first |
+| `--rounds N` | how often the council answers, 1 to 3 (default 1) |
 | `--workdir DIR` | the working directory for tools |
 | `--json` | print the result object |
 | `--stream` | print events as NDJSON |
@@ -68,7 +70,7 @@ Precedence, everywhere: flag, then agent, then profile, then `askx.yaml`.
 | Command | Flags |
 |---|---|
 | `profile add NAME` | `--does`, `--provider`, `--model`, `--url`, `--key-env`, `--mcp`, `--skills` (repeatable), `--tools`, `--budget` (repeatable: tokens, or USD with a leading `$`), `--price in=3,out=15,cached=0.3` or `--price unit=0.04`, `--cost`, `--fallback` (repeatable), `--timeout`, `--command`, `--arg` (repeatable), `--env K=V` (repeatable), `--description`. One flag for each profile field, in kebab case |
-| `agent add NAME` | `--does`, `--description`, `--profile`, `--model`, `--tools`, `--schema` (JSON or a file; the agent keeps its own copy), `--budget` (repeatable), `--body TEXT` (`-` reads the text from stdin) |
+| `agent add NAME` | `--does`, `--description`, `--ask`, `--rounds`, `--profile`, `--model`, `--tools`, `--schema` (JSON or a file; the agent keeps its own copy), `--budget` (repeatable), `--body TEXT` (`-` reads the text from stdin) |
 | `agent export` | `--dir D` writes into `D` instead of the host directories |
 | `config price` | `--refresh` |
 | `session rewind ID` | `--turn N` (a number or a message ID), `--yes` to apply; without it the command previews |

@@ -32,6 +32,7 @@ func skillTargets(userHome string) []string {
 	return []string{
 		filepath.Join(userHome, ".claude", "skills"),
 		filepath.Join(userHome, ".codex", "skills"),
+		filepath.Join(userHome, ".config", "opencode", "skills"),
 		filepath.Join(userHome, ".config", "devin", "skills"),
 		filepath.Join(userHome, ".agents", "skills"),
 	}

@@ -77,6 +77,7 @@ Run against a local test server that returns a fixed reply, it printed `The note
 | `System(text)` | replaces the system prompt. An error with `Agent` |
 | `OnEvent(fn)` | receives the events of `--stream` while the call runs |
 | `Price(fn)` | prices a model in place of the price hook |
+| `Council(rounds, members...)` | profiles and `@agents` that answer first, and how often ([Ask several models](/askx/council/)) |
 | `Pick(options...)`, `Rank(items...)`, `Filter()` | what `Decide` does: choose one, put in order, keep the ones that pass |
 
 - `ModelID` is the option. `Model` is the type that the function given to `Price` receives, with the fields `Provider`, `Model`, `Does`, `Profile` and `URL`.

@@ -104,6 +104,8 @@ curl -sS http://127.0.0.1:7711/v1/ask \
 
 With `"stream":true` the reply is `application/x-ndjson` and `Cache-Control: no-store`, one event on each line as `--stream` prints them ([Output and streaming](/askx/output/#--stream)). If the call ends before it can send its own `done` or `error` line, the stream ends with one `error` line.
 
+To have several models debate over HTTP or MCP, call a [council agent](/askx/council/#make-it-an-agent): `"agent":"council"`, or the tool `askx_council`. A request cannot name members itself. A council makes several calls and can take minutes, so give the client a long timeout.
+
 An image or video agent is not served: `/v1/ask` answers exit 2 because those calls write a file and a request names none, and `/v1/agents` and the MCP tools leave them out.
 
 ### `/v1/decide`

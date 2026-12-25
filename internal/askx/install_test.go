@@ -31,6 +31,25 @@ func TestS16_0_Install_WritesTheSkillIntoDetectedHostsAndUninstallRemovesIt(t *t
 	}
 }
 
+func TestInstall_SomeoneWithOnlyOpenCodeGetsTheSkill(t *testing.T) {
+	e := newEnv(t)
+	e.hostHome(".config/opencode")
+	e.cmd("install")
+	if _, err := os.Stat(filepath.Join(e.home, ".config", "opencode", "skills", "askx", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInit_HelpIsHelpAndChangesNothing(t *testing.T) {
+	e := newEnv(t)
+	if o := e.run("", "init", "--help"); o.code != ExitOK || !strings.HasPrefix(o.stdout, "askx init") {
+		t.Fatalf("%+v", o)
+	}
+	if _, err := os.Stat(configPath(e.home)); err == nil {
+		t.Fatal("init --help wrote a config")
+	}
+}
+
 // The first install sets up the coding agents: askx init does what askx install does, so nobody has
 // to know a second command.
 func TestS16_0_Init_GivesTheHostsTheSkillAndTheAgentsUnlessToldNotTo(t *testing.T) {

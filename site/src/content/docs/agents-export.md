@@ -30,6 +30,7 @@ The first install does this for you: the install scripts and `askx init` run it,
 |---|---|
 | `~/.claude` | `~/.claude/skills/askx/SKILL.md` |
 | `~/.codex` | `~/.codex/skills/askx/SKILL.md` |
+| `~/.config/opencode` | `~/.config/opencode/skills/askx/SKILL.md` |
 | `~/.config/devin` | `~/.config/devin/skills/askx/SKILL.md` |
 | `~/.agents` | `~/.agents/skills/askx/SKILL.md` |
 

@@ -91,6 +91,7 @@ askx --json "summarize this" -f notes.md | jq .
 | `usage` | `in`, `out`, `cached`, `total` and `estimated` (see below) |
 | `usd`, `usd_source` | what the call cost and how it was priced (see below) |
 | `tool_calls` | one entry for each tool call (see below) |
+| `council` | what each member of a [council](/askx/council/) answered. Present only for a council |
 | `pending` | the request of a run that stopped for approval, else `null` |
 | `exit_code` | the exit code the process ends with |
 | `error` | the reason in one line. Present when the call did not finish: `status` `error`, `incomplete` or `denied` |
