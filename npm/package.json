@@ -1,7 +1,7 @@
 {
   "name": "@muthuishere/askx",
   "version": "0.3.0",
-  "description": "Askx lets your coding agent use other agents and other models. One call in, one result out, always inside a budget, a policy and an audit trail.",
+  "description": "Askx lets your coding agent use other agents and other models. One call in, one result out, with a budget, a policy and an audit record.",
   "license": "MIT",
   "repository": {
     "type": "git",
