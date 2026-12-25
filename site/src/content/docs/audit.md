@@ -1,11 +1,11 @@
 ---
 title: Audit
-description: The record askx writes for every call, where it is kept, what it holds, and the commands that read it back as a tree, a list or JSON.
+description: The record Askx writes for every call, where it is kept, what it holds, and the commands that read it back as a tree, a list or JSON.
 ---
 
-askx writes one record for every call it makes when the call ends, whatever its outcome, and no setting turns that off. `askx audit` reads the records back as a tree of who called whom and what each call spent.
+Askx writes one record for every call it makes when the call ends, whatever its outcome, and no setting turns that off. `askx audit` reads the records back as a tree of who called whom and what each call spent.
 
-The output on this page was produced on 2026-12-19 by the askx binary against a local test server that returns a fixed reply. Run IDs and timings are different on every run.
+The output on this page was produced on 2026-12-19 by the Askx binary against a local test server that returns a fixed reply. Run IDs and timings are different on every run.
 
 ## Where the records are
 
@@ -13,7 +13,7 @@ Each call appends one JSON line to `$ASKX_HOME/audit/YYYY-MM-DD.jsonl` when it e
 
 - A call that is started by another call writes its record before its parent does, because the parent ends last.
 - A call that fails is recorded too: an unknown profile (exit 3), no input (exit 2), a denied tool call (exit 6), a spent budget (exit 4). When a run stops, the turns and tool calls it had made are kept.
-- A flag askx does not know is not a call and has no record. A call that is killed before it ends, by `timeout` for example, writes none either.
+- A flag Askx does not know is not a call and has no record. A call that is killed before it ends, by `timeout` for example, writes none either.
 - Calls made through [`askx serve`](/askx/serve/) and through the [Go library](/askx/library/) are recorded the same way.
 - No flag, config key or agent field turns the audit off. The files are ordinary files owned by you, and `bash` is not a sandbox, so a model that has it can change anything you can. Use `--tools none` or a container for work that must not be able to.
 
@@ -75,7 +75,7 @@ That is one line of the file, laid out to read. The fields:
 
 `decision` is `allow`, `deny` or `ask`. A call that was asked about has the `reason` `approved`, `declined` (followed by `: ` and the person's reason, when one was given) or `expired`; one that stopped the run has `waiting for approval`; the [risk guard's](/askx/policy/) opinion appears as a `reason` such as `guard: medium risk`.
 
-The usage and the cost are what the call itself spent. A call that runs another askx has the other call's spend in the other call's record, so adding up a run never counts anything twice.
+The usage and the cost are what the call itself spent. A call that runs another Askx has the other call's spend in the other call's record, so adding up a run never counts anything twice.
 
 Keys and base64 payloads are never written, and a secret in a `bash` command is redacted.
 
@@ -100,7 +100,7 @@ The prompt includes the text of every text file you give with `-f`, so turn this
 
 ## How long records are kept
 
-`audit.keep_days` is `30` by default. Each time a record is written, askx deletes the audit files dated more than that many days back. askx uses the same number to remove the budget ledgers (`runs/RUN_ID.ledger`) and the folders of generated files (`media/RUN_ID/`) that nothing has written to for that many days.
+`audit.keep_days` is `30` by default. Each time a record is written, Askx deletes the audit files dated more than that many days back. Askx uses the same number to remove the budget ledgers (`runs/RUN_ID.ledger`) and the folders of generated files (`media/RUN_ID/`) that nothing has written to for that many days.
 
 ```bash
 askx config set audit.keep_days 90

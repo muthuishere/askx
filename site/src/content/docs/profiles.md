@@ -60,11 +60,11 @@ An unknown key is exit 3 and the message names it. Where a setting can come from
 | `decision` | `typesafe`, `openrouter`, `cloudflare`, `vercel`, `openai`, `custom` | Classifier backends: typed questions, calibrated answers. See [Decision profiles](/askx/decide-profiles/). |
 | `decision` | any text profile | Named in `defaults.decision` or with `-p`. The answers are not calibrated. See [Decision profiles](/askx/decide-profiles/#a-text-profile-as-the-fallback). |
 
-A CLI or ACP agent may run tool turns of its own, which askx does not see. [Tools and MCP](/askx/tools/) says what askx still runs for a `cli` or `acp` profile, and [Policy and approval](/askx/policy/) how an ACP session is held. For images and video see [Images and video](/askx/media/).
+A CLI or ACP agent may run tool turns of its own, which Askx does not see. [Tools and MCP](/askx/tools/) says what Askx still runs for a `cli` or `acp` profile, and [Policy and approval](/askx/policy/) how an ACP session is held. For images and video see [Images and video](/askx/media/).
 
 ## Keys
 
-`key_env` is the name of a variable, such as `ANTHROPIC_API_KEY`; askx reads the key from it when the call is made and writes it nowhere.
+`key_env` is the name of a variable, such as `ANTHROPIC_API_KEY`; Askx reads the key from it when the call is made and writes it nowhere.
 
 - A text profile looks in the process environment, then in `$ASKX_HOME/.env`, then in `~/.env`. These are plain `NAME=value` lines.
 - A decision profile reads the process environment only, not a `.env` file.
@@ -74,7 +74,7 @@ A CLI or ACP agent may run tool turns of its own, which askx does not see. [Tool
 
 ### Keys from sec
 
-`sec` is a command that keeps secrets and gives them to one program at a time. When a call needs a key that is not set and `sec` holds a secret of that name, askx starts itself again as `sec run NAME -- askx ...`, and the call has its key. There is nothing to set up:
+`sec` is a command that keeps secrets and gives them to one program at a time. When a call needs a key that is not set and `sec` holds a secret of that name, Askx starts itself again as `sec run NAME -- askx ...`, and the call has its key. There is nothing to set up:
 
 ```sh
 sec set GEMINI_API_KEY                                                    # once
@@ -82,11 +82,11 @@ askx profile add gemini --does decision --provider gemini --key-env GEMINI_API_K
 askx decide "is this a receipt?" -f photo.png
 ```
 
-- askx asks only for the keys of the profile the call uses and its fallbacks. It never sees the rest, and it writes none down.
+- Askx asks only for the keys of the profile the call uses and its fallbacks. It never sees the rest, and it writes none down.
 - A program the call starts, such as Claude Code or a shell command, is not given a key that came from `sec`. The one exception is a decision profile's key, which stays in the environment of that call.
 - `key_env: sec:NAME` always takes the key from `sec`, even when a variable of that name is set. `sec:PROJECT@ENV:NAME` takes the one of a project: `key_env: sec:shop@production:OPENAI_API_KEY`.
 - `askx doctor` shows `"key": "sec"` for a profile whose key is there.
-- `sec` shows the output when the call ends. So `--stream` is not live, and askx cannot ask you in the terminal to approve a tool call: with `approve: ask` the call stops, and `askx session approve` carries it on. Set the variable yourself when you need either.
+- `sec` shows the output when the call ends. So `--stream` is not live, and Askx cannot ask you in the terminal to approve a tool call: with `approve: ask` the call stops, and `askx session approve` carries it on. Set the variable yourself when you need either.
 - For `askx serve`, start it with the keys it needs: `sec run OPENAI_API_KEY,GEMINI_API_KEY -- askx serve`.
 - `ASKX_SEC=off` never looks in `sec`.
 
@@ -105,7 +105,7 @@ askx decide "is this a receipt?" -f photo.png
 askx config set profiles.claude.fallback '[local]'
 ```
 
-If the call to `claude` fails with a provider error (exit 1), askx tries `local`, then the next profile in the list. A denial, a limit or a configuration problem such as a missing key does not move on to the next profile. The audit record names the profiles that failed first. Under a USD budget every profile in the chain needs a price: [Budget and cost](/askx/budget/).
+If the call to `claude` fails with a provider error (exit 1), Askx tries `local`, then the next profile in the list. A denial, a limit or a configuration problem such as a missing key does not move on to the next profile. The audit record names the profiles that failed first. Under a USD budget every profile in the chain needs a price: [Budget and cost](/askx/budget/).
 
 ## The profile commands
 

@@ -13,7 +13,7 @@ export default defineConfig({
 	trailingSlash: 'always',
 	integrations: [
 		starlight({
-			title: 'askx',
+			title: 'Askx',
 			description:
 				'Go CLI and library for calling models: one call in, one result out, inside a budget, a policy and an audit trail. A call can be direct, run an agent defined in a markdown file, decide yes, no or unsure, or write an image or a video.',
 			head: [
@@ -28,9 +28,9 @@ export default defineConfig({
 			},
 			plugins: [
 				starlightLlmsTxt({
-					projectName: 'askx',
+					projectName: 'Askx',
 					description:
-						'askx (MIT) is a Go CLI and library built on ToolNexus: one call in, one result out, inside a token or USD budget, an approval policy and an always-on audit log. Profiles in one askx.yaml name the provider, key variable and model for text, image, video and decision calls; agents are markdown files called as askx @name; askx serve answers over HTTP and MCP.',
+						'Askx (MIT) is a Go CLI and library built on ToolNexus: one call in, one result out, inside a token or USD budget, an approval policy and an always-on audit log. Profiles in one askx.yaml name the provider, key variable and model for text, image, video and decision calls; agents are markdown files called as askx @name; askx serve answers over HTTP and MCP.',
 				}),
 			],
 			customCss: [
@@ -51,8 +51,8 @@ export default defineConfig({
 					items: [
 						{ label: 'Quick start', slug: 'quickstart' },
 						{ label: 'Profiles and providers', slug: 'profiles' },
-						{ label: 'askx and similar tools', slug: 'compare' },
-						{ label: 'askx and other agents', slug: 'compare-agents' },
+						{ label: 'Askx and similar tools', slug: 'compare' },
+						{ label: 'Askx and other agents', slug: 'compare-agents' },
 					],
 				},
 				{
@@ -60,9 +60,16 @@ export default defineConfig({
 					items: [
 						{ label: 'Attachments', slug: 'attachments' },
 						{ label: 'Structured output', slug: 'structured-output' },
-						{ label: 'Images and video', slug: 'media' },
 						{ label: 'Sessions', slug: 'sessions' },
 						{ label: 'Output and streaming', slug: 'output' },
+					],
+				},
+				{
+					label: 'Images and video',
+					items: [
+						{ label: 'Make an image', slug: 'image' },
+						{ label: 'Make a video', slug: 'video' },
+						{ label: 'Cost, approval and files', slug: 'media' },
 					],
 				},
 				{

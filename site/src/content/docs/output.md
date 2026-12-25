@@ -1,11 +1,11 @@
 ---
 title: Output and streaming
-description: The three shapes askx prints, plain text, one JSON object and a stream of JSON lines, with the fields of each and how errors reach you.
+description: The three shapes Askx prints, plain text, one JSON object and a stream of JSON lines, with the fields of each and how errors reach you.
 ---
 
-By default askx prints the answer and nothing else. `--json` prints one object that holds the answer and everything around it (usage, tool calls, the exit code), and `--stream` prints the same call as one JSON line for each event. In every shape the exit code says whether the call worked.
+By default Askx prints the answer and nothing else. `--json` prints one object that holds the answer and everything around it (usage, tool calls, the exit code), and `--stream` prints the same call as one JSON line for each event. In every shape the exit code says whether the call worked.
 
-The output on this page was produced on 2026-12-19 by the askx binary against a local test server that returns a fixed reply. The model's text is an example; run IDs and timings are different on every run.
+The output on this page was produced on 2026-12-19 by the Askx binary against a local test server that returns a fixed reply. The model's text is an example; run IDs and timings are different on every run.
 
 ## Plain text
 
@@ -108,10 +108,10 @@ askx --json "summarize this" -f notes.md | jq .
 ### `usage` and `usd`
 
 - `usage.in` counts the whole prompt, the cached part included, and `usage.cached` is that cached part. `usage.total` is `in` plus `out`.
-- `estimated` is `true` when the provider reported no counts and askx estimated them from the size of what was sent and received. An estimate counts less than the provider would have (see [Limitations](/askx/limitations/)).
+- `estimated` is `true` when the provider reported no counts and Askx estimated them from the size of what was sent and received. An estimate counts less than the provider would have (see [Limitations](/askx/limitations/)).
 - `usd_source` is `reported` (the provider said), `hook` (the price hook), `profile` (the profile's `price`), `default` (`default_price`) or `none`. With a mix it is the source of the last turn that was priced.
 - `usd` of `0` with a source of `none` means nothing priced the call. That is not a cost of zero. A USD budget needs prices: see [Budget and cost](/askx/budget/).
-- Both numbers are what this call spent. A call that runs another askx (see [Composition](/askx/composition/)) has the other call's spend in the other call's record, and `askx audit show RUN_ID` adds the run up ([Audit](/askx/audit/)). A decision is the exception: its `usage`, `usd` and `turns` count every question it asked.
+- Both numbers are what this call spent. A call that runs another Askx (see [Composition](/askx/composition/)) has the other call's spend in the other call's record, and `askx audit show RUN_ID` adds the run up ([Audit](/askx/audit/)). A decision is the exception: its `usage`, `usd` and `turns` count every question it asked.
 
 ### `tool_calls`
 
@@ -151,7 +151,7 @@ A run that needs an approval and has a `--session` to stop in ends with exit 7 a
 }
 ```
 
-The other fields are as above and are left out here. On stderr askx prints the two commands that answer the request:
+The other fields are as above and are left out here. On stderr Askx prints the two commands that answer the request:
 
 ```text
 askx: waiting for approval of request 39d208c413bab61a: askx session approve deploy 39d208c413bab61a, or askx session decline deploy 39d208c413bab61a [REASON]
@@ -249,7 +249,7 @@ With `--json` the object has `"answer":""` and `"files":["reports/summary.md"]`.
 
 Three things are not calls and do not follow the table:
 
-- A flag askx does not know is exit 2 with one line on stderr in every shape, and no object: `askx: flag provided but not defined: -bogus (askx help)`.
+- A flag Askx does not know is exit 2 with one line on stderr in every shape, and no object: `askx: flag provided but not defined: -bogus (askx help)`.
 - `config`, `profile`, `agent`, `session`, `audit` and `serve` print a failure as `{"error":"...","status":"error"}` on stdout, with the exit code.
 - `askx help` and `askx version` print text.
 

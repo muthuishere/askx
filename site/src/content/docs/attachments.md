@@ -3,7 +3,7 @@ title: Attachments
 description: Send text files, images and PDFs with -f or by piping them in; the order they reach the model, what is never logged, and which calls refuse them.
 ---
 
-`-f PATH` attaches a file to a call, and you can repeat it. A text file goes into the prompt; an image or a PDF goes to the model as an image or a document. Text piped into askx is input too.
+`-f PATH` attaches a file to a call, and you can repeat it. A text file goes into the prompt; an image or a PDF goes to the model as an image or a document. Text piped into Askx is input too.
 
 ## Files and stdin
 
@@ -16,7 +16,7 @@ cat shot.png | askx "What is on this screen?" -f -
 ```
 
 - Images are `png`, `jpg`, `jpeg`, `webp` and `gif`, and a document is a `pdf`. The extension is not case-sensitive. A file with any other extension is read as text.
-- The content has to match the extension: askx checks the first bytes, and a text file named `fake.png` is exit 5.
+- The content has to match the extension: Askx checks the first bytes, and a text file named `fake.png` is exit 5.
 - The limit is 20 MB per image or PDF. Set `ASKX_MAX_IMAGE_MB` to change it; a file over the limit is exit 5.
 - An image or a PDF alone needs no prompt: `askx -f shot.png`.
 - `-f -` reads stdin as a file: image bytes, a PDF or a `data:` URI are attached, and anything else is text. A second `-f -` is exit 5.
@@ -67,7 +67,7 @@ These are refused before the profile and its key are looked at, whatever the con
 | Another one-shot CLI (`gemini-cli`, `copilot-cli`, `devin-cli`, `opencode-cli`, `freehand-cli`, `cli`) | Refused | Refused |
 | `devin` | Refused | Refused |
 
-A backend that cannot take an attachment refuses it with an error and sends nothing. For the one-shot CLIs and `devin` the message names the backend and says the attachment was not sent anywhere; `codex-cli` given a PDF says that only images can be passed. askx does not drop an attachment silently.
+A backend that cannot take an attachment refuses it with an error and sends nothing. For the one-shot CLIs and `devin` the message names the backend and says the attachment was not sent anywhere; `codex-cli` given a PDF says that only images can be passed. Askx does not drop an attachment silently.
 
 An ACP agent says what it takes when it starts. One that does not say it takes images, or PDFs, is not sent them and the call still succeeds: its prompt only names the attachment, as `image (image/png, 73 bytes)`. Whether a model reads what it is sent depends on the model, and for an ACP profile on the agent.
 
@@ -85,10 +85,10 @@ res, err = c.Ask(ctx, "What is on this screen?", askx.Media(askx.MemMedia{Name: 
 | `Attach(src)` | An image or a PDF named by a path, an http(s) URL, a `data:` URI, `-` (stdin) or `b64:FILE` (a file holding base64 or a data URI). A file given to `Attach` is the same as one given to `File`. |
 | `Media(askx.MemMedia{Name, Data, MIME})` | An image or a PDF held in memory. `MIME` is sniffed from `Data` when it is empty. |
 
-For a URL, askx downloads the bytes itself: http(s) only, no credentials in the URL, no cookies or auth headers, no proxy, at most two redirects, and a size bounded by the 20 MB limit. The timeout is 20 seconds (`ASKX_FETCH_TIMEOUT_S` changes it). A loopback, private or link-local address is refused unless `ASKX_ALLOW_PRIVATE_URLS=1`.
+For a URL, Askx downloads the bytes itself: http(s) only, no credentials in the URL, no cookies or auth headers, no proxy, at most two redirects, and a size bounded by the 20 MB limit. The timeout is 20 seconds (`ASKX_FETCH_TIMEOUT_S` changes it). A loopback, private or link-local address is refused unless `ASKX_ALLOW_PRIVATE_URLS=1`.
 
 An image or video call refuses `Attach` and `Media` with `ErrUsage`, as the command refuses `-f`. For `Decide`, see [Images, audio, video and PDFs](/askx/decide-media/#from-go). See [Go library](/askx/library/).
 
 ## What was checked
 
-The commands on this page were run on 2026-12-19 against a local mock server, not a live provider, so what a real model reads from an image or a PDF is not shown here. These Go tests passed the same day: `TestS16_0_Media_AnImageGoesToTheModelAsAnImageOnBothWires`, `TestS16_0_Media_APdfGoesAsAFile`, `TestS16_0_Media_TextAndImageKeepTheirOrder`, `TestS12_Exit_AMissingOrEmptyImageIsExit5AndTheAuditNeverHoldsBase64`, `TestS3_Media_AnImageCallReadsTextAndRefusesAnImageOrAPDF`, `TestS12_Exit_AStreamingRunWithAnImageIsExit2`, `TestS16_0_Media_AnImageInASessionStaysInTheHistory`, `TestBackendsWithoutImageSupportFailExplicitly` and `TestFetchMediaIsBoundedAndPrivateByDefault`. The tests cover images on the OpenAI and Anthropic wires and a PDF on the OpenAI wire. Two rows of the table above were not run: a PDF on the Anthropic wire, and the ACP row, which follows the source and the tests of ToolNexus v0.32.0 (the library askx runs on), because no ACP agent was available.
+The commands on this page were run on 2026-12-19 against a local mock server, not a live provider, so what a real model reads from an image or a PDF is not shown here. These Go tests passed the same day: `TestS16_0_Media_AnImageGoesToTheModelAsAnImageOnBothWires`, `TestS16_0_Media_APdfGoesAsAFile`, `TestS16_0_Media_TextAndImageKeepTheirOrder`, `TestS12_Exit_AMissingOrEmptyImageIsExit5AndTheAuditNeverHoldsBase64`, `TestS3_Media_AnImageCallReadsTextAndRefusesAnImageOrAPDF`, `TestS12_Exit_AStreamingRunWithAnImageIsExit2`, `TestS16_0_Media_AnImageInASessionStaysInTheHistory`, `TestBackendsWithoutImageSupportFailExplicitly` and `TestFetchMediaIsBoundedAndPrivateByDefault`. The tests cover images on the OpenAI and Anthropic wires and a PDF on the OpenAI wire. Two rows of the table above were not run: a PDF on the Anthropic wire, and the ACP row, which follows the source and the tests of ToolNexus v0.32.0 (the library Askx runs on), because no ACP agent was available.

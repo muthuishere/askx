@@ -1,6 +1,6 @@
 ---
 title: Agents in a repository
-description: Where askx finds agents, which one wins when two have the same name, and what an agent that comes with a repository cannot do.
+description: Where Askx finds agents, which one wins when two have the same name, and what an agent that comes with a repository cannot do.
 ---
 
 An [agent](/askx/agents/) can live on your machine or in a repository, where everyone who has the repository can call it.
@@ -12,7 +12,7 @@ An [agent](/askx/agents/) can live on your machine or in a repository, where eve
 | Global | `$ASKX_HOME/agents/NAME.md` | every project on the machine |
 | Project | `.askx/agents/NAME.md` in a repository | whoever has the repository |
 
-askx finds project agents by walking up from the working directory (`--workdir`, else where you ran it). It reads each `.askx/agents` it meets and stops after the first directory that holds a `.git`, or after your home directory, so a directory above a repository cannot add agents to it.
+Askx finds project agents by walking up from the working directory (`--workdir`, else where you ran it). It reads each `.askx/agents` it meets and stops after the first directory that holds a `.git`, or after your home directory, so a directory above a repository cannot add agents to it.
 
 A project agent wins over a global agent of the same name, and the nearest directory wins among project agents. `askx agent list` lists both and marks the one that lost with `active: false`; `askx agent show NAME` prints the winner and, in `shadows`, the paths it hides. A broken project agent never falls back to the global agent of the same name.
 

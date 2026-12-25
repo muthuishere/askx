@@ -1,9 +1,9 @@
 ---
 title: Composition
-description: A model calls another model or an agent through the shell with askx; the variables a call is given, the budget and depth it shares, what a child can only tighten, and the askx skill.
+description: A model calls another model or an agent through the shell with Askx; the variables a call is given, the budget and depth it shares, what a child can only tighten, and the Askx skill.
 ---
 
-A run with tools has a shell, and askx is a command, so a model can call another model or an agent the way you do: `askx @reviewer "check this diff"` in its `bash` is the same call as in your terminal. What the call is told through the environment makes it part of the run it came from, with one budget, one depth limit and a policy it can only tighten.
+A run with tools has a shell, and Askx is a command, so a model can call another model or an agent the way you do: `askx @reviewer "check this diff"` in its `bash` is the same call as in your terminal. What the call is told through the environment makes it part of the run it came from, with one budget, one depth limit and a policy it can only tighten.
 
 ```bash
 askx "have the reviewer check this diff"
@@ -22,7 +22,7 @@ run 83cb31645ade41e5  2 calls  565 tokens  $0.0022
 
 ## What a call is told
 
-askx sets these for every tool it runs and every process it starts, and a child askx reads them:
+Askx sets these for every tool it runs and every process it starts, and a child Askx reads them:
 
 | Variable | Meaning |
 |---|---|
@@ -45,7 +45,7 @@ ASKX_RUN_ID=a4fe5ab6209532fd
 
 - The variables belong to the call: on Unix the shell that runs a tool's commands is started with them, so nothing else in the process has them. `ops.bash` in `code` mode gets them too, and so do the adapters of `cli` and `acp` profiles and the stdio servers of an MCP config.
 - A value that makes no sense is exit 3 naming the variable, never a run at the top: a run or call ID is letters, digits, `-` and `_`, at most 64 long; a depth is a whole number of at least 0; a mode is `deny`, `ask` or `bypass`. A call that names a run with no ledger starts one with its own limits.
-- On Windows there is no `env` utility, so a call holds the variables in the process environment until it ends, and calls of one process that need them run one at a time. askx builds for Windows; nothing here was checked there.
+- On Windows there is no `env` utility, so a call holds the variables in the process environment until it ends, and calls of one process that need them run one at a time. Askx builds for Windows; nothing here was checked there.
 
 ## One budget
 
@@ -100,7 +100,7 @@ Each process applies its own `depth`; the limit is not handed down. `depth: 0` r
 
 Every run with tools is given the `askx` skill (under `freehand`, as a line that says to run `askx help composition` and `askx agent list`): one line in the system prompt, and when the model needs it the text of how to call an agent, what the exit codes mean and the rules for a call made inside a run. What it loads ends with the agents visible from the workdir, one line each from the agent's `description`, at most 30, and then it says to run `askx agent list`. A project agent's description reaches the model, as any file of the repository it can read does. `--tools none` has no shell and no skill, so it cannot compose. See [Tools and MCP](/askx/tools/).
 
-`askx install` writes the same skill into Claude Code and Codex, and each global agent as an `askx-NAME` definition into Claude Code, Codex and OpenCode, wherever that host's directory exists; `askx uninstall` removes them. From a host that is not askx each `askx` call has no run to join: it is a call at the top, with the budget and mode of your config. `askx serve` also lists every agent as an MCP tool ([Serve](/askx/serve/)).
+`askx install` writes the same skill into Claude Code and Codex, and each global agent as an `askx-NAME` definition into Claude Code, Codex and OpenCode, wherever that host's directory exists; `askx uninstall` removes them. From a host that is not Askx each `askx` call has no run to join: it is a call at the top, with the budget and mode of your config. `askx serve` also lists every agent as an MCP tool ([Serve](/askx/serve/)).
 
 ## What this does not hold
 

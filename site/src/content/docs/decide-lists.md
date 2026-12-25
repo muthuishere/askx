@@ -7,7 +7,7 @@ The other three forms of `askx decide`: choose one, put in order, keep what pass
 
 ## The three forms
 
-- **`--pick A,B`** takes 2 to 255 distinct options and prints one. An option that is a file in the working directory stands for what is in the file; any other name stands for itself. An option is judged by its text, so name files or write each option as a phrase: a bare label such as `a` gives the classifier only the label. A pick is *sure* when its confidence is 0.6 or more and its probabilities are not flat. If it is not, askx prints `unsure`, exits 9 and keeps the best guess in `data.pick`.
+- **`--pick A,B`** takes 2 to 255 distinct options and prints one. An option that is a file in the working directory stands for what is in the file; any other name stands for itself. An option is judged by its text, so name files or write each option as a phrase: a bare label such as `a` gives the classifier only the label. A pick is *sure* when its confidence is 0.6 or more and its probabilities are not flat. If it is not, Askx prints `unsure`, exits 9 and keeps the best guess in `data.pick`.
 - **`--rank A,B`** takes 2 to 1,000 distinct items. Each is rated on a fixed scale of five levels, from "does not fit what the question asks for at all" to "fits it completely", and the items are printed best fit first, one per line. Items with equal scores keep the order you gave. The exit code is 0.
 - **`--filter`** needs a prompt, which is the condition each item is checked against, and 1 to 1,000 items. It prints the items that are yes. A no and an unsure are both dropped, and `data.items` says which each was. When none pass it prints nothing and the exit code is still 0.
 

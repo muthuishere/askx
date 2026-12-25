@@ -48,10 +48,10 @@ The key comes from the process environment by name, or from [sec](/askx/profiles
 askx decide -p local "does this log show a failure?" -f ci.log
 ```
 
-askx then asks the model for the answer in the shape of the question, through a schema, with no tools: one nested call per question. It works with any text profile, but the probabilities are the model's own numbers, so they are not calibrated, and `data.calibrated` is `false`. The nested call is one level below the decision, so it needs room in `depth` (default 3).
+Askx then asks the model for the answer in the shape of the question, through a schema, with no tools: one nested call per question. It works with any text profile, but the probabilities are the model's own numbers, so they are not calibrated, and `data.calibrated` is `false`. The nested call is one level below the decision, so it needs room in `depth` (default 3).
 
 A text profile decides about text only, whatever its model can see: an image is exit 3. To ask a text model about a picture, use a normal call ([Attachments](/askx/attachments/)).
 
 ## What was checked
 
-On 2026-12-25 `gemini` and `typesafe` answered live, with the results on [Images, audio, video and PDFs](/askx/decide-media/#what-was-checked). `openrouter`, `openai`, `cloudflare` and `vercel` were not called: their rows follow the backend table of ToolNexus v0.32.0, the library askx runs on. The text fallback was run on 2026-12-19 against a local mock server. Tests: `TestS3_Decide_GeminiNeedsItsKeyInTheEnvironment` and `TestS3_Decide_ATextProfileIsTheSchemaFallbackAndSaysItIsNotCalibrated`.
+On 2026-12-25 `gemini` and `typesafe` answered live, with the results on [Images, audio, video and PDFs](/askx/decide-media/#what-was-checked). `openrouter`, `openai`, `cloudflare` and `vercel` were not called: their rows follow the backend table of ToolNexus v0.32.0, the library Askx runs on. The text fallback was run on 2026-12-19 against a local mock server. Tests: `TestS3_Decide_GeminiNeedsItsKeyInTheEnvironment` and `TestS3_Decide_ATextProfileIsTheSchemaFallbackAndSaysItIsNotCalibrated`.
