@@ -18,6 +18,32 @@ func expandRefs(s string) string {
 	})
 }
 
+// mcpServersOf lists the servers of an MCP config wherever ToolNexus finds them: under mcpServers,
+// servers or mcp, else in the document itself, where each key is a server.
+func mcpServersOf(doc map[string]any) []map[string]any {
+	var out []map[string]any
+	add := func(servers map[string]any) {
+		for _, sv := range servers {
+			if s, ok := sv.(map[string]any); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	wrapped := false
+	for _, key := range []string{"mcpServers", "servers", "mcp"} {
+		if v, ok := doc[key]; ok {
+			wrapped = true
+			if servers, ok := v.(map[string]any); ok {
+				add(servers)
+			}
+		}
+	}
+	if !wrapped {
+		add(doc)
+	}
+	return out
+}
+
 // loadMcpExpanded reads an mcp.json and expands ${VAR} refs in command, args, env, url and cwd
 // from askx's environment (ToolNexus expands headers itself). Values never reach stdout or the audit.
 func loadMcpExpanded(path string) (map[string]any, error) {
@@ -29,36 +55,26 @@ func loadMcpExpanded(path string) (map[string]any, error) {
 	if err := json.Unmarshal(b, &doc); err != nil {
 		return nil, fmt.Errorf("mcp config %s: %v", path, err)
 	}
-	for _, key := range []string{"mcpServers", "servers", "mcp"} {
-		servers, ok := doc[key].(map[string]any)
-		if !ok {
-			continue
+	for _, s := range mcpServersOf(doc) {
+		for _, f := range []string{"command", "url", "cwd"} {
+			if v, ok := s[f].(string); ok {
+				s[f] = expandRefs(v)
+			}
 		}
-		for _, sv := range servers {
-			s, ok := sv.(map[string]any)
-			if !ok {
-				continue
-			}
-			for _, f := range []string{"command", "url", "cwd"} {
-				if v, ok := s[f].(string); ok {
-					s[f] = expandRefs(v)
-				}
-			}
-			for _, f := range []string{"command", "args"} {
-				if l, ok := s[f].([]any); ok {
-					for i, x := range l {
-						if v, ok := x.(string); ok {
-							l[i] = expandRefs(v)
-						}
+		for _, f := range []string{"command", "args"} {
+			if l, ok := s[f].([]any); ok {
+				for i, x := range l {
+					if v, ok := x.(string); ok {
+						l[i] = expandRefs(v)
 					}
 				}
 			}
-			for _, f := range []string{"env", "environment"} {
-				if m, ok := s[f].(map[string]any); ok {
-					for k, x := range m {
-						if v, ok := x.(string); ok {
-							m[k] = expandRefs(v)
-						}
+		}
+		for _, f := range []string{"env", "environment"} {
+			if m, ok := s[f].(map[string]any); ok {
+				for k, x := range m {
+					if v, ok := x.(string); ok {
+						m[k] = expandRefs(v)
 					}
 				}
 			}
@@ -85,29 +101,23 @@ func checkMcpFile(path string) error {
 // to the run and not to the file. Servers reached by URL start no process of ours and are left
 // alone.
 func withCallEnv(doc map[string]any, vars []string) {
-	for _, key := range []string{"mcpServers", "servers", "mcp"} {
-		servers, ok := doc[key].(map[string]any)
-		if !ok {
-			continue
+	for _, s := range mcpServersOf(doc) {
+		url, _ := s["url"].(string)
+		if s["command"] == nil || s["type"] == "remote" || s["type"] != "local" && url != "" {
+			continue // the rule ToolNexus tells a remote server by
 		}
-		for _, sv := range servers {
-			s, ok := sv.(map[string]any)
-			if !ok || s["command"] == nil || s["url"] != nil {
-				continue
-			}
-			field := "env" // ToolNexus reads "environment" first, then "env"
-			if _, ok := s["environment"].(map[string]any); ok {
-				field = "environment"
-			}
-			m, _ := s[field].(map[string]any)
-			if m == nil {
-				m = map[string]any{}
-				s[field] = m
-			}
-			for _, kv := range vars {
-				k, v, _ := strings.Cut(kv, "=")
-				m[k] = v
-			}
+		field := "env" // ToolNexus reads "environment" first, then "env"
+		if _, ok := s["environment"].(map[string]any); ok {
+			field = "environment"
+		}
+		m, _ := s[field].(map[string]any)
+		if m == nil {
+			m = map[string]any{}
+			s[field] = m
+		}
+		for _, kv := range vars {
+			k, v, _ := strings.Cut(kv, "=")
+			m[k] = v
 		}
 	}
 }
