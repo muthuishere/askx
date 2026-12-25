@@ -83,8 +83,8 @@ func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 		switch b := backendOf(p, nil); {
 		case b.Style == "acp":
 			acp = true
-		case b.Style == "cli" && (b.Preset != "claude" || p.Command != "" || len(p.Args) > 0):
-			own = true // only claude is started with no tools of its own; codex can read the whole disk (adapter.go)
+		case hasOwnTools(p, b):
+			own = true
 		}
 	}
 	tools = firstNonEmpty(tools, first.Tools, cfg.toolsMode())
@@ -555,7 +555,7 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 		}
 	}
 	v.mu.Unlock()
-	files, more := keepFiles(h, v.rec.ID, res.Files, nil, next) // nothing else adds a file while the run is not over
+	files, more := keepFiles(h, v.rec.ID, res.Files, res.FilesUnsure, next) // nothing else adds a file while the run is not over
 
 	v.mu.Lock()
 	defer v.mu.Unlock()

@@ -205,6 +205,7 @@ func (r *run) runCouncil(ctx context.Context) (int, string) {
 	limited := false
 	// heard takes in what a member said in round n
 	heard := func(i, n int, res *Result) {
+		r.addMember(res)
 		as[i].Status, as[i].Error = res.Status, res.Error
 		if res.ExitCode == ExitOK && strings.TrimSpace(res.Answer) != "" {
 			as[i].Answer, as[i].Model, as[i].CallID, as[i].Rounds = res.Answer, res.Model, res.CallID, n

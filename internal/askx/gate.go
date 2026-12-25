@@ -151,6 +151,7 @@ func (g *gate) workdir(ev tn.BeforeToolEvent) *verdict {
 // before is the BeforeTool hook.
 func (g *gate) before(ctx context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverride, error) {
 	r := g.r
+	r.toolBegan(ev.ID)
 	if isDestructive(ev) {
 		r.mu.Lock()
 		r.destructive[ev.ID] = true
@@ -243,6 +244,7 @@ func (r *run) newTurn() {
 func (g *gate) after(_ context.Context, ev tn.AfterToolEvent) (*tn.ToolOverride, error) {
 	r := g.r
 	r.noteResult(ev)
+	r.toolRan(ev)
 	te := ToolCall{Name: ev.Name, OK: !ev.Result.IsError, Decision: actAllow, Path: argPath(ev.Args)}
 	if ev.Name == "bash" {
 		cmd, _ := ev.Args["command"].(string)
@@ -333,6 +335,9 @@ func (r *run) settle(ac *askedCall, answer, by, reason string) {
 	ac.answer, ac.by = answer, by
 	r.approvals = append(r.approvals, Approval{ID: ac.req.ID, Answer: answer, By: by})
 	if answer == answerApproved {
+		if r.made.began != nil {
+			r.made.began[ac.callID] = time.Now() // it starts now, not when it was asked about
+		}
 		return // the after-tool hook records the call, with its result
 	}
 	te := ToolCall{Name: ac.tool, Decision: actAsk, Reason: answer, Path: argPath(ac.args)}

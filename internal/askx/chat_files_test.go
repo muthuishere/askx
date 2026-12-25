@@ -279,6 +279,27 @@ func TestChat_FilesAreInABranchAndAfterAnApproval(t *testing.T) {
 	}
 }
 
+// What a command made is shown, and what may be of someone else is apart and never copied.
+func TestChat_FilesMadeByACommand(t *testing.T) {
+	needsShell(t)
+	e := newEnv(t)
+	e.old("clip.bin", ftyp("isom"))
+	e.old("make.sh", "echo x > quiet.txt\n")
+	e.mock("m", testkit.OpenAI, bash("cat clip.bin > rabbit.mp4; sh make.sh"), say("Saved."))
+	p := e.chat().signIn()
+	id := p.start("profile", "m", "a rabbit video")
+	fs := p.until(id, turnDone).end().Legs[0].Files
+	if len(fs) != 2 || fs[0].Caption != "rabbit.mp4" || fs[0].Kind != fileVideo || fs[0].Unsure || fs[1].Caption != "quiet.txt" || !fs[1].Unsure || fs[1].Text != "" {
+		t.Fatalf("%+v", fs)
+	}
+	if _, err := os.Stat(filepath.Join(chatDir(e.home, id), fs[1].Name)); err == nil {
+		t.Error("a file that may be of someone else was copied")
+	}
+	if a := p.file(id, fs[1], "", nil); a.status != 200 || string(a.body) != "x\n" {
+		t.Errorf("%d %q", a.status, a.body)
+	}
+}
+
 // ---- another agent in the same conversation
 
 func TestChat_AnotherAgentGoesOnInTheSameConversation(t *testing.T) {
