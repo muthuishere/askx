@@ -20,6 +20,8 @@ type initDeps struct {
 	probeModels func(ctx context.Context, baseURL string) ([]string, error)
 	ollamaURL   string // Ollama's OpenAI-compatible endpoint
 	localURL    string // llama.cpp, vLLM and the like
+	// hosts puts the skill and the agents into the coding agents on the machine; nil does not
+	hosts func(IO) (done, gone []string, code int, err error)
 }
 
 func defaultInitDeps() initDeps {
@@ -28,6 +30,7 @@ func defaultInitDeps() initDeps {
 		probeModels: probeOpenAIModels,
 		ollamaURL:   "http://127.0.0.1:11434/v1",
 		localURL:    "http://127.0.0.1:8080/v1",
+		hosts:       installHosts,
 	}
 }
 
@@ -90,7 +93,8 @@ func defaultCLIProbes() []cliProbe {
 	}
 }
 
-// initCmd is askx init: write the first config by finding what is on the machine.
+// initCmd is askx init: write the first config by finding what is on the machine, and give the
+// coding agents found there the askx skill, as askx install does.
 func initCmd(args []string, o IO) int {
 	if len(args) > 0 {
 		return fail(o, ExitUsage, "askx init takes no arguments")
@@ -183,10 +187,18 @@ func runInit(o IO, deps initDeps) int {
 	if err != nil {
 		return fail(o, ExitConfig, "%v", err)
 	}
-	return out(o, map[string]any{
+	res := map[string]any{
 		"status": "ok", "config": configPath(h), "defaults": after.Defaults,
 		"added": added, "kept": kept, "total": len(after.Profiles),
-	})
+	}
+	if deps.hosts != nil && lookup(noHostsEnv) == "" {
+		done, _, _, err := deps.hosts(o)
+		res["installed"] = done
+		if err != nil { // the config is written and works; askx install says the same and exits non-zero
+			res["install_error"] = err.Error()
+		}
+	}
+	return out(o, res)
 }
 
 type doctorCheck struct {
@@ -271,9 +283,9 @@ func checkProfile(ctx context.Context, name string, p *Profile, lookup func(stri
 	case DoesDecision:
 		// A classifier reads its key from the process environment, as ToolNexus does, so a key
 		// that is only in an .env file is not found by a call: doctor must not say it is.
-		if p.KeyEnv != "" && os.Getenv(p.KeyEnv) == "" {
-			problem(fmt.Sprintf("env var %s is not set in the process environment", p.KeyEnv),
-				fmt.Sprintf("export %s=... or run under: sec run %s -- askx ...", p.KeyEnv, p.KeyEnv))
+		if key := decisionKeyEnv(p); key != "" && os.Getenv(key) == "" {
+			problem(fmt.Sprintf("env var %s is not set in the process environment", key),
+				fmt.Sprintf("export %s=... or run under: sec run %s -- askx ...", key, key))
 		}
 	default:
 		// an image or a video: the CLI it runs, or the key its client reads, which is the variable

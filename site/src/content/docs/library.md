@@ -82,7 +82,7 @@ Run against a local test server that returns a fixed reply, it printed `The note
 - `ModelID` is the option. `Model` is the type that the function given to `Price` receives, with the fields `Provider`, `Model`, `Does`, `Profile` and `URL`.
 - `File` reads a text file into the prompt, or attaches an image or a PDF. `Attach` takes the other ways to name an image or a PDF. `Media` takes bytes: `MIME` is sniffed from `Data` when it is empty. See [Attachments](/askx/attachments/).
 - A relative path given to `File` or `Out` is resolved against the process's working directory, as `-f` and `-o` are. A caller that sets `Workdir` passes absolute paths.
-- `Pick`, `Rank` and `Filter` belong to `Decide`. `Ask` with one of them is `ErrUsage`, and so is `Decide` with `Session`, `Schema`, `System`, `Attach` or `Media`.
+- `Pick`, `Rank` and `Filter` belong to `Decide`. `Ask` with one of them is `ErrUsage`, and so is `Decide` with `Session`, `Schema` or `System`. `Attach` and `Media` give `Decide` [an image, audio, a video or a PDF](/askx/decide-media/#from-go), when its profile can take one.
 - An image or video call, from an `Agent` or `Profile` that does image or video or an `Out` with a picture's extension, needs `Out`. `Session`, `Schema`, `System`, `Attach` and `Media` are `ErrUsage` for it. See [Images and video](/askx/media/).
 - `Budget` limits each call, as `--budget` limits each run. A client that makes two calls under `Budget(200)` has two runs, each with 200 tokens, not one run with 200. A running total across calls is the caller's to keep from `Result.Usage.Total`.
 
@@ -170,7 +170,7 @@ func forms(ctx context.Context, c *askx.Client) {
 }
 ```
 
-A name given to `Pick` or `Rank` that is a file in the working directory stands for the text of the file. With `Filter`, the items are the lines of the files given with `File`. See [Decide](/askx/decide/).
+A name given to `Pick` or `Rank` that is a file in the working directory stands for what is in the file. With `Filter`, the items are the lines of the files given with `File`. See [Decide](/askx/decide/).
 
 ## Approvals
 

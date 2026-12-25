@@ -48,11 +48,12 @@ In a [session](/askx/sessions/) an image stays in the conversation, so a later t
 
 | Call | Result |
 |---|---|
-| `askx decide` | An image or a PDF is exit 2: `shot.png is an image or a PDF: a decision reads text`. Text files are what the question is about. |
 | An image or video call (`-o fox.png`, an image agent) | An image or a PDF, from `-f` or stdin, is exit 2: `shot.png is an image or a PDF: an image call reads text`. Text files join the prompt with a blank line between and no `<file>` frame, so nothing that names a local file is sent. |
 | `--stream` | An image or a PDF is exit 2: `images and PDFs cannot be sent with --stream`. |
 
-A call that cannot use an attachment is refused before the profile and its key are looked at, whatever the config holds. See [Decide](/askx/decide/) and [Images and video](/askx/media/).
+These are refused before the profile and its key are looked at, whatever the config holds. See [Images and video](/askx/media/).
+
+`askx decide` has rules of its own: it takes images, audio, video, PDFs and URLs when its profile can, and is exit 3 when it cannot. See [Images, audio, video and PDFs](/askx/decide-media/).
 
 ## Which profiles take them
 
@@ -85,8 +86,8 @@ res, err = c.Ask(ctx, "What is on this screen?", askx.Media(askx.MemMedia{Name: 
 
 For a URL, askx downloads the bytes itself: http(s) only, no credentials in the URL, no cookies or auth headers, no proxy, at most two redirects, and a size bounded by the 20 MB limit. The timeout is 20 seconds (`ASKX_FETCH_TIMEOUT_S` changes it). A loopback, private or link-local address is refused unless `ASKX_ALLOW_PRIVATE_URLS=1`.
 
-`Decide`, and an image or video call, refuse `Attach` and `Media` with `ErrUsage`, as the command refuses `-f`. See [Go library](/askx/library/).
+An image or video call refuses `Attach` and `Media` with `ErrUsage`, as the command refuses `-f`. For `Decide`, see [Images, audio, video and PDFs](/askx/decide-media/#from-go). See [Go library](/askx/library/).
 
 ## What was checked
 
-The commands on this page were run on 2026-12-19 against a local mock server, not a live provider, so what a real model reads from an image or a PDF is not shown here. These Go tests passed the same day: `TestS16_0_Media_AnImageGoesToTheModelAsAnImageOnBothWires`, `TestS16_0_Media_APdfGoesAsAFile`, `TestS16_0_Media_TextAndImageKeepTheirOrder`, `TestS12_Exit_AMissingOrEmptyImageIsExit5AndTheAuditNeverHoldsBase64`, `TestS3_Decide_ImagesAndPDFsAreRefused`, `TestS3_Media_AnImageCallReadsTextAndRefusesAnImageOrAPDF`, `TestS12_Exit_AStreamingRunWithAnImageIsExit2`, `TestS16_0_Media_AnImageInASessionStaysInTheHistory`, `TestBackendsWithoutImageSupportFailExplicitly` and `TestFetchMediaIsBoundedAndPrivateByDefault`. The tests cover images on the OpenAI and Anthropic wires and a PDF on the OpenAI wire. Two rows of the table above were not run: a PDF on the Anthropic wire, and the ACP row, which follows the source and the tests of ToolNexus v0.32.0 (the library askx runs on), because no ACP agent was available.
+The commands on this page were run on 2026-12-19 against a local mock server, not a live provider, so what a real model reads from an image or a PDF is not shown here. These Go tests passed the same day: `TestS16_0_Media_AnImageGoesToTheModelAsAnImageOnBothWires`, `TestS16_0_Media_APdfGoesAsAFile`, `TestS16_0_Media_TextAndImageKeepTheirOrder`, `TestS12_Exit_AMissingOrEmptyImageIsExit5AndTheAuditNeverHoldsBase64`, `TestS3_Media_AnImageCallReadsTextAndRefusesAnImageOrAPDF`, `TestS12_Exit_AStreamingRunWithAnImageIsExit2`, `TestS16_0_Media_AnImageInASessionStaysInTheHistory`, `TestBackendsWithoutImageSupportFailExplicitly` and `TestFetchMediaIsBoundedAndPrivateByDefault`. The tests cover images on the OpenAI and Anthropic wires and a PDF on the OpenAI wire. Two rows of the table above were not run: a PDF on the Anthropic wire, and the ACP row, which follows the source and the tests of ToolNexus v0.32.0 (the library askx runs on), because no ACP agent was available.

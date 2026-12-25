@@ -56,8 +56,9 @@ An unknown key is exit 3 and the message names it. Where a setting can come from
 | `text` | `claude-acp`, `copilot-acp`, `acp` | ACP with a program you name. Need `command`, and take `args`. |
 | `image`, `video` | `openai`, `fal`, `a2e`, `grok-cli` | Generation APIs and a CLI. |
 | `image` | `openrouter`, `codex-cli`, `agy-cli` | Images only: a `does: video` profile with one of these is exit 3. |
-| `decision` | `typesafe`, `openrouter`, `cloudflare`, `vercel`, `openai`, `custom` | Classifier backends: typed questions, calibrated answers. See [Decide](/askx/decide/). |
-| `decision` | any text profile | Named in `defaults.decision` or with `-p`. The answers are not calibrated. See [Decide](/askx/decide/). |
+| `decision` | `gemini` | Gemini Decision 2: typed questions about text, images, audio, video and PDFs. See [Decision profiles](/askx/decide-profiles/). |
+| `decision` | `typesafe`, `openrouter`, `cloudflare`, `vercel`, `openai`, `custom` | Classifier backends: typed questions, calibrated answers. See [Decision profiles](/askx/decide-profiles/). |
+| `decision` | any text profile | Named in `defaults.decision` or with `-p`. The answers are not calibrated. See [Decision profiles](/askx/decide-profiles/#a-text-profile-as-the-fallback). |
 
 A CLI or ACP agent may run tool turns of its own, which askx does not see. [Tools and MCP](/askx/tools/) says what askx still runs for a `cli` or `acp` profile, and [Policy and approval](/askx/policy/) how an ACP session is held. For images and video see [Images and video](/askx/media/).
 

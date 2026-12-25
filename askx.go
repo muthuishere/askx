@@ -1,4 +1,4 @@
-// Package askx is the Go library of askx: `sh -c` for models. One call in, one result out,
+// Package askx is the Go library of askx, which runs agents and models. One call in, one result out,
 // inside a budget, a policy and an audit trail. It reads the same askx.yaml as the command and
 // goes through the same code, so a call made here is held to what a call made there is.
 //
@@ -65,7 +65,7 @@ type (
 	// Rates is a price in US dollars: In, Out and Cached per million tokens, or Unit per image or
 	// per second of video. A Cached of 0 means the In rate, and zero rates are not a price.
 	Rates = iaskx.Rates
-	// MemMedia is an image or a PDF held in memory, for Media.
+	// MemMedia is an image or a PDF (for Decide, also audio or a video) held in memory, for Media.
 	MemMedia = iaskx.MemMedia
 )
 
@@ -125,14 +125,15 @@ func Session(id string) Option { return iaskx.WithSession(id) }
 func Schema(spec string) Option { return iaskx.WithSchema(spec) }
 
 // File attaches a file: text, an image or a PDF. A text call reads it into the prompt; for
-// Decide it is what the question is about, or with Filter the items.
+// Decide it is what the question is about, or with Filter the items, and it may also be audio, a
+// video or a URL when the decision profile can take one.
 func File(path string) Option { return iaskx.WithFile(path) }
 
 // Attach attaches an image or a PDF given as a path, an http(s) URL, a data: URI, "-" or
-// b64:FILE.
+// b64:FILE. For Decide it may also be audio or a video, and the provider fetches a URL.
 func Attach(src string) Option { return iaskx.WithAttach(src) }
 
-// Media attaches an image or a PDF held in memory.
+// Media attaches an image or a PDF held in memory; for Decide also audio or a video, with its MIME.
 func Media(m MemMedia) Option { return iaskx.WithMedia(m) }
 
 // Out writes the answer, or the image or video made, to this file. An image or video call needs

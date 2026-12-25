@@ -1,7 +1,9 @@
 ---
-import '@fontsource/gfs-didot';
-import '@fontsource-variable/source-sans-3';
-import '@fontsource-variable/jetbrains-mono';
+// The front page says who askx is for and why; the docs say how. It has its own layout and no
+// sidebar, and takes the header, search, colours, fonts, code blocks and dark mode from the docs
+// theme (src/styles/askx.css), so the two look like one site.
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { Code, LinkButton, TabItem, Tabs } from '@astrojs/starlight/components';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const repo = 'https://github.com/muthuishere/askx';
@@ -13,775 +15,315 @@ const installGo = `go install github.com/muthuishere/askx/cmd/askx@latest`;
 const installBin = `# macOS arm64/amd64, Linux amd64/arm64, Windows amd64 + checksums.txt
 ${repo}/releases/latest`;
 
-const types = [
-	{ does: 'text', call: 'askx "..."', returns: 'text, or data when a schema is set' },
-	{ does: 'image', call: 'askx "..." -o x.png', returns: 'a file' },
-	{ does: 'video', call: 'askx "..." -o x.mp4', returns: 'a file' },
-	{ does: 'decision', call: 'askx decide "..."', returns: 'yes, no or unsure; a pick; a ranking; a filtered list' },
-];
-
-const capabilities = [
-	{ label: 'Structured output', href: 'structured-output', body: '--schema FILE|JSON validates the final answer against a JSON Schema, with repair retries, and puts the parsed value in data. An agent with a schema is a typed function.' },
-	{ label: 'Attachments', href: 'attachments', body: '-f PATH attaches a text file, an image or a PDF; repeat it, or use - for stdin. Images and PDFs go as multimodal parts, other files as text. Audit logs never record attachment bytes.' },
-	{ label: 'Images and video', href: 'media', body: '-o x.png or -o x.mp4 writes the generated file, whole or not at all. A standard or code call can also give the model generate_image and generate_video, which are paid operations held to the approval mode.' },
-	{ label: 'Sessions', href: 'sessions', body: '--session ID continues or starts a stored conversation. askx session lists, shows, rewinds, drops, branches, restores and deletes them.' },
-	{ label: 'Tools and MCP', href: 'tools', body: '--tools standard | none | freehand | code. A profile can name an MCP config (mcp) and skill paths (skills). The tool calls askx runs are decided by the policy and recorded in the audit log.' },
-	{ label: 'Output and streaming', href: 'output', body: 'Plain text is the answer and nothing else. --json prints one object with every field; --stream prints NDJSON events and ends with done or error.' },
-	{ label: 'Automation', href: 'automation', body: 'Exit codes 0 to 9, one JSON object per call, text from stdin and from files, so a shell script can branch on the result.' },
-];
----
-
-<!doctype html>
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>askx: sh -c for models, a Go CLI and library</title>
-		<meta
-			name="description"
-			content="askx is a Go CLI and library for calling models: one call in, one result out, inside a budget, a policy and an audit trail. Direct calls, agents defined in markdown files, yes, no or unsure decisions, image and video output, an HTTP and MCP server and a Go library. MIT."
-		/>
-		<meta property="og:title" content="askx" />
-		<meta
-			property="og:description"
-			content="sh -c for models: one call in, one result out, inside a budget, a policy and an audit trail. Go CLI and library. MIT."
-		/>
-		<meta property="og:type" content="website" />
-		<meta property="og:url" content="https://muthuishere.github.io/askx/" />
-		<style>
-			:root {
-				--bg: #ffffff;
-				--paper: #faf8f4;
-				--paper-2: #f2efe9;
-				--ink: #151515;
-				--body: #2b2a28;
-				--grey: #6b665f;
-				--rule: #d9d5ce;
-				--display: 'GFS Didot', Georgia, 'Times New Roman', serif;
-				--sans: 'Source Sans 3 Variable', 'Source Sans 3', system-ui, -apple-system, sans-serif;
-				--mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-			}
-
-			* {
-				box-sizing: border-box;
-			}
-
-			html {
-				scroll-behavior: smooth;
-			}
-
-			body {
-				margin: 0;
-				background: var(--bg);
-				color: var(--body);
-				font-family: var(--sans);
-				font-size: 17px;
-				line-height: 1.65;
-				-webkit-font-smoothing: antialiased;
-			}
-
-			a {
-				color: var(--ink);
-				text-decoration: underline;
-				text-decoration-color: #a8a299;
-				text-underline-offset: 0.22em;
-				text-decoration-thickness: 1px;
-			}
-
-			a:hover {
-				text-decoration-color: var(--ink);
-			}
-
-			code,
-			pre {
-				font-family: var(--mono);
-			}
-
-			/* Top navigation */
-			.topbar {
-				border-bottom: 1px solid var(--rule);
-			}
-
-			.topbar-inner {
-				max-width: 780px;
-				margin: 0 auto;
-				padding: 16px 20px;
-				display: flex;
-				align-items: baseline;
-				justify-content: space-between;
-				gap: 16px;
-				flex-wrap: wrap;
-			}
-
-			.wordmark {
-				font-family: var(--display);
-				font-size: 26px;
-				line-height: 1;
-				color: var(--ink);
-				text-decoration: none;
-				letter-spacing: 0.01em;
-			}
-
-			.nav {
-				display: flex;
-				gap: 20px;
-				font-size: 15px;
-				flex-wrap: wrap;
-			}
-
-			.nav a {
-				color: var(--grey);
-				text-decoration: none;
-			}
-
-			.nav a:hover {
-				color: var(--ink);
-				text-decoration: underline;
-			}
-
-			/* Main editorial column */
-			main {
-				max-width: 780px;
-				margin: 0 auto;
-				padding: 64px 20px 88px;
-			}
-
-			header.hero {
-				margin-bottom: 52px;
-			}
-
-			.kicker {
-				font-family: var(--mono);
-				font-size: 12px;
-				letter-spacing: 0.08em;
-				text-transform: uppercase;
-				color: var(--grey);
-				margin: 0 0 18px;
-			}
-
-			h1,
-			h2 {
-				font-family: var(--display);
-				font-weight: 400;
-				color: var(--ink);
-			}
-
-			h1 {
-				font-size: clamp(36px, 6vw, 54px);
-				line-height: 1.08;
-				letter-spacing: -0.015em;
-				margin: 0 0 20px;
-			}
-
-			.lede {
-				font-size: 19px;
-				line-height: 1.58;
-				color: var(--grey);
-				max-width: 58ch;
-				margin: 0 0 28px;
-			}
-
-			.facts {
-				display: flex;
-				flex-wrap: wrap;
-				gap: 8px 24px;
-				font-family: var(--mono);
-				font-size: 13px;
-				color: var(--grey);
-				margin: 0 0 32px;
-				padding-top: 18px;
-				border-top: 1px solid var(--rule);
-			}
-
-			.facts b {
-				color: var(--ink);
-				font-weight: 600;
-			}
-
-			.actions {
-				display: flex;
-				align-items: center;
-				gap: 18px;
-				flex-wrap: wrap;
-			}
-
-			.btn {
-				display: inline-block;
-				background: var(--ink);
-				color: var(--bg);
-				text-decoration: none;
-				padding: 11px 22px;
-				border-radius: 5px;
-				font-weight: 600;
-				font-size: 15px;
-			}
-
-			.btn:hover {
-				opacity: 0.88;
-			}
-
-			.actions .link {
-				font-size: 15px;
-			}
-
-			/* Install strip */
-			.install {
-				margin: 44px 0 0;
-				background: var(--paper);
-				border: 1px solid var(--rule);
-				border-radius: 6px;
-				overflow: hidden;
-			}
-
-			.install-head {
-				display: flex;
-				align-items: center;
-				justify-content: space-between;
-				gap: 8px;
-				padding: 8px 12px;
-				border-bottom: 1px solid var(--rule);
-				background: var(--paper-2);
-			}
-
-			.tabs {
-				display: flex;
-				flex-wrap: wrap;
-				gap: 4px;
-			}
-
-			.tab {
-				font-family: var(--mono);
-				font-size: 12px;
-				padding: 4px 10px;
-				border: 1px solid transparent;
-				border-radius: 4px;
-				background: transparent;
-				color: var(--grey);
-				cursor: pointer;
-			}
-
-			.tab:hover {
-				color: var(--ink);
-			}
-
-			.tab[aria-selected='true'] {
-				background: var(--bg);
-				color: var(--ink);
-				border-color: var(--rule);
-				font-weight: 600;
-			}
-
-			.copy-btn {
-				font-family: var(--mono);
-				font-size: 12px;
-				padding: 4px 10px;
-				border: 1px solid var(--rule);
-				border-radius: 4px;
-				background: var(--bg);
-				color: var(--ink);
-				cursor: pointer;
-			}
-
-			.copy-btn:hover {
-				background: var(--paper-2);
-			}
-
-			.install pre {
-				margin: 0;
-				padding: 16px;
-				font-size: 13.5px;
-				line-height: 1.55;
-				color: var(--ink);
-				overflow-x: auto;
-			}
-
-			.install pre[hidden] {
-				display: none;
-			}
-
-			/* Sections */
-			h2 {
-				font-size: 31px;
-				line-height: 1.2;
-				margin: 64px 0 16px;
-				padding-top: 28px;
-				border-top: 1px solid var(--rule);
-			}
-
-			p {
-				margin: 0 0 16px;
-			}
-
-			p code,
-			li code {
-				font-size: 0.85em;
-				background: var(--paper);
-				border: 1px solid var(--rule);
-				padding: 1px 5px;
-				border-radius: 3px;
-				color: var(--ink);
-			}
-
-			pre.block {
-				margin: 18px 0 22px;
-				background: var(--paper);
-				border: 1px solid var(--rule);
-				border-radius: 6px;
-				padding: 16px 18px;
-				overflow-x: auto;
-				font-size: 13.5px;
-				line-height: 1.62;
-				color: var(--ink);
-			}
-
-			/* Typographic specification list (no cards, no icons) */
-			dl.spec {
-				margin: 24px 0 0;
-				border-top: 1px solid var(--rule);
-			}
-
-			.spec-row {
-				display: grid;
-				grid-template-columns: 200px minmax(0, 1fr);
-				gap: 8px 24px;
-				padding: 18px 0;
-				border-bottom: 1px solid var(--rule);
-			}
-
-			.spec-row dt {
-				font-family: var(--mono);
-				font-size: 13px;
-				font-weight: 600;
-				color: var(--ink);
-				padding-top: 2px;
-			}
-
-			.spec-row dd {
-				margin: 0;
-				font-size: 16px;
-				color: var(--body);
-			}
-
-			ul.plain {
-				padding-left: 20px;
-				margin: 14px 0 0;
-			}
-
-			ul.plain li {
-				margin: 8px 0;
-			}
-
-			.doc-links {
-				display: flex;
-				flex-wrap: wrap;
-				gap: 10px 24px;
-				margin-top: 24px;
-				font-family: var(--mono);
-				font-size: 14px;
-			}
-
-			footer {
-				margin-top: 72px;
-				padding-top: 20px;
-				border-top: 1px solid var(--rule);
-				font-family: var(--mono);
-				font-size: 13px;
-				color: var(--grey);
-				display: flex;
-				justify-content: space-between;
-				flex-wrap: wrap;
-				gap: 12px;
-			}
-
-			footer a {
-				color: var(--grey);
-			}
-
-			footer a:hover {
-				color: var(--ink);
-			}
-
-			.note {
-				font-size: 14px;
-				color: var(--grey);
-				margin: 10px 0 0;
-			}
-
-			.table-wrap {
-				overflow-x: auto;
-				margin: 18px 0 12px;
-			}
-
-			table.grid {
-				width: 100%;
-				border-collapse: collapse;
-				font-size: 14.5px;
-				line-height: 1.45;
-			}
-
-			table.grid th,
-			table.grid td {
-				text-align: left;
-				vertical-align: top;
-				padding: 9px 10px;
-				border-bottom: 1px solid var(--rule);
-			}
-
-			table.grid thead th {
-				font-family: var(--mono);
-				font-size: 12.5px;
-				font-weight: 600;
-				color: var(--ink);
-				border-bottom: 1px solid var(--ink);
-			}
-
-			table.grid tbody th {
-				font-weight: 600;
-				color: var(--ink);
-				white-space: nowrap;
-			}
-
-			table.grid code {
-				font-size: 0.9em;
-			}
-
-			@media (max-width: 640px) {
-				main {
-					padding: 40px 18px 64px;
-				}
-				.spec-row {
-					grid-template-columns: 1fr;
-				}
-				.install pre,
-				pre.block {
-					white-space: pre-wrap;
-					overflow-wrap: anywhere;
-					font-size: 12.5px;
-				}
-			}
-		</style>
-	</head>
-	<body>
-		<div class="topbar">
-			<div class="topbar-inner">
-				<a class="wordmark" href={`${base}/`}>askx</a>
-				<nav class="nav" aria-label="Primary">
-					<a href={`${base}/quickstart/`}>Quick start</a>
-					<a href={`${base}/profiles/`}>Profiles</a>
-					<a href={`${base}/agents/`}>Agents</a>
-					<a href={`${base}/decide/`}>Decide</a>
-					<a href={`${base}/budget/`}>Budget</a>
-					<a href={`${base}/reference/`}>Reference</a>
-					<a href={repo}>GitHub</a>
-				</nav>
-			</div>
-		</div>
-
-		<main>
-			<header class="hero">
-				<p class="kicker">Go CLI &amp; library · built on ToolNexus · MIT</p>
-				<h1>sh -c for models.</h1>
-				<p class="lede">
-					One call in, one result out, inside a budget, a policy and an audit trail. Calls are direct by
-					default, and an agent is one markdown file on top. The same call is available from the command
-					line, a model's shell, <code>askx serve</code> and the Go library.
-				</p>
-
-				<div class="facts">
-					<span><b>macOS · Linux</b> (Windows builds, not tested there)</span>
-					<span><b>Go</b> CLI and library</span>
-					<span><b>exit 0–9</b> contract</span>
-					<span><b>MIT</b> · by Muthuishere</span>
-				</div>
-
-				<div class="actions">
-					<a class="btn" href={`${base}/quickstart/`}>Read the quick start</a>
-					<a class="link" href={`${base}/agents/`}>Agents</a>
-					<a class="link" href={`${base}/budget/`}>Budget &amp; cost</a>
-					<a class="link" href={`${repo}/releases`}>Releases</a>
-				</div>
-
-				<div class="install">
-					<div class="install-head">
-						<div class="tabs" role="tablist" aria-label="Install methods">
-							<button class="tab" role="tab" aria-selected="true" data-tab="sh" type="button">macOS / Linux</button>
-							<button class="tab" role="tab" aria-selected="false" data-tab="cmd" type="button">Windows (CMD)</button>
-							<button class="tab" role="tab" aria-selected="false" data-tab="go" type="button">Go</button>
-							<button class="tab" role="tab" aria-selected="false" data-tab="bin" type="button">Binaries</button>
-						</div>
-						<button class="copy-btn" id="copy-install" type="button">Copy</button>
-					</div>
-					<pre data-panel="sh">{installSh}</pre>
-					<pre data-panel="cmd" hidden>{installCmd}</pre>
-					<pre data-panel="go" hidden>{installGo}</pre>
-					<pre data-panel="bin" hidden>{installBin}</pre>
-				</div>
-				<p class="note">
-					Then <code>askx init &amp;&amp; askx doctor</code>: <code>init</code> finds local servers, agent CLIs and key
-					variables and writes <code>askx.yaml</code>; <code>doctor</code> checks every profile without calling a hosted provider.
-				</p>
-			</header>
-
-			<h2>Direct calls</h2>
-			<p>
-				A call is a prompt, optional files and a profile. An agent, or the profile named with <code>-p</code>,
-				says what kind of call it is; with neither, the extension of <code>-o</code> does.
-			</p>
-			<pre class="block">{`askx "summarize this" -f notes.md          # the default text profile
-askx -p local "Reply with exactly the word: ok"
-cat ci.log | askx "what failed?"           # piped text is part of the prompt
-askx "draw the auth flow" -o flow.png      # an image
-askx "a fox runs through snow" -o run.mp4  # a video`}</pre>
-			<div class="table-wrap">
-				<table class="grid">
-					<thead><tr><th>does</th><th>direct call</th><th>returns</th></tr></thead>
-					<tbody>
-						{types.map((t) => (
-							<tr><th scope="row"><code>{t.does}</code></th><td><code>{t.call}</code></td><td>{t.returns}</td></tr>
-						))}
-					</tbody>
-				</table>
-			</div>
-			<p class="note">
-				Plain output is the answer and nothing else; errors go to stderr and the exit code decides.
-				<code>--json</code> prints one object with every field.
-				<a href={`${base}/output/`}>Output and streaming →</a>
-			</p>
-
-			<h2>Profiles: where a call goes</h2>
-			<p>
-				A profile is one provider, one key, one model and one type, kept in <code>$ASKX_HOME/askx.yaml</code>
-				(<code>~/.config/askx</code> by default). A key is never stored: <code>key_env</code> names the environment
-				variable that holds it.
-			</p>
-			<pre class="block">{`askx init && askx doctor      # find local servers, agent CLIs and key variables; check each profile
-askx profile add claude --does text --provider anthropic --model MODEL_ID --key-env ANTHROPIC_API_KEY
-askx profile add local  --does text --provider openai --url http://127.0.0.1:11434/v1 --model qwen3:4b
-askx profile list`}</pre>
-			<p>
-				Text providers are <code>openai</code> (any OpenAI-compatible URL), <code>anthropic</code>, <code>devin</code>,
-				agent CLIs such as <code>claude-cli</code> and <code>codex-cli</code>, and ACP agents such as
-				<code>opencode-acp</code>. Images and video come from <code>openai</code>, <code>fal</code>, <code>a2e</code> and
-				<code>grok-cli</code>; <code>openrouter</code>, <code>codex-cli</code> and <code>agy-cli</code> make images but not video.
-				Decisions use a ToolNexus classifier backend: <code>typesafe</code>, <code>openrouter</code>,
-				<code>cloudflare</code>, <code>vercel</code>, <code>openai</code> or <code>custom</code>.
-			</p>
-			<p><a href={`${base}/profiles/`}>Profiles and providers →</a></p>
-
-			<h2>Agents</h2>
-			<p>
-				An agent is one markdown file: frontmatter, then the instructions, which become the system prompt.
-				Keep it in <code>~/.config/askx/agents/</code>, or in <code>.askx/agents/</code> to commit it with a
-				repository, where it wins over a global agent of the same name and cannot define a provider, key,
-				hook or policy. This one is <code>.askx/agents/reviewer.md</code>:
-			</p>
-			<pre class="block">{`---
+// Who it is for: the problem they have, what they type, and what they get.
+const audiences = [
+	{
+		who: 'You write scripts and CI jobs',
+		title: 'Branch on the answer, not on a paragraph',
+		body: 'A chat reply is no use to an if statement. askx decide answers yes, no or unsure as the exit code, so "not sure" and "the call failed" are never taken for a yes.',
+		code: `if git diff --cached | askx decide "does this diff add a hard-coded secret?"; then
+  echo "commit stopped"; exit 1
+fi`,
+		lang: 'bash',
+		link: ['Automation and scripting', 'automation'],
+	},
+	{
+		who: 'You sort through files, calls and screenshots',
+		title: 'Ask the same question of a thousand files',
+		body: 'The question can be about a recording, a photo, a video or a PDF as well as text. Filter a pile, rank it, or pick one, with a decision model that returns probabilities instead of prose.',
+		code: `askx decide "does the caller want to cancel?" -f call.wav
+askx decide "is this an invoice?" -f scan.pdf
+askx decide "is the screen cracked?" --filter -f 1.jpg -f 2.jpg`,
+		lang: 'bash',
+		link: ['Decide about images, audio, video and PDFs', 'decide-media'],
+	},
+	{
+		who: 'You work with coding agents',
+		title: 'Let your agent hand work to another model',
+		body: 'Claude Code, Codex and OpenCode can call your askx agents through the shell: a cheaper model for the routine part, a specialist for the review. Work that askx itself runs shares one budget, however deep it nests.',
+		code: `# your coding agent runs this when you say "have the reviewer check this"
+askx @reviewer "check this diff" -f change.patch`,
+		lang: 'bash',
+		link: ['Agents in other tools', 'agents-export'],
+	},
+	{
+		who: 'You share prompts with a team',
+		title: 'Keep agents in the repository, reviewed like code',
+		body: 'An agent is one markdown file. Commit it, and everyone with the repository can call it. With a schema it returns the same shape every time. It cannot bring its own provider, key or policy, so a cloned repository cannot redirect yours.',
+		code: `---
 does: text
 description: Review a diff for bugs
 tools: none
-schema: { type: object, required: [ok], properties: { ok: { type: boolean }, issues: { type: array, items: { type: string } } } }
 ---
-You review diffs. Report only real defects.`}</pre>
-			<pre class="block">{`askx @reviewer "check this diff" -f a.patch --json`}</pre>
-			<p>
-				With a schema the answer is validated, with repair retries, and <code>data</code> has the schema's shape or
-				the call fails. A model that has tools can call an agent through its shell, <code>askx @reviewer "..."</code>:
-				the child joins the run of its parent, so one budget covers the tree, it can tighten the policy but never
-				loosen it, and the depth is limited (3 by default). <code>askx install</code> writes the askx skill and a
-				definition for each global agent into the coding-agent hosts it finds; each definition runs <code>askx @NAME</code>.
-			</p>
-			<p><a href={`${base}/agents/`}>Agents →</a> · <a href={`${base}/composition/`}>Composition →</a></p>
-
-			<h2>Decide</h2>
-			<p>
-				<code>askx decide</code> answers a question with yes, no or unsure, and the exit code says which: 0, 8 or 9.
-				In a script, <code>if askx decide ...; then</code> is true only for yes; no, unsure and errors all take the
-				else branch.
-			</p>
-			<pre class="block">{`askx decide "does this log show a failure?" -f ci.log     # yes, no or unsure
-askx decide "which fix is safest?" --pick a.patch,b.patch  # one of the options
-askx decide "order by urgency" --rank bug1,bug2,bug3       # the items, best fit first
-cat items.txt | askx decide "is this about billing?" --filter   # the items that are yes`}</pre>
-			<p>
-				A yes or no is a probability: 0.8 or more is yes, 0.2 or less is no, anything between is unsure
-				(<code>decide.yes</code> and <code>decide.no</code> in <code>askx.yaml</code> move the ends). A
-				<code>does: decision</code> profile names a ToolNexus classifier backend; a text profile named with
-				<code>-p</code> or <code>defaults.decision</code> answers through a schema instead, and the result says
-				<code>calibrated: false</code>.
-			</p>
-			<p><a href={`${base}/decide/`}>Decide →</a></p>
-
-			<h2>Budget, policy and audit</h2>
-			<p>
-				A run has a token budget, 1m by default, that covers every call it starts. Reaching it stops the run with
-				exit 4 and keeps the usage so far. A USD budget needs prices, and askx ships none.
-			</p>
-			<pre class="block">{`askx --budget 200k "..."       # tokens for the run, nested calls included
-askx --budget '$0.50' "..."    # USD: needs prices
-askx --approve ask "..."       # deny (the default) | ask | bypass
-askx audit                     # the last run as a tree`}</pre>
-			<p>
-				Policy decides every tool call. With <code>approve: deny</code>, the default, a call that needs a secure
-				operation ends the run at once (status <code>denied</code>, exit 6): a file tool reaching outside the working
-				directory, or a model's paid <code>generate_image</code> or <code>generate_video</code>. <code>--approve ask</code>
-				asks a person instead: on the terminal when stdin and stderr are both terminals, through a library callback,
-				or, with <code>--session</code>, by stopping the run (exit 7) until <code>askx session approve</code> or
-				<code>askx session decline</code> answers. A destructive command (<code>sudo</code>, <code>mkfs</code>,
-				<code>curl | sh</code> and the like) is refused in every approval mode and is never asked about.
-			</p>
-			<p>
-				The audit log is always on, and an agent cannot disable it: one JSONL record per call in
-				<code>$ASKX_HOME/audit/</code>, with run and parent IDs, tokens, USD and how it was priced, every tool call
-				with its decision, approvals and files. Keys and attachment bytes are never written; prompts and answers only
-				with <code>audit.content: true</code>. <code>askx audit list</code> shows the last 20 runs and
-				<code>askx audit show RUN_ID</code> one run.
-			</p>
-			<pre class="block">{`askx audit
-run ac1435e859eb456b  2 calls  334 tokens  usd -
-1e058dbca5880154  local  text  ok(0)  56ms  321 tokens  usd -
-|  tool bash  allow  askx @lint a.patch
-\\- b633da16c9d4c057  @lint (local)  text  ok(0)  2ms  13 tokens  usd -`}</pre>
-			<p class="note">
-				Example output. A model's <code>bash</code> call started <code>askx @lint a.patch</code>, so the run has two
-				calls under one budget. <code>usd -</code> means no price covered the call, which is not a cost of zero.
-				A scripted stand-in endpoint played the model, so the figures are small.
-				<a href={`${base}/budget/`}>Budget and cost →</a> · <a href={`${base}/policy/`}>Policy and approval →</a> ·
-				<a href={`${base}/audit/`}>Audit →</a>
-			</p>
-
-			<h2>askx serve</h2>
-			<p>
-				HTTP and MCP from one foreground process. It listens on a loopback address by default and always requires a
-				bearer token: with none set it exits 3 and names the variable.
-			</p>
-			<pre class="block">{`export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)
-askx serve                          # 127.0.0.1:7711, in the foreground
-
-curl -s -H "Authorization: Bearer $ASKX_SERVE_TOKEN" \\
-  -d '{"agent":"reviewer","prompt":"check this diff","files":["a.patch"]}' \\
-  http://127.0.0.1:7711/v1/ask`}</pre>
-			<p>
-				<code>POST /v1/ask</code> and <code>POST /v1/decide</code> reply with the object <code>--json</code> prints;
-				<code>GET /v1/agents</code> lists the agents; <code>POST /mcp</code> offers each text and decision agent as a
-				tool named <code>askx_&lt;agent&gt;</code>. A request may lower the server's budget and tools mode, never
-				raise them, and has no field for the approval mode, the deny list or the working directory. Files it names
-				must be inside the directory the server was started in.
-			</p>
-			<p><a href={`${base}/serve/`}>Server and MCP →</a></p>
-
-			<h2>Go library</h2>
-			<pre class="block">{`go get github.com/muthuishere/askx@latest
-
-c, err := askx.New(askx.Budget(200_000))   // reads the same askx.yaml as the command
+You review diffs. Report only real defects.`,
+		lang: 'md',
+		link: ['Write and call an agent', 'agents'],
+	},
+	{
+		who: 'You build in Go',
+		title: 'The same call, as a library',
+		body: 'One client reads the same config and holds the budget and the policy for every call your program makes. For anything that is not Go, askx serve offers the same calls over HTTP and MCP.',
+		code: `c, err := askx.New(askx.Budget(200_000))
 if err != nil {
-    log.Fatal(err)
+	log.Fatal(err)
 }
+res, err := c.Ask(ctx, "summarize this", askx.File("notes.md"))`,
+		lang: 'go',
+		link: ['Go library', 'library'],
+	},
+];
 
-res, err := c.Ask(ctx, "summarize this", askx.File("notes.md"))
-if errors.Is(err, askx.ErrIncomplete) {
-    // a limit stopped the run
-}
-fmt.Println(res.Answer, res.Usage.Total)
+const promises = [
+	{ q: 'What can it cost me?', a: 'A run stops at its budget: 1 million tokens unless you say otherwise, or dollars when your profiles have prices. Everything the run starts counts too.', link: ['Budget and cost', 'budget'] },
+	{ q: 'What can it touch?', a: 'By default a call that reaches outside the working directory, or that pays for an image or a video, is refused. Commands that can wreck a machine are refused in every mode.', link: ['Policy and approval', 'policy'] },
+	{ q: 'What did it do?', a: 'Every call leaves a record: who called whom, each tool call and why it was allowed, tokens and cost. Keys and attachments are never written to it.', link: ['Audit', 'audit'] },
+];
+---
 
-// a no or an unsure is an answer, not an error: read ExitCode
-dec, _ := c.Decide(ctx, "does this log show a failure?", askx.File("ci.log"))
-fmt.Println(dec.ExitCode == askx.ExitOK)   // askx.ExitNo is 8, askx.ExitUnsure is 9`}</pre>
-			<p>
-				One client holds the config, the budget, the policy and the price function, so a call that starts another is
-				counted in the same run. A call returns its <code>Result</code> whether or not it succeeded; its error wraps
-				<code>ErrUsage</code>, <code>ErrConfig</code>, <code>ErrIncomplete</code>, <code>ErrIO</code>,
-				<code>ErrDenied</code> or <code>ErrPending</code> for <code>errors.Is</code>.
+<StarlightPage
+	frontmatter={{
+		title: 'Your coding agent can do more.',
+		template: 'splash',
+		tableOfContents: false,
+		description:
+			'askx lets Claude Code, Codex, OpenCode and your scripts use agents you choose or create, on any model you have: text, images, video and yes or no decisions, inside a budget. Open source, MIT.',
+	}}
+>
+	<div class="front not-content">
+		<section class="hero">
+			<p class="lede">
+				askx lets Claude Code, Codex and OpenCode use agents you choose or create, on any model you
+				have. They can make images and video, answer yes or no about a picture, a recording or a PDF,
+				and get a second opinion from another vendor's model, all inside a budget you set.
 			</p>
-			<p><a href={`${base}/library/`}>Go library →</a></p>
+			<div class="actions">
+				<LinkButton href={`${base}/quickstart/`}>Get started</LinkButton>
+				<LinkButton href={repo} variant="secondary">View on GitHub</LinkButton>
+			</div>
+			<p class="small">Free and open source (MIT). Works with the models, local servers and agent CLIs you already have.</p>
+			<Tabs>
+				<TabItem label="macOS / Linux"><Code code={installSh} lang="bash" /></TabItem>
+				<TabItem label="Windows (CMD)"><Code code={installCmd} lang="bat" /></TabItem>
+				<TabItem label="Go"><Code code={installGo} lang="bash" /></TabItem>
+				<TabItem label="Binaries"><Code code={installBin} lang="bash" /></TabItem>
+			</Tabs>
+		</section>
 
-			<h2>Also in askx</h2>
-			<dl class="spec">
-				{capabilities.map((item) => (
-					<div class="spec-row">
-						<dt><a href={`${base}/${item.href}/`}>{item.label}</a></dt>
-						<dd>{item.body}</dd>
+		<section>
+			<h2 id="who-it-is-for">Who it is for</h2>
+			{audiences.map((a) => (
+				<article class="who">
+					<div>
+						<p class="eyebrow">{a.who}</p>
+						<h3>{a.title}</h3>
+						<p>{a.body}</p>
+						<p><a href={`${base}/${a.link[1]}/`}>{a.link[0]} →</a></p>
+					</div>
+					<div class="code"><Code code={a.code} lang={a.lang as 'bash'} /></div>
+				</article>
+			))}
+		</section>
+
+		<section>
+			<h2 id="what-every-call-comes-with">What every call comes with</h2>
+			<div class="three">
+				{promises.map((p) => (
+					<div>
+						<h3>{p.q}</h3>
+						<p>{p.a}</p>
+						<p><a href={`${base}/${p.link[1]}/`}>{p.link[0]} →</a></p>
 					</div>
 				))}
-			</dl>
+			</div>
+		</section>
 
-			<h2>Known limits</h2>
-			<ul class="plain">
-				<li>No interactive chat or TUI: a call is one prompt in and one result out.</li>
-				<li><code>bash</code> is not a sandbox. The deny list and the working-directory rules catch accidents; for untrusted work use <code>--tools none</code> or a container.</li>
-				<li>Agent CLIs, ACP agents and the <code>devin</code> provider report no token counts, so askx estimates them and marks the result <code>estimated</code>. An external CLI's own tool turns are not seen, so its estimate can undercount.</li>
-				<li>An ACP agent runs its own session in bypass mode, so <code>approve: ask</code> does not govern what it does there; the audit record says <code>bypass (acp)</code>.</li>
-				<li>A USD budget needs prices and askx ships none; a profile with no price cannot run under a USD limit (exit 3).</li>
-				<li><code>askx serve</code> runs in the foreground over plain HTTP: put TLS in front of any address that is not loopback. Image and video agents are not served.</li>
-				<li>A decision answered by a text profile is not calibrated (<code>calibrated: false</code>).</li>
-				<li>Windows binaries are built. There was no Windows runner, so they have not been tested there.</li>
-				<li>Tested on 2026-12-19: <code>go test -count=1 ./...</code> passed on Linux amd64. The tests run against mock backends.</li>
+		<section>
+			<h2 id="works-with">Works with what you have</h2>
+			<p>
+				<code>askx init</code> finds what is on your machine and sets it up. Your keys stay in your
+				environment: askx stores the name of the variable, never the key.
+			</p>
+			<dl>
+				<div><dt>Text</dt><dd>Anthropic, any OpenAI-compatible server (Ollama, llama.cpp, vLLM, a hosted gateway), and the CLIs of Claude, Codex, Gemini, Copilot, Devin and OpenCode</dd></div>
+				<div><dt>Decisions</dt><dd>Gemini Decision 2, TypeSafe Jev, OpenAI, OpenRouter, Cloudflare, Vercel, or any text model as a fallback</dd></div>
+				<div><dt>Images and video</dt><dd>OpenAI, fal, A2E and Grok</dd></div>
+			</dl>
+			<p><a href={`${base}/profiles/`}>Profiles and providers →</a></p>
+		</section>
+
+		<section>
+			<h2 id="when-not-to-use-it">When not to use it</h2>
+			<ul>
+				<li>You want to chat. There is no interactive mode: a call is one prompt in and one result out.</li>
+				<li>You need to run untrusted work. The policy catches accidents and is not a sandbox: use a container.</li>
+				<li>You need Windows today. Binaries are built for it, and nobody has tested them there.</li>
 			</ul>
 			<p><a href={`${base}/limitations/`}>All limitations →</a></p>
+		</section>
 
-			<h2>Documentation</h2>
-			<div class="doc-links">
-				<a href={`${base}/quickstart/`}>Quick start →</a>
-				<a href={`${base}/profiles/`}>Profiles and providers →</a>
-				<a href={`${base}/agents/`}>Agents →</a>
-				<a href={`${base}/decide/`}>Decide →</a>
-				<a href={`${base}/structured-output/`}>Structured output →</a>
-				<a href={`${base}/attachments/`}>Attachments →</a>
-				<a href={`${base}/media/`}>Images and video →</a>
-				<a href={`${base}/sessions/`}>Sessions →</a>
-				<a href={`${base}/tools/`}>Tools and MCP →</a>
-				<a href={`${base}/policy/`}>Policy and approval →</a>
-				<a href={`${base}/budget/`}>Budget and cost →</a>
-				<a href={`${base}/audit/`}>Audit →</a>
-				<a href={`${base}/composition/`}>Composition →</a>
-				<a href={`${base}/output/`}>Output and streaming →</a>
-				<a href={`${base}/automation/`}>Automation and scripting →</a>
-				<a href={`${base}/serve/`}>Server and MCP →</a>
-				<a href={`${base}/library/`}>Go library →</a>
-				<a href={`${base}/reference/`}>CLI and exit codes →</a>
-				<a href={`${base}/limitations/`}>Limitations →</a>
-				<a href={`${base}/llms.txt`}>llms.txt →</a>
+		<section class="last">
+			<h2 id="start">Two commands to a first answer</h2>
+			<Code code={`askx init && askx doctor      # find your models and check them
+askx "summarize this in 3 bullets" -f notes.md`} lang="bash" />
+			<div class="actions">
+				<LinkButton href={`${base}/quickstart/`}>Read the quick start</LinkButton>
+				<a href={`${base}/decide/`}>Decisions</a>
+				<a href={`${base}/agents/`}>Agents</a>
+				<a href={`${base}/composition/`}>Composition</a>
+				<a href={`${base}/compare/`}>How it compares</a>
+				<a href={`${base}/reference/`}>Reference</a>
 			</div>
+		</section>
 
-			<footer>
-				<span>askx by Muthuishere · MIT · built on <a href="https://github.com/muthuishere/toolnexus">ToolNexus</a></span>
-				<span>
-					<a href={repo}>GitHub</a> ·
-					<a href={`${repo}/releases`}>Releases</a> ·
-					<a href="https://pkg.go.dev/github.com/muthuishere/askx">pkg.go.dev</a>
-				</span>
-			</footer>
-		</main>
+		<footer>
+			<span>askx by Muthuishere · MIT · built on <a href="https://github.com/muthuishere/toolnexus">ToolNexus</a></span>
+			<span>
+				<a href={`${repo}/releases`}>Releases</a>{' · '}
+				<a href="https://pkg.go.dev/github.com/muthuishere/askx">pkg.go.dev</a>{' · '}
+				<a href={`${base}/llms.txt`}>llms.txt</a>
+			</span>
+		</footer>
+	</div>
+</StarlightPage>
 
-		<script is:inline>
-			(function () {
-				var tabs = document.querySelectorAll('.tab');
-				var panels = document.querySelectorAll('[data-panel]');
-				tabs.forEach(function (tab) {
-					tab.addEventListener('click', function () {
-						var key = tab.getAttribute('data-tab');
-						tabs.forEach(function (t) {
-							t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
-						});
-						panels.forEach(function (p) {
-							p.hidden = p.getAttribute('data-panel') !== key;
-						});
-					});
-				});
-
-				var copyBtn = document.getElementById('copy-install');
-				if (copyBtn) {
-					copyBtn.addEventListener('click', function () {
-						var active = document.querySelector('[data-panel]:not([hidden])');
-						if (!active) return;
-						navigator.clipboard.writeText(active.textContent.trim()).then(function () {
-							copyBtn.textContent = 'Copied';
-							setTimeout(function () {
-								copyBtn.textContent = 'Copy';
-							}, 1400);
-						});
-					});
-				}
-			})();
-		</script>
-	</body>
-</html>
+<style>
+	:global(html:not([data-has-sidebar])) {
+		--sl-content-width: 64rem;
+	}
+	:global(html:not([data-has-sidebar]) main h1) {
+		font-size: clamp(2.6rem, 7vw, 4.25rem);
+		line-height: 1.05;
+	}
+	:global(html:not([data-has-sidebar]) .content-panel) {
+		border-top: 0;
+	}
+	:global(html:not([data-has-sidebar]) .content-panel + .content-panel) {
+		padding-top: 0;
+	}
+	.front {
+		color: var(--sl-color-gray-2);
+		line-height: 1.65;
+	}
+	.front p {
+		margin: 0 0 1rem;
+	}
+	.front section {
+		margin: 0;
+	}
+	.front h2,
+	.front h3 {
+		color: var(--sl-color-white);
+		line-height: 1.2;
+	}
+	/* the section draws the rule, so the heading must not draw the one it has in the docs */
+	.front section h2 {
+		margin: 0 0 1rem;
+		padding-top: 0;
+		border-top: 0;
+		font-size: 2.1rem;
+	}
+	.front section h3 {
+		margin: 0 0 0.6rem;
+		font-size: 1.25rem;
+	}
+	.front p a,
+	.front footer a,
+	.actions > a:not(:global(.sl-link-button)) {
+		color: var(--sl-color-white);
+		text-decoration: underline;
+		text-decoration-color: var(--sl-color-gray-4);
+		text-underline-offset: 0.22em;
+	}
+	.front :not(pre) > code {
+		font-family: var(--sl-font-mono);
+		font-size: 0.87em;
+		padding: 0.1em 0.35em;
+		background: var(--sl-color-bg-inline-code);
+	}
+	section {
+		padding-block: 3rem;
+		border-top: 1px solid var(--sl-color-hairline);
+	}
+	.hero {
+		padding-top: 0;
+		border-top: 0;
+	}
+	.lede {
+		max-width: 44rem;
+		font-size: 1.3rem;
+		line-height: 1.5;
+	}
+	.small {
+		font-size: 0.92rem;
+		color: var(--sl-color-gray-3);
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.75rem 1.25rem;
+		margin-block: 1.75rem 1.25rem;
+	}
+	.who {
+		display: grid;
+		grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+		gap: 1.5rem 3rem;
+		align-items: center;
+		padding-block: 2rem;
+	}
+	.who + .who {
+		border-top: 1px solid var(--sl-color-hairline);
+	}
+	.front .eyebrow {
+		margin-bottom: 0.5rem;
+		font-family: var(--sl-font-mono);
+		font-size: 0.78rem;
+		color: var(--sl-color-gray-3);
+	}
+	.three {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 2.5rem;
+	}
+	dl {
+		margin: 1.5rem 0;
+	}
+	dl > div {
+		display: grid;
+		grid-template-columns: 11rem minmax(0, 1fr);
+		gap: 0.25rem 1.5rem;
+		padding-block: 0.9rem;
+		border-bottom: 1px solid var(--sl-color-hairline);
+	}
+	dt {
+		font-weight: 600;
+		color: var(--sl-color-white);
+	}
+	dd {
+		margin: 0;
+	}
+	ul {
+		margin: 0 0 1.25rem;
+		padding-inline-start: 1.2rem;
+	}
+	li {
+		margin-block: 0.5rem;
+	}
+	.front footer {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding-top: 1.25rem;
+		border-top: 1px solid var(--sl-color-hairline);
+		font-size: 0.9rem;
+		color: var(--sl-color-gray-3);
+	}
+	@media (max-width: 50rem) {
+		.who,
+		.three,
+		dl > div {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+</style>

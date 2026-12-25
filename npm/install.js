@@ -91,6 +91,14 @@ async function main() {
     if (goos !== "windows") {
       fs.chmodSync(dst, 0o755);
     }
+    if (!process.env.ASKX_NO_HOSTS) {
+      // the skill and the agents, for the coding agents on this machine; askx works without it
+      try {
+        execFileSync(dst, ["install"], { stdio: ["ignore", "inherit", "inherit"] });
+      } catch (err) {
+        console.error("The askx skill was not added to your coding agents. Try again with: askx install");
+      }
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

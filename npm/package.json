@@ -1,7 +1,7 @@
 {
   "name": "@muthuishere/askx",
   "version": "0.3.0",
-  "description": "sh -c for models. One call in, one result out, always inside a budget, a policy and an audit trail.",
+  "description": "Lets your coding agent use other agents and other models. One call in, one result out, always inside a budget, a policy and an audit trail.",
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -380,11 +380,15 @@ func TestS16_13_Library_PickRankAndFilterBelongToDecideAndDecideRefusesWhatItCan
 	}
 	for name, o := range map[string]askx.Option{
 		"Session": askx.Session("s"), "Schema": askx.Schema(`{"type":"object"}`), "System": askx.System("x"),
-		"Attach": askx.Attach("a.png"), "Media": askx.Media(askx.MemMedia{Name: "a.png", Data: []byte("x")}),
 	} {
 		if res, err := c.Decide(ctx, "x", o); !errors.Is(err, askx.ErrUsage) || res.ExitCode != askx.ExitUsage {
 			t.Errorf("Decide with %s is a usage error: %+v %v", name, res, err)
 		}
+	}
+	// the profile here looks at text only, so a picture is a config problem and nothing is sent
+	pic := askx.Media(askx.MemMedia{Name: "a.png", Data: testkit.TinyPNG})
+	if res, err := c.Decide(ctx, "x", pic); !errors.Is(err, askx.ErrConfig) || res.ExitCode != askx.ExitConfig {
+		t.Errorf("Decide with a picture the profile cannot take: %+v %v", res, err)
 	}
 	if llm.Hits() != 0 {
 		t.Fatalf("a call that is refused sends nothing: %d requests", llm.Hits())

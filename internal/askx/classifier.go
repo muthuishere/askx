@@ -51,8 +51,16 @@ func (r *run) decisionSource(ctx context.Context, name, model string, inner bool
 	case DoesDecision:
 		// ToolNexus reads a classifier's key from the process environment at call time, so a
 		// key that is only in an .env file would be sent as no key at all: say so now.
-		if p.KeyEnv != "" && os.Getenv(p.KeyEnv) == "" {
-			return nil, fmt.Errorf("env var %s (profile %q key_env) is not set in the process environment; run under: sec run %s -- askx ...", p.KeyEnv, name, p.KeyEnv)
+		if key := decisionKeyEnv(p); key != "" && os.Getenv(key) == "" {
+			return nil, fmt.Errorf("env var %s (profile %q key_env) is not set in the process environment; run under: sec run %s -- askx ...", key, name, key)
+		}
+		if p.Provider == providerGemini {
+			g := newGeminiClient(p, r.expand(p.URL), ds.model)
+			ds.model, ds.calibrated, ds.reportsTokens = g.model, true, true
+			ds.build = func(onMetric func(tn.MetricEvent)) (*tn.Classifier, error) {
+				return tn.CreateClassifier(tn.ClassifierOptions{Style: tn.StyleCustom, Model: g.model, Evaluate: g.evaluate, OnMetric: onMetric})
+			}
+			break
 		}
 		opts := tn.ClassifierOptions{
 			Style: tn.StyleSystemOne, Backend: tn.ClassifierBackend(p.Provider),
