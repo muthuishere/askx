@@ -2,6 +2,7 @@ package askx
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -364,6 +365,97 @@ func (c *chatServer) undo(v *chatConv) error {
 	}
 	c.notify()
 	return saveChat(c.s.home, v.rec)
+}
+
+// branch copies a conversation up to a turn into a new one, for the same agent or another. The
+// agent's memory is copied too, so both go on from there on their own.
+func (c *chatServer) branch(v *chatConv, turn int, kind, name string) (string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if name == "" {
+		kind, name = v.rec.Kind, v.rec.Agent
+	}
+	target, err := c.s.chatTargetFor(kind, name)
+	if err != nil {
+		return "", err
+	}
+	if target.council {
+		return "", fmt.Errorf("%s is a council and remembers nothing, so it cannot go on with a conversation: start a new one", name)
+	}
+	at := -1
+	for i, t := range v.rec.Turns {
+		if t.ID == turn || turn == 0 {
+			at = i
+		}
+	}
+	if at < 0 {
+		return "", errors.New("that message is not in this conversation")
+	}
+	switch v.rec.Turns[at].State {
+	case turnWorking:
+		return "", errChatBusy
+	case turnWaiting:
+		return "", errChatWaiting
+	}
+	now := time.Now().UTC()
+	title := chatTitle("Branch: " + strings.TrimPrefix(v.rec.Title, "Branch: "))
+	n := &chatRecord{Version: 1, ID: newID(), Title: title, Kind: kind, Agent: name, Created: now, Updated: now, Seq: 1, NextID: v.rec.NextID}
+	b, err := json.Marshal(v.rec.Turns[:at+1])
+	if err == nil {
+		err = json.Unmarshal(b, &n.Turns)
+	}
+	if err != nil {
+		return "", err
+	}
+	remembered := false
+	for _, t := range n.Turns {
+		t.Seq, t.Branched, t.By = n.Seq, true, firstNonEmpty(t.By, v.rec.Agent)
+		remembered = remembered || t.Remembered
+	}
+	if !remembered {
+		return "", errors.New("the agent remembers nothing of this conversation yet, so there is nothing to go on from")
+	}
+	upTo := sessionTurns(c.s.home, v.rec.session())
+	if at+1 < len(v.rec.Turns) {
+		upTo = v.rec.Turns[at+1].From
+	}
+	undo := func(err error) (string, error) {
+		if st, err := openStore(c.s.home); err == nil {
+			st.Delete(n.session())
+		}
+		os.RemoveAll(chatDir(c.s.home, n.ID))
+		return "", err
+	}
+	if _, err := SessionBranch(c.s.home, v.rec.session(), n.session(), fmt.Sprint(upTo)); err != nil {
+		return undo(fmt.Errorf("the agent's memory could not be copied: %v", err))
+	}
+	if err := os.MkdirAll(chatDir(c.s.home, n.ID), 0o700); err != nil {
+		return undo(err)
+	}
+	for _, t := range n.Turns {
+		for _, l := range t.Legs {
+			for _, f := range l.Files {
+				b, err := os.ReadFile(filepath.Join(chatDir(c.s.home, v.rec.ID), f.Name))
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				if err == nil {
+					err = os.WriteFile(filepath.Join(chatDir(c.s.home, n.ID), f.Name), b, 0o600)
+				}
+				if err != nil {
+					return undo(err)
+				}
+			}
+		}
+	}
+	if err := saveChat(c.s.home, n); err != nil {
+		return undo(err)
+	}
+	c.mu.Lock()
+	c.convs[n.ID] = &chatConv{rec: n}
+	c.mu.Unlock()
+	c.notify()
+	return n.ID, nil
 }
 
 // events follows a run into its turn. It is nil for a run that cannot stream.

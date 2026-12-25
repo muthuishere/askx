@@ -104,12 +104,17 @@ function hl(lang, src) {
   for (const m of src.matchAll(LIT)) { out.push(src.slice(i, m.index), el('span', {class: m[1] ? 'c' : m[2] ? 's' : m[3] ? 'k' : 'n'}, m[0])); i = m.index + m[0].length }
   return [...out, src.slice(i)];
 }
-function codeBox(lang, src) {
-  const b = el('button', {class: 'txt', type: 'button', onclick: () => {
-    const say = t => { b.textContent = t; setTimeout(() => b.textContent = 'Copy', 1500) };
-    navigator.clipboard ? navigator.clipboard.writeText(src).then(() => say('Copied'), () => say('Could not copy')) : say('Could not copy');
+const toClipboard = async s => { try { await navigator.clipboard.writeText(s); return true } catch { return false } };
+function copyButton(src) {
+  const b = el('button', {class: 'txt', type: 'button', onclick: async () => {
+    b.textContent = await toClipboard(src) ? 'Copied' : 'Could not copy';
+    setTimeout(() => b.textContent = 'Copy', 1500);
   }}, 'Copy');
-  return el('div', {class: 'code'}, el('div', {}, el('span', {}, lang || 'text'), b), el('pre', {tabindex: '0'}, el('code', {}, hl(lang, src))));
+  return b;
+}
+const answerText = t => t.legs.map(l => l.text).filter(Boolean).join('\n\n');
+function codeBox(lang, src) {
+  return el('div', {class: 'code'}, el('div', {}, el('span', {}, lang || 'text'), copyButton(src)), el('pre', {tabindex: '0'}, el('code', {}, hl(lang, src))));
 }
 
 const STEP = {working: 'working', ok: 'ok', failed: 'failed', denied: 'denied', waiting: 'needs you', declined: 'declined', stopped: 'stopped'};
@@ -131,7 +136,7 @@ function councilBox(members, open) {
 
 const TITLES = {failed: 'The run failed', denied: 'Your rules did not allow this', limit: 'A limit stopped this run', stopped: 'You stopped this run', interrupted: 'Askx was stopped during this run'};
 function meta(t) {
-  const bits = [];
+  const bits = t.by && t.by !== S.chat.agent ? ['answered by ' + t.by] : [];
   if (t.tokens) bits.push((t.estimated ? 'about ' : '') + t.tokens.toLocaleString('en') + ' tokens');
   if (t.priced) bits.push('$' + money(t.usd));
   if (t.ms) bits.push(took(t.ms));
@@ -190,13 +195,17 @@ function answerNode(t, open, isLast) {
     if (l.steps) d.append(stepsBox(l.steps, 's' + i, open));
     if (l.body) d.append(segments(l.body));
     for (const f of l.files || []) d.append(el('figure', {}, el('img', {src: '/chat/api/chats/' + S.id + '/files/' + f.name, alt: t.image ? t.text : 'Image made in this run: ' + f.caption, loading: 'lazy'}),
-      el('figcaption', {}, t.image ? 'Made with ' + t.profile + '. The agent does not see this image.' : f.caption + ' · made by ' + S.chat.agent)));
+      el('figcaption', {}, t.image ? 'Made with ' + t.profile + '. The agent does not see this image.' : f.caption + ' · made by ' + (t.by || S.chat.agent))));
   });
   if (t.ask) d.append(askBox(t));
   if (t.state === 'working') d.append(el('p', {class: 'work'}, t.stopping ? 'Stopping' : t.legs[t.legs.length - 1].body ? 'Writing' : 'Working'));
   if (TITLES[t.state]) d.append(badBox(t, isLast));
   else if (t.state === 'done' && t.changed && t.changed.length) d.append(el('p', {class: 'meta'}, 'Changed: ' + t.changed.join(', ')));
   if (t.state !== 'working' && meta(t)) d.append(el('p', {class: 'meta'}, meta(t)));
+  const c = choice(S.chat.kind, S.chat.agent), done = t.state === 'done' && !t.forgotten && !(c && /stands alone/.test(c.label));
+  if (t.state !== 'working' && t.state !== 'waiting' && (answerText(t) || done)) d.append(el('div', {class: 'tools'}, answerText(t) ? copyButton(answerText(t)) : null,
+    done ? el('button', {class: 'txt', type: 'button', title: 'Go on from here in a new conversation', onclick: () => branch(t.id)}, 'Branch') : null,
+    done ? el('button', {class: 'txt', type: 'button', title: 'Go on from here with another agent, in a new conversation', onclick: () => openPick(t.id)}, 'Ask another agent') : null));
   return d;
 }
 
@@ -232,10 +241,10 @@ const opt = (a, on) => el('button', {class: 'opt', type: 'button', 'aria-pressed
   el('b', {}, a.name), a.description ? el('span', {}, a.description) : null, el('span', {class: 'b' + (a.warn ? ' warn' : '')}, a.label + (a.project ? ' · from this project' : '')));
 
 function drawFirst() {
-  const cs = S.state.choices, few = [...new Set([S.pick, ...cs.filter(c => c.kind === 'agent'), ...cs])].filter(Boolean).slice(0, 3);
+  const cs = S.state.choices, agents = cs.filter(c => c.kind === 'agent'), few = [...new Set([...(S.pick && S.pick.kind === 'profile' ? [S.pick] : []), ...agents, ...(agents.length < 3 ? cs.slice(0, 3) : [])])];
   $('.scroll').replaceChildren(el('div', {class: 'first'}, el('h1', {}, 'Who do you want to ask?'), el('p', {}, 'Agents work in the folder ' + S.state.folder + ' on this computer.'),
     cs.length ? el('div', {class: 'opts'}, few.map(a => opt(a, x => { S.pick = x; drawFirst(); controls(); $('#msg').focus() }))) : el('p', {class: 'none'}, 'askx has no text profile yet. Run askx init in a terminal, then reload this page.'),
-    cs.length > few.length ? el('button', {class: 'txt', type: 'button', onclick: openPick}, 'See all agents and profiles') : null, notesBox()));
+    cs.length > few.length ? el('button', {class: 'txt', type: 'button', onclick: () => openPick()}, 'See all ' + cs.length + ' agents and profiles') : null, notesBox()));
   controls();
 }
 function drawChat(bottom) {
@@ -304,7 +313,10 @@ async function act(what, body, done) {
   try { await api('chats/' + S.id + '/' + what, body || {}); if (done) done(); return true } catch (f) { flash(f.message); return false }
 }
 
-const CMDS = [['new', '', 'Start a new conversation'], ['agent', '', 'Choose another agent, in a new conversation'], ['image', 'DESCRIPTION', 'Make an image with your image profile'], ['undo', '', 'Remove the last message and its answer'], ['rename', 'TITLE', 'Rename this conversation'], ['cost', '', 'Show what this conversation has used'], ['help', '', 'List the commands']];
+async function branch(turn, who) {
+  try { go((await api('chats/' + S.id + '/branch', {turn, kind: who ? who.kind : '', name: who ? who.name : ''})).id); if (wide()) $('#msg').focus(); return true } catch (f) { flash(f.message); return false }
+}
+const CMDS = [['new', '', 'Start a new conversation'], ['agent', '', 'Choose another agent, in a new conversation'], ['branch', '', 'Go on from here in a new conversation'], ['copy', '', 'Copy this conversation as Markdown'], ['image', 'DESCRIPTION', 'Make an image with your image profile'], ['undo', '', 'Remove the last message and its answer'], ['rename', 'TITLE', 'Rename this conversation'], ['cost', '', 'Show what this conversation has used'], ['help', '', 'List the commands']];
 let hi = 0;
 async function run(v) {
   const m = /^\/(\S*)\s*([\s\S]*)$/.exec(v), k = m[1], a = m[2].trim();
@@ -316,6 +328,11 @@ async function run(v) {
   if (k === 'help') return note('help');
   if (k === 'image') return !a ? no('Say what to draw: /image a green tea tin') : !S.state.image ? no('There is no default image profile. Add one in a terminal with askx profile add.') : send(a, true);
   if (!S.id || !S.chat) return no('Start a conversation first.');
+  if (k === 'branch') return branch(0);
+  if (k === 'copy') {
+    const md = '# ' + S.chat.title + '\n\n' + [...S.turns.values()].map(({v}) => '**You:** ' + (v.image ? '/image ' : '') + v.text + '\n\n**' + (v.by || S.chat.agent) + ':** ' + (answerText(v) || (v.state === 'done' ? '(no text)' : '(' + (NAMES[v.state] || ['', v.state])[1].toLowerCase() + ')'))).join('\n\n') + '\n';
+    return await toClipboard(md) ? note('Copied this conversation as Markdown.') : no('This browser did not allow copying.');
+  }
   if (k === 'rename') return a ? act('rename', {title: a}) : no('Give the new title: /rename Price check');
   if (k === 'undo') return act('undo', {}, () => { S.notes = ['Removed the last message and its answer. Files the agent changed are not put back.']; redraw(true) });
   const c = S.chat;
@@ -336,13 +353,14 @@ function choose(c) {
 }
 function size() { const t = $('#msg'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px' }
 
-function openPick() { $('#aq').value = ''; drawPick(); $('dialog').showModal() }
+let from = 0; // the turn to go on from with another agent; 0 is a new conversation
+function openPick(turn) { from = turn || 0; $('#aq').value = ''; drawPick(); $('dialog').showModal() }
 function drawPick() {
   const q = $('#aq').value.toLowerCase(), b = $('.db');
   b.replaceChildren();
   for (const [k, h] of [['agent', 'Agents'], ['profile', 'Profiles']]) {
-    const x = S.state.choices.filter(a => a.kind === k && (a.name + ' ' + a.description).toLowerCase().includes(q));
-    if (x.length) b.append(el('h3', {}, h), ...x.map(a => opt(a, y => { S.pick = y; $('dialog').close(); if (S.id) go(''); else { show('chat'); drawFirst() } if (wide()) $('#msg').focus() })));
+    const x = S.state.choices.filter(a => a.kind === k && !(from && /stands alone/.test(a.label)) && (a.name + ' ' + a.description).toLowerCase().includes(q));
+    if (x.length) b.append(el('h3', {}, h), ...x.map(a => opt(a, y => { $('dialog').close(); if (from) { branch(from, y); return } S.pick = y; if (S.id) go(''); else { show('chat'); drawFirst() } if (wide()) $('#msg').focus() })));
   }
   if (!b.children.length) b.append(el('p', {class: 'none'}, 'No agent matches.'));
 }

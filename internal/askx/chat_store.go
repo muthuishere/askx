@@ -71,8 +71,10 @@ type chatTurn struct {
 	Priced  bool            `json:"priced"`
 	Ms      int64           `json:"ms"`
 
-	From       int  `json:"from"`       // how many turns the session had before this one
-	Remembered bool `json:"remembered"` // the session holds this turn
+	Branched   bool   `json:"branched,omitempty"` // copied from another conversation, which counts its cost
+	By         string `json:"by,omitempty"`       // the agent that answered, in a turn that was copied
+	From       int    `json:"from"`               // how many turns the session had before this one
+	Remembered bool   `json:"remembered"`         // the session holds this turn
 	stopping   bool
 }
 

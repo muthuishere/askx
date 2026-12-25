@@ -224,7 +224,7 @@ func TestChat_OnlyThePageItselfIsPublic(t *testing.T) {
 		}
 	}
 	for _, c := range [][2]string{{"GET", "state"}, {"GET", "events?chat=" + id}, {"GET", "chats/" + id + "/files/img-1.png"}, {"POST", "chats"}, {"POST", "signout"},
-		{"POST", "chats/" + id + "/send"}, {"POST", "chats/" + id + "/stop"}, {"POST", "chats/" + id + "/answer"}, {"POST", "chats/" + id + "/undo"}, {"POST", "chats/" + id + "/rename"}} {
+		{"POST", "chats/" + id + "/send"}, {"POST", "chats/" + id + "/stop"}, {"POST", "chats/" + id + "/answer"}, {"POST", "chats/" + id + "/undo"}, {"POST", "chats/" + id + "/rename"}, {"POST", "chats/" + id + "/branch"}} {
 		for _, ck := range []*http.Cookie{nil, {Name: "askx_chat", Value: "x"}, {Name: "askx_chat", Value: serveToken}} {
 			a := p.do(c[0], "/chat/api/"+c[1], map[string]any{}, func(r *http.Request) {
 				r.Header.Set("Authorization", "Bearer "+serveToken) // the page has a sign-in of its own
@@ -677,6 +677,78 @@ func TestChat_WhatAnAnswerSaysCannotRunInThePage(t *testing.T) {
 	}
 	if n := strings.Count(string(js), "innerHTML"); n != 1 { // the one place that takes HTML takes what Go rendered
 		t.Errorf("app.js has %d uses of innerHTML", n)
+	}
+}
+
+func TestChat_ABranchGoesOnFromAMessageAndLeavesTheOriginal(t *testing.T) {
+	e := newEnv(t)
+	m := e.mock("m", testkit.OpenAI, say("A-ONE"), say("A-TWO"), say("A-THREE"))
+	o := e.mock("other", testkit.OpenAI, say("OTHER"))
+	p := e.chat().signIn()
+	id := p.start("profile", "m", "Q-ONE")
+	p.until(id, turnDone)
+	p.must("chats/"+id+"/send", map[string]any{"text": "Q-TWO"})
+	p.until(id, turnDone)
+
+	b := p.must("chats/"+id+"/branch", map[string]any{"turn": 1})["id"].(string)
+	v := p.until(b, turnDone)
+	if len(v.Turns) != 1 || v.Tokens != 0 || v.Title != "Branch: Q-ONE" || v.Agent != "m" || v.Turns[0].Legs[0].Text != "A-ONE" {
+		t.Fatalf("%+v", v)
+	}
+	p.must("chats/"+b+"/send", map[string]any{"text": "Q-THREE"})
+	p.until(b, turnDone)
+	if s := bodyOf(m.Last()); !strings.Contains(s, "A-ONE") || strings.Contains(s, "Q-TWO") || !strings.Contains(s, "Q-THREE") {
+		t.Errorf("the branch remembers: %s", s)
+	}
+	if v = p.until(id, turnDone); len(v.Turns) != 2 || sessionTurns(e.home, "chat-"+id) != 2 {
+		t.Errorf("the original changed: %+v", v)
+	}
+
+	c := p.must("chats/"+id+"/branch", map[string]any{"kind": "profile", "name": "other"})["id"].(string)
+	p.must("chats/"+c+"/send", map[string]any{"text": "Q-FOUR"})
+	if v = p.until(c, turnDone); v.Agent != "other" || len(v.Turns) != 3 || v.Turns[0].By != "m" || v.Turns[2].By != "" {
+		t.Errorf("%+v", v)
+	}
+	if s := bodyOf(o.Last()); !strings.Contains(s, "A-ONE") || !strings.Contains(s, "A-TWO") {
+		t.Errorf("another agent goes on with all of it: %s", s)
+	}
+	p.stop()
+	p = e.chat().signIn()
+	if v = p.until(b, turnDone); len(v.Turns) != 2 {
+		t.Errorf("after a restart: %+v", v)
+	}
+	p.must("chats/"+b+"/undo", map[string]any{})
+	p.must("chats/"+b+"/undo", map[string]any{}) // a copied one can be undone too
+	if n := sessionTurns(e.home, "chat-"+b); n != 0 {
+		t.Errorf("%d turns are still remembered", n)
+	}
+}
+
+func TestChat_WhatCannotBeBranched(t *testing.T) {
+	e := newEnv(t)
+	release := e.gated("slow")
+	e.mock("m", testkit.OpenAI, say("x"))
+	e.globalAgent("panel", "---\ndoes: text\ndescription: d\nprofile: m\nask: [m, slow]\n---\n")
+	p := e.chat().signIn()
+	id := p.start("profile", "slow", "q")
+	try := func(body map[string]any) {
+		t.Helper()
+		if a := p.do("POST", "/chat/api/chats/"+id+"/branch", body, nil); a.status != 409 {
+			t.Errorf("%v: %d %s", body, a.status, a.body)
+		}
+	}
+	p.seeText(id, "FIRST HALF")
+	try(map[string]any{}) // it is still working
+	release()
+	p.until(id, turnDone)
+	try(map[string]any{"turn": 9})
+	try(map[string]any{"kind": "profile", "name": "nobody"})
+	try(map[string]any{"kind": "agent", "name": "panel"}) // a council remembers nothing
+	p.c.mu.Lock()
+	n := len(p.c.convs)
+	p.c.mu.Unlock()
+	if dirs, _ := filepath.Glob(filepath.Join(e.home, "chats", "*", "chat.json")); n != 1 || len(dirs) != 1 {
+		t.Errorf("%d conversations, %v", n, dirs)
 	}
 }
 

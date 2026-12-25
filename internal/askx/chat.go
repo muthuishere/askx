@@ -388,7 +388,7 @@ func (c *chatServer) handleCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": v.rec.ID})
 }
 
-// handleDo is everything that is done to a conversation: send, stop, answer, undo, rename.
+// handleDo is everything that is done to a conversation: send, stop, answer, undo, rename, branch.
 func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 	v := c.conv(r.PathValue("id"))
 	if v == nil {
@@ -421,6 +421,20 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 			err = errors.New("say approve: true or false")
 		} else {
 			err = c.answer(v, req.Request, *req.Approve, firstLine(strings.TrimSpace(req.Reason), 1000))
+		}
+	case "branch":
+		var req struct {
+			Turn int    `json:"turn"` // the last one to copy; 0 is all of them
+			Kind string `json:"kind"`
+			Name string `json:"name"` // who goes on; empty is the same agent
+		}
+		if !c.read(w, r, &req) {
+			return
+		}
+		var id string
+		if id, err = c.branch(v, req.Turn, req.Kind, req.Name); err == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": id})
+			return
 		}
 	case "rename":
 		var req struct {
@@ -653,6 +667,7 @@ type turnView struct {
 	Changed   []string      `json:"changed,omitempty"`
 	Council   []councilView `json:"council,omitempty"`
 	Profile   string        `json:"profile"`
+	By        string        `json:"by,omitempty"`
 	Tokens    int64         `json:"tokens"`
 	Estimated bool          `json:"estimated"`
 	USD       float64       `json:"usd"`
@@ -665,6 +680,7 @@ type legView struct {
 	Note  string           `json:"note,omitempty"`
 	Steps []chatStep       `json:"steps,omitempty"`
 	Body  []chatmd.Segment `json:"body,omitempty"`
+	Text  string           `json:"text,omitempty"` // the markdown itself, to copy
 	Files []chatFile       `json:"files,omitempty"`
 }
 
@@ -695,10 +711,12 @@ func (v *chatConv) view(after int64, first bool) *chatView {
 	out := &chatView{ID: r.ID, Seq: r.Seq, Title: r.Title, Kind: r.Kind, Agent: r.Agent, Turns: []turnView{}}
 	out.All = after <= 0 || after > r.Seq || after < r.Reset
 	for _, t := range r.Turns {
-		out.Tokens += t.Usage.Total
-		out.USD += t.USD
-		out.Estimated = out.Estimated || t.Usage.Estimated
-		out.Priced = out.Priced || t.Priced
+		if !t.Branched {
+			out.Tokens += t.Usage.Total
+			out.USD += t.USD
+			out.Estimated = out.Estimated || t.Usage.Estimated
+			out.Priced = out.Priced || t.Priced
+		}
 		if out.All || t.Seq > after {
 			out.Turns = append(out.Turns, t.view())
 		}
@@ -708,10 +726,10 @@ func (v *chatConv) view(after int64, first bool) *chatView {
 
 func (t *chatTurn) view() turnView {
 	o := turnView{ID: t.ID, Text: t.Text, Image: t.Image, State: t.State, Stopping: t.stopping, Error: t.Error, AskHint: t.AskHint,
-		Changed: t.Changed, Profile: t.Profile, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
+		Changed: t.Changed, Profile: t.Profile, By: t.By, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
 		Forgotten: !t.Remembered && t.State != turnWorking && t.State != turnWaiting}
 	for _, l := range t.Legs {
-		o.Legs = append(o.Legs, legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(l.Text), Files: append([]chatFile(nil), l.Files...)})
+		o.Legs = append(o.Legs, legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(l.Text), Text: l.Text, Files: append([]chatFile(nil), l.Files...)})
 	}
 	for _, m := range t.Council {
 		cv := councilView{Member: m.Member, Model: m.Model, Error: m.Error}
