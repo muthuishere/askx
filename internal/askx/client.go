@@ -49,6 +49,10 @@ type callOpts struct {
 	rank   []string
 	filter bool
 
+	// viaSec starts this command again with keys from sec. Only the command line sets it: a library
+	// or a server cannot replace the process it runs in.
+	viaSec func([]secKey) (code int, ok bool)
+
 	// inner marks a call made for another call, which adopts what it spent and writes the record:
 	// it writes no audit record of its own.
 	inner bool

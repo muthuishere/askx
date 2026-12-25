@@ -11,8 +11,8 @@ This page is the reference. The pages it links to explain each part. `askx help`
 |---|---|
 | `askx [flags] [@AGENT] PROMPT` | one call. `@AGENT` is the first word of the prompt when it starts with `@`; a word that starts with `@` and is not a valid agent name is exit 2 |
 | `askx decide [flags] [@AGENT] PROMPT` | a yes, no or unsure (exit 0, 8 or 9); `--pick`, `--rank` or `--filter` for the other forms. See [Decide](/askx/decide/) |
-| `askx init` | finds local servers, agent CLIs and key variables, and writes `askx.yaml`. It takes no argument, adds what it finds and never overwrites a profile |
-| `askx doctor` | checks every profile. Exit 0 when they are fine, 3 when one has a problem or there are none |
+| `askx init` | finds local servers, agent CLIs and key variables, and writes `askx.yaml`. It makes one small call to each, adds the ones that answer, lists the others under `not_added`, and never overwrites a profile. `--no-test` adds what it finds without a call |
+| `askx doctor` | checks every profile. Exit 0 when they are fine, 3 when one has a problem or there are none. `--live` also makes one small call with each text and decision profile |
 | `askx config` | prints the effective config, every default filled in and no secret value |
 | `askx config get KEY` | prints one key: a scalar bare, a mapping as YAML. A valid key that is not set prints its default |
 | `askx config set KEY VALUE` | changes one key. `VALUE` is read as YAML (`10` is a number, `2m` a string, `[a, b]` a list). It keeps the file's comments and mode, and writes nothing when the result would be invalid |
@@ -133,7 +133,8 @@ Project agents are `.askx/agents/NAME.md` in the repository. askx finds them by 
 | `ASKX_MAX_IMAGE_MB` | the size limit of one attached image or PDF, in MB. The default is 20. See [Attachments](/askx/attachments/) |
 | `ASKX_FETCH_TIMEOUT_S` | how long to wait for an attachment named by a URL, in seconds. The default is 20 |
 | `ASKX_ALLOW_PRIVATE_URLS` | `1` allows an attachment URL that points to a loopback, private or link-local address |
-| the key variables | named by each profile's `key_env` (`OPENAI_API_KEY` and so on). askx reads the name from `askx.yaml` and the value from the process environment, then `$ASKX_HOME/.env`, then `~/.env`. A decision profile's key is read from the process environment only |
+| the key variables | named by each profile's `key_env` (`OPENAI_API_KEY` and so on). askx reads the name from `askx.yaml` and the value from the process environment, then `$ASKX_HOME/.env`, then `~/.env`. A decision profile's key is read from the process environment only. A key found in none of them comes from [sec](/askx/profiles/#keys-from-sec) |
+| `ASKX_SEC` | `off` never looks for a key in sec |
 
 askx sets `ASKX_RUN_ID`, `ASKX_PARENT_ID`, `ASKX_DEPTH`, `ASKX_APPROVE` and `ASKX_HOME` for every tool it runs and every child process, so a child askx joins the run. A run at the top has none of them. A value that makes no sense, such as a run ID that is not letters, digits, `-` and `_`, is exit 3 naming the variable. See [Composition](/askx/composition/).
 
@@ -195,7 +196,7 @@ A profile is one provider, one key, one model and one type. Unknown keys are an 
 | `provider` | a provider name | required |
 | `model` | a string | the model ID |
 | `url` | a base URL | required for `openai`-compatible and `custom` providers |
-| `key_env` | an environment variable name | the name, never the key. For image and video, the provider's own variable when left out |
+| `key_env` | an environment variable name, or `sec:NAME` | the name, never the key. For image and video, the provider's own variable when left out |
 | `mcp` | a path | text only: an MCP config file |
 | `skills` | a list of paths | text only |
 | `tools` | as `tools` above | text only |

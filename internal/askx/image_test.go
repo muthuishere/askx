@@ -69,7 +69,7 @@ func TestMaterializeImagesAndNoBase64InPrompt(t *testing.T) {
 	if len(media) != 1 {
 		t.Fatal("media not extracted")
 	}
-	paths, cleanup, err := materializeImages(media)
+	paths, cleanup, err := materializeImages(media, "", false)
 	if err != nil || len(paths) != 1 || !strings.HasSuffix(paths[0], ".png") {
 		t.Fatalf("%v %v", err, paths)
 	}
@@ -84,7 +84,7 @@ func TestMaterializeImagesAndNoBase64InPrompt(t *testing.T) {
 	if strings.Contains(strings.ToLower(describeAny(san)), "ivbor") {
 		t.Error("sanitized body still carries base64")
 	}
-	if _, _, err := materializeImages([]any{map[string]any{"type": "file"}}); err == nil {
+	if _, _, err := materializeImages([]any{map[string]any{"type": "file"}}, "", false); err == nil {
 		t.Error("non-image must be refused")
 	}
 }

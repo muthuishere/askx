@@ -39,8 +39,9 @@ echo Downloading askx %VERSION% (windows/amd64)...
 curl.exe -fsSL "%BASE_URL%/%ASSET%" -o "%TMPDIR%\%ASSET%" || goto :fail
 curl.exe -fsSL "%BASE_URL%/checksums.txt" -o "%TMPDIR%\checksums.txt" || goto :fail
 
+REM no /E: findstr matches the end of a line only when it ends in CRLF, and checksums.txt ends in LF
 set "EXPECTED="
-for /f "tokens=1,2" %%H in ('findstr /E /C:" %ASSET%" "%TMPDIR%\checksums.txt"') do (
+for /f "tokens=1,2" %%H in ('findstr /C:" %ASSET%" "%TMPDIR%\checksums.txt"') do (
   set "EXPECTED=%%H"
 )
 if "%EXPECTED%"=="" (

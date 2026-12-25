@@ -92,6 +92,9 @@ func (c *Client) ask(ctx context.Context, o *callOpts) *Result {
 	}
 	r.meter = newMeter(meterConfig{})
 	r.exec(ctx)
+	if r.res.handedOver {
+		return r.res
+	}
 	return r.finish()
 }
 
@@ -398,6 +401,20 @@ func (r *run) exec(ctx context.Context) {
 			return
 		}
 	}
+	if o.viaSec != nil {
+		// before any input is read and anything is spent or recorded
+		need := make([]*Profile, 0, len(chain)+1)
+		for _, pn := range chain {
+			need = append(need, cfg.Profiles[pn])
+		}
+		if cfg.guardOn() && !r.decision && r.media == "" {
+			need = append(need, cfg.Profiles[cfg.Defaults.Decision])
+		}
+		if code, ok := o.viaSec(keysFor(r.lookup, need...)); ok {
+			res.ExitCode, res.handedOver = code, true
+			return
+		}
+	}
 	primary := cfg.Profiles[chain[0]]
 	r.provider = primary.Provider
 	if base := r.toolsBase(primary); o.request && o.tools != "" && toolRank(o.tools) > toolRank(base) {
@@ -667,18 +684,18 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		token = r.lookup(b.KeyEnv)
 	}
 	if !isAdapterStyle(b.Style) && b.KeyEnv != "" && token == "" {
-		return ExitConfig, model, fmt.Sprintf("env var %s (profile %q key_env) is not set; run under: sec run %s -- askx ...", b.KeyEnv, name, b.KeyEnv)
+		return ExitConfig, model, noKey(&p, name, b.KeyEnv)
 	}
 	streaming := o.onEvent != nil
 	if streaming && b.Style == "cli" {
 		return ExitConfig, model, fmt.Sprintf("profile %q uses a one-shot CLI, which cannot stream; omit --stream or use an openai, anthropic or acp profile", name)
 	}
 
-	// An image or a PDF goes only to a backend that can take one: a one-shot CLI (codex apart) and
+	// An image or a PDF goes only to a backend that can take one: a one-shot CLI (claude and codex apart) and
 	// the devin provider cannot, so the call is refused before any model is called (spec section 14).
 	if r.resume == nil && r.input.hasMedia {
 		if b.Style == "devin" || b.Style == "cli" && !cliTakesImages(b) {
-			return ExitConfig, model, fmt.Sprintf("profile %q (%s) cannot take image or PDF input; the attachment was not sent anywhere. Use an openai or anthropic profile, an ACP profile whose agent supports images, or codex-cli", name, firstNonEmpty(p.Provider, b.Style))
+			return ExitConfig, model, fmt.Sprintf("profile %q (%s) cannot take image or PDF input; the attachment was not sent anywhere. Use an openai or anthropic profile, claude-cli, codex-cli (images only), or an ACP profile whose agent supports images", name, firstNonEmpty(p.Provider, b.Style))
 		}
 	}
 
@@ -1024,10 +1041,11 @@ var _ = io.Discard
 // cancelledText is the error of a call that was stopped from outside before it had an answer.
 const cancelledText = "cancelled before an answer (interrupted, terminated or the caller's context ended)"
 
-// cliTakesImages says whether a one-shot CLI profile can be given an image: only the codex
-// preset run as itself (buildCLIAdapter sets the same on the adapter).
+// cliTakesImages says whether a one-shot CLI profile can be given an image: the claude and codex
+// presets run as themselves.
 func cliTakesImages(b backend) bool {
-	return strings.ToLower(strings.TrimSpace(b.Preset)) == "codex" && b.Command == ""
+	preset := strings.ToLower(strings.TrimSpace(b.Preset))
+	return (preset == "codex" || preset == "claude") && b.Command == ""
 }
 
 // configErrText is the message of an error that wraps ErrConfig, without what the transport put

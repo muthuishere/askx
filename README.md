@@ -45,8 +45,8 @@ Prebuilt binaries for macOS (`arm64`/`amd64`), Linux (`amd64`/`arm64`) and Windo
 
 Then:
 ```sh
-askx init     # finds local servers, agent CLIs and key variables; writes askx.yaml
-askx doctor   # checks every profile without calling a hosted provider
+askx init     # finds local servers, agent CLIs and keys, tries each, and adds what answers
+askx doctor   # checks every profile; --live also makes one small call with each
 ```
 
 ## Three nouns
@@ -55,7 +55,7 @@ askx doctor   # checks every profile without calling a hosted provider
 - **agent**: what does the work: one markdown file.
 - **budget**: how much a run may spend, in tokens or USD.
 
-Profiles live in `askx.yaml` in `$ASKX_HOME` (default `~/.config/askx`, mode 0600). A key is never stored: a profile names the environment variable that holds it.
+Profiles live in `askx.yaml` in `$ASKX_HOME` (default `~/.config/askx`, mode 0600). A key is never stored: a profile names the environment variable that holds it, and a key that is not set is looked for in `sec`, when you have it.
 
 ```yaml
 defaults: {text: claude}

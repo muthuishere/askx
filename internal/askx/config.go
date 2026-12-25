@@ -93,6 +93,8 @@ type Profile struct {
 	Args        []string          `yaml:"args,omitempty" json:"args,omitempty"`
 	Env         map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
 	Description string            `yaml:"description,omitempty" json:"description,omitempty"`
+
+	secRef string // key_env as written, when it is a sec: reference (sec.go)
 }
 
 // Values in force when the file leaves a setting out.
@@ -246,6 +248,9 @@ func parseConfig(b []byte) (*Config, error) {
 	}
 	if err := c.validate(); err != nil {
 		return nil, err
+	}
+	for _, p := range c.Profiles {
+		p.useSecRef()
 	}
 	return &c, nil
 }
@@ -413,8 +418,8 @@ func (c *Config) validateProfile(name string, p *Profile) error {
 	if p.Does == DoesDecision && p.Provider == "custom" && strings.TrimSpace(p.URL) == "" {
 		return fmt.Errorf("%s.url: required for the custom decision provider, which has no endpoint of its own", key)
 	}
-	if looksLikeSecret(p.KeyEnv) {
-		return fmt.Errorf("%s.key_env: must be an env var NAME, not a key (value not shown)", key)
+	if looksLikeSecret(p.KeyEnv) && !secRefRe.MatchString(p.KeyEnv) {
+		return fmt.Errorf("%s.key_env: must be an env var NAME or sec:NAME, not a key (value not shown)", key)
 	}
 	if p.Does != DoesText {
 		switch {

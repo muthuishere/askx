@@ -29,7 +29,7 @@ profiles:
 | `provider` | a name from the table below | Required. |
 | `model` | string | Required for an `openai` or `anthropic` text profile. |
 | `url` | string | Base URL. An `openai` text profile needs one, such as `http://127.0.0.1:11434/v1`; so does a `custom` decision profile. |
-| `key_env` | env var name | The variable that holds the key. A value that looks like a key is refused. |
+| `key_env` | env var name | The variable that holds the key, or `sec:NAME` for a secret in [sec](#keys-from-sec). A value that looks like a key is refused. |
 | `mcp` | path | Text only. An MCP server config file, such as `~/mcp.json`. |
 | `skills` | list of paths | Text only. Skill directories. |
 | `tools` | `standard`, `none`, `freehand` or `code` | Text only. An agent or a `--tools` flag overrides it. |
@@ -67,9 +67,28 @@ A CLI or ACP agent may run tool turns of its own, which askx does not see. [Tool
 `key_env` is the name of a variable, such as `ANTHROPIC_API_KEY`; askx reads the key from it when the call is made and writes it nowhere.
 
 - A text profile looks in the process environment, then in `$ASKX_HOME/.env`, then in `~/.env`. These are plain `NAME=value` lines.
-- A decision profile reads the process environment only. A key that is only in a `.env` file is not found: the call is exit 3 and names the variable.
+- A decision profile reads the process environment only, not a `.env` file.
 - An image or video profile uses `key_env`, else the variable its provider reads: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `FAL_API_KEY` or `A2E_API_KEY`. It looks in the process environment, then in `$ASKX_HOME/.env`. `grok-cli`, `codex-cli` and `agy-cli` need no key.
-- A key that is not set is exit 3 and names the variable, before anything is sent. `askx doctor` reports it ahead of time.
+- A key that none of these has is looked for in [sec](#keys-from-sec), when you have it.
+- A key that is found nowhere is exit 3 and names the variable, before anything is sent. `askx doctor` reports it ahead of time.
+
+### Keys from sec
+
+`sec` is a command that keeps secrets and gives them to one program at a time. When a call needs a key that is not set and `sec` holds a secret of that name, askx starts itself again as `sec run NAME -- askx ...`, and the call has its key. There is nothing to set up:
+
+```sh
+sec set GEMINI_API_KEY                                                    # once
+askx profile add gemini --does decision --provider gemini --key-env GEMINI_API_KEY
+askx decide "is this a receipt?" -f photo.png
+```
+
+- askx asks only for the keys of the profile the call uses and its fallbacks. It never sees the rest, and it writes none down.
+- A program the call starts, such as Claude Code or a shell command, is not given a key that came from `sec`. The one exception is a decision profile's key, which stays in the environment of that call.
+- `key_env: sec:NAME` always takes the key from `sec`, even when a variable of that name is set. `sec:PROJECT@ENV:NAME` takes the one of a project: `key_env: sec:shop@production:OPENAI_API_KEY`.
+- `askx doctor` shows `"key": "sec"` for a profile whose key is there.
+- `sec` shows the output when the call ends. So `--stream` is not live, and askx cannot ask you in the terminal to approve a tool call: with `approve: ask` the call stops, and `askx session approve` carries it on. Set the variable yourself when you need either.
+- For `askx serve`, start it with the keys it needs: `sec run OPENAI_API_KEY,GEMINI_API_KEY -- askx serve`.
+- `ASKX_SEC=off` never looks in `sec`.
 
 `env` on a `cli` or `acp` profile is stored as you give it, in a file that is mode 0600. Keep keys out of it and name them with `key_env`.
 
@@ -110,7 +129,7 @@ askx profile remove local
 | `profile models NAME` | Lists the models a text profile can use: what an `openai` endpoint offers at `GET {url}/models`, or what `devin models` prints for the Devin providers. Any other provider is exit 2: pass any model ID with `--model`. A model that is not listed still works. |
 | `profile remove NAME` | Refuses (exit 3) a profile that a default or another profile's `fallback` still names. |
 
-`askx doctor` runs the same checks over every profile without any live call. A `profile test` of a text profile prints, for the mock used to check this page, an object like this:
+`askx doctor` runs the same checks over every profile without any live call, and `askx doctor --live` makes the live call too. A `profile test` of a text profile prints, for the mock used to check this page, an object like this:
 
 ```json
 {"checks":{"profile":"local","does":"text","provider":"openai","ok":true},"does":"text","live":{"duration_ms":43,"error":"","model":"mock-small","ok":true,"reply":"ok","usage":{"in":70,"out":1,"cached":0,"total":71,"estimated":false}},"name":"local","provider":"openai","status":"ok"}

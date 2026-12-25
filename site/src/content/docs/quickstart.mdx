@@ -51,7 +51,7 @@ askx doctor
 askx profile list
 ```
 
-`askx init` looks for a local Ollama (`127.0.0.1:11434`), a local OpenAI-compatible server (`127.0.0.1:8080`), the agent CLIs on your `PATH` (Devin, FreeHand, OpenCode, Claude, Copilot, Gemini, Codex, Grok) and the key variables `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. It writes one profile for each into `~/.config/askx/askx.yaml` (mode 0600) and, when you have no default yet, sets `defaults.text` to the first one it found. It stores the *name* of a key variable, never a key, and it never overwrites a profile that is already there. With nothing found and no profiles yet it writes one starter profile, `local`, for a server at `127.0.0.1:8080`.
+`askx init` looks for a local Ollama (`127.0.0.1:11434`), a local OpenAI-compatible server (`127.0.0.1:8080`), the agent CLIs on your `PATH` (Devin, FreeHand, OpenCode, Claude, Copilot, Gemini, Codex, Grok) and the keys `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY`, set as variables or kept in `sec`. It makes one small call to each and adds the ones that answer; `not_added` in its output says why the others did not, such as a CLI that is signed out. `askx init --no-test` adds what it finds without a call. It writes one profile for each into `~/.config/askx/askx.yaml` (mode 0600) and, when you have no default yet, sets `defaults.text` to the first one it found. It stores the *name* of a key variable, never a key, and it never overwrites a profile that is already there. With nothing found and no profiles yet it writes one starter profile, `local`, for a server at `127.0.0.1:8080`.
 
 On the machine used for this page it found the mock as `ollama` and printed what it did (`config` is the path of your `askx.yaml`):
 
@@ -59,7 +59,7 @@ On the machine used for this page it found the mock as `ollama` and printed what
 {"added":["ollama"],"config":"~/.config/askx/askx.yaml","defaults":{"text":"ollama"},"kept":[],"status":"ok","total":1}
 ```
 
-`askx doctor` checks every profile without calling a hosted provider: the binary an agent CLI profile runs, whether a local endpoint answers, whether the key variable is set, and whether an `mcp` file or a `skills` directory exists. A profile with a problem is listed with a `fix`, and the exit code is 3. `askx profile list` shows the names you pass to `-p`.
+`askx doctor` checks every profile without calling a hosted provider: the binary an agent CLI profile runs, whether a local endpoint answers, whether the key variable is set, and whether an `mcp` file or a `skills` directory exists. A profile with a problem is listed with a `fix`, and the exit code is 3. `askx profile list` shows the names you pass to `-p`. `askx doctor --live` also makes one small call with each text and decision profile, which is how you find a CLI that is signed out or an account with no credit.
 
 To add a profile yourself:
 

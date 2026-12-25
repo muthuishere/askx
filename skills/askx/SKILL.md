@@ -88,8 +88,9 @@ and add it when they agree:
     askx config set defaults.text NAME                     # the profile a call uses when none is named
     askx profile remove NAME
 
-- `--key-env` is the NAME of an environment variable. Never ask for a key, print one or put one in
-  a command: the person sets the variable.
+- `--key-env` is the NAME of an environment variable. A key that is not set is found by that name in
+  `sec`, if the person has it. Never ask for a key, print one or put one in a command: the person
+  sets the variable or runs `sec set NAME`.
 - Do not guess a model ID: `askx profile models NAME` lists them for an `openai` server, else ask.
 - Adding, editing or removing a profile changes where the person's calls and money go, so do it
   when they asked for it. `askx help profiles` has the providers and every field.

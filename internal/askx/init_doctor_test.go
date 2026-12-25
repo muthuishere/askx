@@ -170,7 +170,7 @@ profiles:
 		probeModels: probeOpenAIModels,
 	}
 	o, so, se := ioFor(map[string]string{"ASKX_HOME": home, "OPENAI_API_KEY": "set"})
-	if code := runDoctor(o, healthy); code != ExitOK {
+	if code := runDoctor(o, healthy, false); code != ExitOK {
 		t.Fatalf("a healthy setup is exit 0: %d %s %s", code, so, se)
 	}
 
@@ -186,7 +186,7 @@ profiles:
 		probeModels: func(context.Context, string) ([]string, error) { return nil, fmt.Errorf("connection refused") },
 	}
 	o2, so2, _ := ioFor(map[string]string{"ASKX_HOME": home})
-	if code := runDoctor(o2, failing); code != ExitConfig {
+	if code := runDoctor(o2, failing, false); code != ExitConfig {
 		t.Fatalf("a problem is exit 3: %d %s", code, so2)
 	}
 	var rep struct {
