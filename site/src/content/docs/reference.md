@@ -29,7 +29,7 @@ This page is the reference. The pages it links to explain each part. `askx help`
 | `askx session approve ID REQUEST_ID`, `decline ID REQUEST_ID [REASON]` | continue a run that stopped for an approval. See [Policy and approval](/askx/policy/) |
 | `askx audit [list \| show RUN_ID] [--json]` | the last run as a tree, the last 20 runs, or one run. See [Audit](/askx/audit/) |
 | `askx serve [--addr A] [--token-env NAME]` | HTTP and MCP on a loopback address, with a bearer token. See [Server and MCP](/askx/serve/) |
-| `askx install`, `askx uninstall` | write, or remove, the askx skill and the exported agents in the hosts it finds |
+| `askx install`, `askx uninstall` | write, or remove, the askx skill and the exported agents in the hosts it finds. The install scripts and `askx init` do the first one for you (`ASKX_NO_HOSTS=1` stops them) |
 | `askx help [TOPIC]`, `askx version` | help, and the version |
 
 `profile`, `agent` and `session` print one JSON object on stdout. A failure of `config`, `profile`, `agent`, `session`, `audit` or `serve` prints `{"error":"...","status":"error"}` on stdout and exits with the code; `askx doctor` prints its checks with `"status":"error"`. `config`, `audit`, `decide`, `help` and `version` print text. A call prints what [Output and streaming](/askx/output/) describes.
@@ -61,7 +61,7 @@ Prompt text also comes from stdin when it is piped. Nothing else is a flag.
 
 Precedence, everywhere: flag, then agent, then profile, then `askx.yaml`.
 
-`askx decide` takes these flags with three changes: `--session`, `--schema` and `--system` are exit 2, and `--tools` and `--approve` are accepted and have no effect. `-f` and stdin are what the question is about, or the items of `--filter`.
+`askx decide` takes these flags with three changes: `--session`, `--schema` and `--system` are exit 2, and `--tools` and `--approve` are accepted and have no effect. `-f` and stdin are what the question is about, or the items of `--filter`, and `-f` also takes [images, audio, video, PDFs and URLs](/askx/decide-media/).
 
 ## Flags of the other commands
 

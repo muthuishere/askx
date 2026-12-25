@@ -51,17 +51,44 @@ export default defineConfig({
 					items: [
 						{ label: 'Quick start', slug: 'quickstart' },
 						{ label: 'Profiles and providers', slug: 'profiles' },
+						{ label: 'askx and similar tools', slug: 'compare' },
+						{ label: 'askx and other agents', slug: 'compare-agents' },
 					],
 				},
 				{
 					label: 'Calls',
 					items: [
-						{ label: 'Agents', slug: 'agents' },
-						{ label: 'Decide', slug: 'decide' },
-						{ label: 'Structured output', slug: 'structured-output' },
 						{ label: 'Attachments', slug: 'attachments' },
+						{ label: 'Structured output', slug: 'structured-output' },
 						{ label: 'Images and video', slug: 'media' },
 						{ label: 'Sessions', slug: 'sessions' },
+						{ label: 'Output and streaming', slug: 'output' },
+					],
+				},
+				{
+					label: 'Decisions',
+					items: [
+						{ label: 'Decide', slug: 'decide' },
+						{ label: 'Pick, rank and filter', slug: 'decide-lists' },
+						{ label: 'Images, audio, video, PDF', slug: 'decide-media' },
+						{ label: 'Decision profiles', slug: 'decide-profiles' },
+					],
+				},
+				{
+					label: 'Agents',
+					items: [
+						{ label: 'Write and call an agent', slug: 'agents' },
+						{ label: 'Agents in a repository', slug: 'agents-project' },
+						{ label: 'Agents in other tools', slug: 'agents-export' },
+					],
+				},
+				{
+					label: 'Composition and automation',
+					items: [
+						{ label: 'Composition', slug: 'composition' },
+						{ label: 'Automation and scripting', slug: 'automation' },
+						{ label: 'Server and MCP', slug: 'serve' },
+						{ label: 'Go library', slug: 'library' },
 					],
 				},
 				{
@@ -71,16 +98,6 @@ export default defineConfig({
 						{ label: 'Policy and approval', slug: 'policy' },
 						{ label: 'Budget and cost', slug: 'budget' },
 						{ label: 'Audit', slug: 'audit' },
-					],
-				},
-				{
-					label: 'Working with askx',
-					items: [
-						{ label: 'Composition', slug: 'composition' },
-						{ label: 'Output and streaming', slug: 'output' },
-						{ label: 'Automation and scripting', slug: 'automation' },
-						{ label: 'Server and MCP', slug: 'serve' },
-						{ label: 'Go library', slug: 'library' },
 					],
 				},
 				{

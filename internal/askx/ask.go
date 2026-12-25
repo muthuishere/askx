@@ -328,9 +328,6 @@ func (r *run) exec(ctx context.Context) {
 		case o.system != "":
 			r.fail(ExitUsage, "a decision has no system prompt to replace: --system is for text calls (the body of a decision agent is its role)")
 			return
-		case len(o.attach) > 0 || len(o.media) > 0:
-			r.fail(ExitUsage, "a decision reads text: an image or a PDF cannot be attached")
-			return
 		}
 	}
 	if r.media != "" {

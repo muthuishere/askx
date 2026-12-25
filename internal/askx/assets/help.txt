@@ -1,9 +1,10 @@
-askx: sh -c for models. One call in, one result out. Built on ToolNexus.
+askx: use other agents and models from your coding agent or a script. One call in, one result out. Built on ToolNexus.
 
 USAGE
   askx [flags] [@AGENT] PROMPT...        one call; @AGENT runs an agent
   askx decide [flags] [@AGENT] PROMPT    a yes, no or unsure (exit 0, 8, 9); --pick, --rank, --filter
-  askx init                              find local servers, agent CLIs and key variables; write askx.yaml
+  askx init                              find local servers, agent CLIs and key variables; write askx.yaml;
+                                         then askx install, unless ASKX_NO_HOSTS is set
   askx doctor                            check every profile; calls no hosted provider (only asks a local endpoint if it answers)
   askx config [get KEY | set KEY VALUE | price [--refresh]]   show or change askx.yaml; show prices
   askx profile list | add NAME | show NAME | remove NAME | test NAME | models NAME
@@ -112,7 +113,8 @@ PROFILES
   of the same type, tried in order on a provider error, never on a denial or a limit).
   mcp and skills paths take ${VAR} and a leading ~/. timeout bounds a call of any profile type.
   A decision profile with provider custom needs url (exit 3 without); typesafe has its own
-  endpoint (https://api.typesafe.ai/v1, key TYPESAFE_API_KEY) when url is left out.
+  endpoint (https://api.typesafe.ai/v1, key TYPESAFE_API_KEY) when url is left out, and gemini
+  has Google's (key GEMINI_API_KEY).
   key_env is an env var NAME; a key is never stored. It resolves from the process environment,
   then $ASKX_HOME/.env, then ~/.env. Run hosted profiles under sec: sec run KEY -- askx ...
   askx profile add fal --does image --provider fal --key-env FAL_API_KEY --model MODEL_ID
@@ -176,9 +178,13 @@ DECIDE
   cat items.txt | askx decide "is this about billing?" --filter   the items that are yes
   The prompt is the question. -f files and piped text are what it is about; with --filter they are
   the items, one per line. With no prompt, piped text is the question. An option or item that is a
-  file in the workdir stands for its text; any other name stands for itself. Images and PDFs are
-  refused (exit 2). --session, --schema and --system are exit 2; --tools and --approve do nothing.
-  A decision is the ToolNexus classifier. A does: decision profile names a backend (typesafe,
+  file in the workdir stands for what is in it; any other name stands for itself. --session, --schema and --system are exit 2; --tools and --approve do nothing.
+  -f and --pick --rank --filter also take images, audio, video and PDFs, and -f a URL of one
+  (TYPE:URL when it has no extension), if the profile can: provider gemini takes all of them,
+  typesafe PNG and JPEG. One it cannot take is exit 3 and nothing is sent.
+    askx profile add gemini --does decision --provider gemini --key-env GEMINI_API_KEY
+    askx decide "does the caller want to cancel?" -f call.wav
+  A does: decision profile names a classifier (gemini, typesafe,
   openrouter, cloudflare, vercel, openai, custom) and a key_env that must be in the process
   environment (exit 3 when it is not). defaults.decision or -p may name a text profile instead: the
   answer then comes through a schema and data says calibrated: false.

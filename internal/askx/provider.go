@@ -74,8 +74,9 @@ var mediaProviders = map[string][]string{
 	"agy-cli":    {DoesImage},
 }
 
-// decisionProviders is section 16.3 for does: decision (the ToolNexus classifier backends).
-var decisionProviders = []string{"typesafe", "openrouter", "cloudflare", "vercel", "openai", "custom"}
+// decisionProviders is section 16.3 for does: decision (the ToolNexus classifier
+// backends, and gemini, which askx speaks itself).
+var decisionProviders = []string{"typesafe", "openrouter", "cloudflare", "vercel", "openai", providerGemini, "custom"}
 
 // providerNames lists the provider values a profile that does `does` may use.
 func providerNames(does string) []string {

@@ -1,12 +1,12 @@
 ---
 name: askx
-description: Call another model or a named agent from the shell, as askx @agent "prompt". One call in, one answer out, inside the run's budget and policy.
+description: Run another agent or model from the shell, as askx @agent "prompt", inside a budget and policy. Also use it to create an agent, or to add, list or edit a model profile.
 ---
 
 # askx: call a model or an agent from the shell
 
-`askx` is `sh -c` for models. One call in, one result out. You run it like any command: the
-answer is on stdout and the exit code says how it went.
+`askx` runs another agent, on the model it was given, and hands you its answer. You run it like
+any command: the answer is on stdout and the exit code says how it went.
 
 ## When to use it
 
@@ -40,6 +40,10 @@ in the exit code, so a script never takes "not sure" or an error for "no":
     askx decide "order by urgency" --rank bug1,bug2,bug3       # the items, best fit first
     cat items.txt | askx decide "is this about billing?" --filter   # the items that are yes
 
+The question can be about a file that is not text: `-f shot.png`, `-f call.wav`, `-f clip.mp4`,
+`-f scan.pdf`, or a URL of one. It needs a decision profile that can take it (`provider: gemini`
+takes all, `typesafe` PNG and JPEG); otherwise it is exit 3 and nothing was sent.
+
 To make an image or a video, name the file: its extension picks which, and nothing is printed.
 A generation costs money, so make one only when the task needs it:
 
@@ -53,6 +57,42 @@ command must say `--approve bypass` too, which only a run in `bypass` allows. Ot
 
 The prompt is the words, then each `-f` file (text is inlined; images and PDFs are sent as
 they are), then anything piped in. `askx help` lists every flag and topic.
+
+## Create an agent
+
+An agent is a named model with its own instructions. When the person asks for one ("make me an
+agent that checks SQL migrations"), look at `askx agent list` first: one may exist. Otherwise
+settle what it does, what it must not do and which profile it runs on, show the person the text,
+and add it when they agree:
+
+    askx agent add sql-check --does text --description "Check a SQL migration for data loss" \
+      --tools none --body "You check SQL migrations. Name each statement that can lose data. If none can, say so."
+    askx @sql-check "is this safe?" -f 004_drop.sql        # try it before you say it works
+    askx install                                           # offer it in the person's other coding agents too
+
+- `--does` is `text`, `image`, `video` or `decision`. The description is one line and says when to
+  use the agent, because that is what a model reads to choose it.
+- `--profile NAME` picks where it runs, `--schema` fixes the shape of its answer, `--budget 50k`
+  caps it, and `--tools none` keeps it away from the shell: give it tools only if it needs them.
+- To share it with a repository, write the same file as `.askx/agents/NAME.md` instead.
+- To change one, edit the file that `askx agent show NAME` names. `askx agent remove NAME` deletes it.
+
+## Profiles: which model a call goes to
+
+    askx profile list                                      # every profile: provider, model, what it is the default for
+    askx profile show NAME                                 # one, as written
+    askx profile add claude --does text --provider anthropic --model MODEL_ID --key-env ANTHROPIC_API_KEY
+    askx profile add local --does text --provider openai --url http://127.0.0.1:11434/v1 --model qwen3:4b
+    askx profile test NAME                                 # one small live call: does it work?
+    askx config set profiles.NAME.model MODEL_ID           # edit one field of a profile
+    askx config set defaults.text NAME                     # the profile a call uses when none is named
+    askx profile remove NAME
+
+- `--key-env` is the NAME of an environment variable. Never ask for a key, print one or put one in
+  a command: the person sets the variable.
+- Do not guess a model ID: `askx profile models NAME` lists them for an `openai` server, else ask.
+- Adding, editing or removing a profile changes where the person's calls and money go, so do it
+  when they asked for it. `askx help profiles` has the providers and every field.
 
 ## Read the result
 

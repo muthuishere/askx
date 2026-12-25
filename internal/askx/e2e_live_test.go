@@ -51,8 +51,8 @@ func liveWorld(t *testing.T) *e2eWorld {
 		}
 		w.env = append(w.env, kv)
 	}
-	w.env = append(w.env, "ASKX_HOME="+w.home)
-	w.limit = 4 * time.Minute // a real CLI can be slow to start and to answer
+	w.env = append(w.env, "ASKX_HOME="+w.home, noHostsEnv+"=1") // init must not touch the coding agents of this machine
+	w.limit = 4 * time.Minute                                   // a real CLI can be slow to start and to answer
 	w.want(0, "init")
 	return w
 }

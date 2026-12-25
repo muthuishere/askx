@@ -6,7 +6,7 @@
 
 AskX by Muthuishere is open source (MIT).
 
-**askx is `sh -c` for models.** One call in, one result out, always inside a budget, a policy and an audit trail. The same call works from a terminal, cron, CI, another agent's shell, a server and a Go program.
+**askx lets your coding agent use other agents and other models.** Create an agent once and call it from Claude Code, Codex, OpenCode or a script. One call in, one result out, always inside a budget, a policy and an audit trail. The same call works from a terminal, cron, CI, another agent's shell, a server and a Go program.
 
 ```sh
 askx "summarize this" -f notes.md                       # a direct call, to the default text profile
@@ -104,10 +104,13 @@ An agent with a schema is a typed function: the same shape in `data` every time.
 
 ```sh
 askx decide "does this log show a failure?" -f ci.log
+askx decide "does the caller want to cancel?" -f call.wav
 askx decide "which fix is safest?" --pick a.patch,b.patch
 askx decide "order by urgency" --rank bug1,bug2,bug3
 cat items.txt | askx decide "is this about billing?" --filter
 ```
+
+With a `gemini` decision profile (Gemini Decision 2) `-f` takes images, audio, video, PDFs and URLs; with `typesafe`, PNG and JPEG. A file the profile cannot take is refused, and nothing is sent: [Decide about media](https://muthuishere.github.io/askx/decide-media/).
 
 **Images and video** come from `-o`: the extension (`.png`, `.mp4`, ...) picks an image or a video profile.
 
@@ -209,15 +212,18 @@ Checked on 2026-12-19 on Linux: `task check` and `go test -race ./...` pass. Eve
 - Local gate: `task check` (`gofmt`, `go vet`, the `SKILL.md` copies in sync, `GOOS=windows` and `GOOS=linux` cross-compiles, tests).
 - Release build, without publishing: `task release:snapshot`.
 - The specification the code follows: [docs/SPEC.md](docs/SPEC.md). Provider notes: [docs/DEVIN.md](docs/DEVIN.md), [docs/FREEHAND.md](docs/FREEHAND.md).
-- Agent skill: [skills/askx/SKILL.md](skills/askx/SKILL.md). `askx install` installs it into the coding agents it finds.
+- Agent skill: [skills/askx/SKILL.md](skills/askx/SKILL.md). The install scripts and `askx init` put it into the coding agents they find (`ASKX_NO_HOSTS=1` stops them), and `askx install` does it again after you add an agent. It teaches them to call an askx agent, create one, and add, list and edit profiles.
 
 ## Documentation
 
 https://muthuishere.github.io/askx/ :
 [Quick start](https://muthuishere.github.io/askx/quickstart/) ·
 [Profiles](https://muthuishere.github.io/askx/profiles/) ·
+[Similar tools](https://muthuishere.github.io/askx/compare/) ·
+[Other agents](https://muthuishere.github.io/askx/compare-agents/) ·
 [Agents](https://muthuishere.github.io/askx/agents/) ·
 [Decide](https://muthuishere.github.io/askx/decide/) ·
+[Decide about images, audio, video and PDFs](https://muthuishere.github.io/askx/decide-media/) ·
 [Structured output](https://muthuishere.github.io/askx/structured-output/) ·
 [Attachments](https://muthuishere.github.io/askx/attachments/) ·
 [Images and video](https://muthuishere.github.io/askx/media/) ·

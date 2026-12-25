@@ -21,7 +21,7 @@ do not stop to ask.
 
 ## 1. The idea
 
-askx is `sh -c` for models: one call in, one result out, always inside a budget, a policy and
+askx lets a coding agent, a script or a person use other agents and other models: one call in, one result out, always inside a budget, a policy and
 an audit trail. Direct calls come first; agents are a thin layer on top. The same call works
 from a terminal, cron, CI, another agent's shell, a server and the Go library.
 
@@ -97,8 +97,8 @@ an error for "no". The bands are configurable. They are ToolNexus's `Thresholds`
 `Gate` and `Policy` helpers default to other bands (0.30 and 0.70, exclusive at the confident
 end), so askx applies `Thresholds` itself and does not use those helpers for `decide`.
 
-A `does: decision` profile names a classifier backend: `typesafe`, `openrouter`,
-`cloudflare`, `vercel`, `openai` or `custom`. `defaults.decision` may also point at a text
+A `does: decision` profile names a classifier: `gemini`, or a ToolNexus backend: `typesafe`,
+`openrouter`, `cloudflare`, `vercel`, `openai` or `custom`. `defaults.decision` may also point at a text
 profile, and `-p` may name one; askx then gets the answer shape through a schema. That path is
 uncalibrated (the probabilities are not real), and the result says so with `calibrated: false`.
 
@@ -108,7 +108,7 @@ How the four forms are called:
   `--filter`, where they are the items, one per line (blank lines are skipped). With no prompt,
   text piped in is the question; `--filter` always needs a prompt.
 - `--pick A,B` takes at least two distinct options and `--rank A,B` at least two distinct
-  items. A name that is a file in the working directory stands for the text of the file (read as
+  items. A name that is a file in the working directory stands for what is in the file (read as
   `-f` reads it); any other name stands for itself. A ranking rates each item on a fixed scale
   of five levels, from "does not fit what the question asks for at all" to "fits it
   completely", and prints the items best fit first; items with equal scores keep the order
@@ -118,8 +118,11 @@ How the four forms are called:
   pick that is not sure prints `unsure`, exits 9, and keeps its best guess in `data`. A ranking
   and a filter exit 0. A filter keeps the items that are yes: a no and an unsure are both
   dropped, and `data` says which each was.
-- At most one of `--pick`, `--rank` and `--filter`. Images and PDFs are refused (exit 2): a
-  decision reads text. `--session`, `--schema` and `--system` are exit 2, because a decision
+- An image, audio, a video or a PDF is what a question is about, an option or an item, as text
+  is, when the provider takes it: `gemini` takes all of them and a URL of one with `-f`; the
+  ToolNexus backends that take images take PNG and JPEG; a text profile takes none. A file the
+  profile cannot take is exit 3 before anything is sent. The audit holds a marker, never bytes.
+- At most one of `--pick`, `--rank` and `--filter`. `--session`, `--schema` and `--system` are exit 2, because a decision
   has no conversation, answer shape or system prompt of its own; `--tools` and `--approve` are
   accepted and do nothing, because a decision has no tools.
 - Each item is a question to the classifier, so a ranking or filter takes at most 1,000 items
@@ -278,7 +281,9 @@ The skill reaches the model as ToolNexus's `skill` tool, from the text of `SKILL
 into askx: the system prompt carries one line for it, and the model loads the rest when it
 needs it. What it loads ends with the agents visible from the workdir, one line each from their
 `description`, so it knows which `@name` it can call; past 30 the list says to run
-`askx agent list`. The same file is what `askx install` puts into the hosts.
+`askx agent list`. The same file is what `askx install` puts into the hosts. The first install does it: the
+install scripts, the npm package and `askx init` run the same step, `ASKX_NO_HOSTS=1` stops
+them, and a failure there is reported and does not fail them.
 
 `askx serve` also exposes every agent as an MCP tool for hosts that prefer that.
 
@@ -793,7 +798,7 @@ Decisions taken while building, each the safer reading of the text above:
 | How many items a decision takes | At most 1,000 for `--rank` and `--filter`, 255 for `--pick` (ToolNexus's limit), at least two distinct for `--pick` and `--rank`. Each item is a call, so the cap is the number of calls one command can make; the budget stops a run sooner. Less spend over convenience. |
 | When a pick is sure | Confidence of 0.6 or more (ToolNexus's `Thresholds`) and probabilities that are not flat (`NearUniform`, which `Thresholds` ignores). Anything else is exit 9 with the best guess in `data`, never a pick presented as certain. |
 | What a filter keeps | The items that band as yes. A no and an unsure are both dropped; `data.items` says which each was, so a script that wants the unsure ones can have them. |
-| What `-f` and stdin are to a decision | What the question is about, except for `--filter`, where they are the items. With no prompt words, text piped in is the question. A decision attachment (`-f` image or PDF, `Attach`, `Media`) is exit 2. |
+| What `-f` and stdin are to a decision | What the question is about, except for `--filter`, where they are the items. With no prompt words, text piped in is the question. An image, audio, a video or a PDF is one piece of evidence, or one item of a filter. |
 | `--session`, `--schema` and `--system` on a decision | Exit 2. A decision has no conversation, no answer shape of its own to validate and no system prompt to replace: its role is the body of the decision agent. `--tools` and `--approve` are accepted and ignored (section 6). |
 | A decision agent's `schema` | Not used: a decision answers in the shape of its question. The audit record has a warning saying so, so it does not look as if it were applied. |
 | How a ranking and a filter are run | askx runs its own fan-out of at most 16 questions in flight (the bound `EvaluateBatch` has) and counts each answer as it arrives, because `EvaluateBatch` returns only when all are done and could not stop a spent budget; the answers are still checked fail closed with `ValidateDecision`. In-flight answers are still counted when one stops the run, so a call can pass its limit by at most 16 questions. |
@@ -825,7 +830,7 @@ Decisions taken while building, each the safer reading of the text above:
 | When `askx serve` reads the config | At start, so a config that does not load is exit 3 and a server that could answer nothing does not run, and again for each request, so a profile, an agent or a budget changed while it runs is what the next call has. |
 | MCP over HTTP | `POST /mcp` speaks JSON-RPC 2.0 in the plain form of the Streamable HTTP transport: one JSON answer to each message (an array for a batch), `202` and no body for a notification, no stream and no `Mcp-Session-Id`, and `GET /mcp` is 405. `initialize` answers with the protocol version the client named when it is 2025-06-18, 2025-03-26 or 2024-11-05, else 2025-06-18, and offers tools only. A call that ran and did not succeed is a result with `isError: true` and the error as its text; an unknown tool or an argument that the tool does not take is a protocol error (-32602), an unknown method is -32601 and a message that is not JSON-RPC 2.0 is -32600 (-32700 with HTTP 400 when it is not JSON). A decision's no and unsure are answers, not errors, and an answer that is a JSON object is also `structuredContent`. A tool name longer than 64 characters is not listed. |
 | The Go name of the option that overrides the model | `ModelID`. 16.13 listed an option `Model` and a type `Model` (what `Price` is given), which cannot both be named `Model` in one Go package; the type keeps the name that sections 8 and 16.13 use for it, and the option takes the name of `--model ID`'s argument. `Attach` is the option for an image or a PDF named by a path, a URL, a data URI, `-` or `b64:FILE` (as `--attach` was), and `Media` the one for bytes in memory, because 16.13 refers to both. |
-| When a call that cannot use an attachment is refused | Before the profile and its key are looked at: a decision or an image or video call that has an `Attach` or a `Media` is exit 2 whatever the config holds, as `--session`, `--schema` and `--system` already were. A usage error is about the call, and fixing the config would not change it. |
+| When a call that cannot use an attachment is refused | Before the profile and its key are looked at: an image or video call that has an `Attach` or a `Media` is exit 2 whatever the config holds, as `--session`, `--schema` and `--system` already were. A decision depends on the provider, so a file it cannot take is a profile problem (exit 3). A usage error is about the call, and fixing the config would not change it. |
 | `askx audit list` | The last 20 runs, not 20 records (16.0 first said records): a run is what a person asks about, and one run of many calls would fill the list. A run is shown with the agent, profile, type, status and exit of its top call, and with the tokens and USD of all its calls. |
 | What `freehand` offers | FreeHand as its authors designed it: one shell tool, `bash`, and `history`. Section 6 first said "standard plus history"; the owner asked on 2026-12-19 for only bash and history, so MCP, skills, the skill tool and the media tools are left out too, and a profile's `mcp` and `skills` are not loaded under it. |
 | What each call of the audit tree shows | What its own record says it spent, and the run's total is their sum, so nothing is counted twice: a call that ran another has the other's spend in the other's record, not in its own. A `~` marks a token count that is an estimate and `usd -` a call that nothing priced, so no call that was not priced is shown as free. |
@@ -1140,6 +1145,7 @@ Unknown keys are an error (exit 3) naming the key. Precedence is flag, agent, pr
 | text | `devin-acp`, `opencode-acp`, `freehand-acp`, `grok-acp`, `claude-acp`, `copilot-acp`, `acp` | style `acp` plus preset; `claude-acp`, `copilot-acp` and `acp` take `command` and `args` |
 | image, video | `openai`, `fal`, `a2e`, `grok-cli` | ToolNexus media clients and CLI styles |
 | image | `openrouter`, `codex-cli`, `agy-cli` | the same; their ToolNexus clients make no video |
+| decision | `gemini` | Google's Decisions API, model `gemini-decision-2`; askx speaks its wire (`gemini.go`), because ToolNexus v0.32.0 has no backend for it. Key from `key_env`, else `GEMINI_API_KEY` when `url` is left out |
 | decision | `typesafe`, `openrouter`, `cloudflare`, `vercel`, `openai`, `custom` | ToolNexus classifier backends |
 | decision | any text profile named in `defaults.decision` or with `-p` | schema fallback, `calibrated: false` |
 
@@ -1476,7 +1482,7 @@ func (c *Client) Decline(ctx context.Context, session, requestID, reason string,
 // Pick, Rank, Filter.
 // ModelID overrides the profile's model (Model is the type Price is given). Attach(src string)
 // takes an image or a PDF as a path, an http(s) URL, a data: URI, "-" or b64:FILE;
-// Media(MemMedia) takes one held in memory.
+// Media(MemMedia) takes one held in memory. For Decide both also take audio and video.
 // Pick(options ...string), Rank(items ...string) and Filter() belong to Decide: Ask with one of
 // them is ErrUsage, and so is Decide with Session, Schema, System, Attach or Media.
 // An image or video call (an Agent or Profile that does image or video, or an Out with a

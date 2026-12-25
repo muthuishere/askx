@@ -480,22 +480,31 @@ func TestS3_Decide_AFailureNamesTheItemByNumberAndStopsTheRest(t *testing.T) {
 	}
 }
 
-func TestS3_Decide_ImagesAndPDFsAreRefused(t *testing.T) {
+// A profile that cannot take a file refuses it before anything is sent, so an answer is never about
+// a file the model did not see.
+func TestS3_Decide_AFileTheProfileCannotTakeIsRefusedAndNothingIsSent(t *testing.T) {
 	e, srv := decideEnv(t, yesNo(0.9))
 	png := "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 	e.writeFile("shot.png", png)
 	e.writeFile("doc.pdf", "%PDF-1.4\n")
 	e.writeFile("blob.bin", "abc\x00def")
-	for _, args := range [][]string{{"-f", "shot.png"}, {"-f", "doc.pdf"}, {"-f", "blob.bin"}, {"--pick", "shot.png,doc.pdf"}} {
+	llm := e.mock("t", testkit.OpenAI, say(`{"answer":{"noul":0.9}}`))
+	for _, args := range [][]string{
+		{"-f", "shot.png"}, {"-f", "doc.pdf"}, {"--pick", "shot.png,doc.pdf"}, {"--rank", "shot.png,x"}, {"--filter", "-f", "shot.png"},
+		{"-f", "https://example.com/a.mp4"}, {"-p", "t", "-f", "shot.png"},
+	} {
 		r, o := e.decide("", append([]string{"is it fine?"}, args...)...)
-		if o.code != ExitUsage || !strings.Contains(r.Error, "reads text") && !strings.Contains(r.Error, "not text") {
+		if o.code != ExitConfig || !strings.Contains(r.Error, "cannot decide about") || !strings.Contains(r.Error, "nothing was sent") {
 			t.Errorf("%v: %+v", args, r)
 		}
 	}
-	if r, o := e.decide(png, "is it fine?"); o.code != ExitUsage || !strings.Contains(r.Error, "reads text") {
+	if r, o := e.decide(png, "is it fine?"); o.code != ExitConfig || !strings.Contains(r.Error, "cannot decide about stdin") {
 		t.Errorf("an image on stdin: %+v", r)
 	}
-	if len(srv.Calls()) != 0 {
+	if r, o := e.decide("", "is it fine?", "-f", "blob.bin"); o.code != ExitUsage || !strings.Contains(r.Error, "not text") {
+		t.Errorf("bytes of no known type: %+v", r)
+	}
+	if len(srv.Calls()) != 0 || llm.Hits() != 0 {
 		t.Fatal("what is refused is not sent")
 	}
 }
@@ -823,8 +832,7 @@ func TestS3_Decide_TheLibraryRefusesWhatADecisionHasNoUseFor(t *testing.T) {
 		"session": WithSession("s"),
 		"schema":  WithSchema(`{"type":"object"}`),
 		"system":  WithSystem("be brief"),
-		"attach":  WithAttach("mem:1"),
-		"media":   WithMedia(MemMedia{Name: "a.png", MIME: "image/png", Data: []byte("x")}),
+		"no type": WithMedia(MemMedia{Name: "a.bin", MIME: "application/zip", Data: []byte("x")}),
 	} {
 		res, err := c.Decide(context.Background(), "is it fine?", opt)
 		if !errors.Is(err, ErrUsage) || res == nil || res.ExitCode != ExitUsage {

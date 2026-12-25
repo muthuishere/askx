@@ -54,7 +54,8 @@ func TestS18_M9_NoDocOrExampleMentionsARemovedName(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body := strings.ToLower(strings.ReplaceAll(string(b), "grid-template", "grid-layout")) // a CSS property is not a prompt template
+		// a CSS property and the site theme's page layout are not a prompt template
+		body := strings.ToLower(strings.NewReplacer("grid-template", "grid-layout", "template: 'splash'", "layout").Replace(string(b)))
 		for _, gone := range removedNames {
 			if strings.Contains(body, gone) {
 				t.Errorf("%s mentions %q", strings.TrimPrefix(f, root+"/"), gone)

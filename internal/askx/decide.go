@@ -3,6 +3,7 @@ package askx
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -96,21 +97,26 @@ func errCode(err error, def int) (int, string) {
 	return def, err.Error()
 }
 
-// decideText is a piece of what a question is about: a file or the text piped in.
+// decideText is a piece of what a question is about: a file or what is piped in.
 type decideText struct {
-	Name string
-	Text string
+	Name  string
+	Text  string
+	Media *decideMedia // in place of Text: an image, audio, video or PDF
 }
 
 // decideItem is one option or one item. A name that is a file in the working directory stands for
-// the text of the file.
+// what is in the file.
 type decideItem struct {
-	name string // what the answer calls it
-	text string // the text of the file it names; empty for a plain item
+	name  string       // what the answer calls it
+	text  string       // the text of the file it names; empty for a plain item
+	media *decideMedia // the image, audio, video or PDF it names
 }
 
 // value is what the classifier is told of an item in its state.
 func (it decideItem) value() any {
+	if it.media != nil {
+		return map[string]any{"name": it.name, it.media.key: it.media}
+	}
 	if it.text == "" {
 		return it.name
 	}
@@ -120,6 +126,9 @@ func (it decideItem) value() any {
 // meaning is what choosing the item stands for, which is all that tells options apart to the
 // classifier.
 func (it decideItem) meaning() string {
+	if it.media != nil {
+		return fmt.Sprintf("Pick %q: the file of that name in options is the answer.", it.name)
+	}
 	if it.text == "" {
 		return fmt.Sprintf("Pick %q: it is the answer.", it.name)
 	}
@@ -184,7 +193,7 @@ func checkItems(flag string, items []string, most int) ([]string, error) {
 func isText(b []byte) bool { return utf8.Valid(b) && !bytes.Contains(b, []byte{0}) }
 
 // readTextFile reads a file the way -f does, and refuses what is not text. who is what reads it:
-// a decision, an image call.
+// an image call.
 func readTextFile(p, who string) (string, error) {
 	if _, ok := isMultimodalFile(p); ok {
 		return "", usageErr("%s is an image or a PDF: %s reads text", p, who)
@@ -199,17 +208,17 @@ func readTextFile(p, who string) (string, error) {
 	return string(data), nil
 }
 
-// describeItem reads an item: a name that is a regular file stands for its text.
+// describeItem reads an item: a name that is a regular file stands for what is in it.
 func describeItem(name string) (decideItem, error) {
 	st, err := os.Stat(name)
 	if err != nil || !st.Mode().IsRegular() {
 		return decideItem{name: name}, nil
 	}
-	text, err := readTextFile(name, "a decision")
+	text, media, err := readDecideFile(name)
 	if err != nil {
 		return decideItem{}, err
 	}
-	return decideItem{name: name, text: strings.TrimSpace(text)}, nil
+	return decideItem{name: name, text: strings.TrimSpace(text), media: media}, nil
 }
 
 // lines are the non-empty lines of text, trimmed.
@@ -225,7 +234,8 @@ func lines(text string) []string {
 
 // readDecision reads what a decide call asks and what it is about. The prompt is the question; the
 // -f files and the text piped in are what it is about, except for --filter, where they are the
-// items, one per line. With no prompt, text piped in is the question.
+// items: a line of text each, or a file each when it is an image, audio, video or PDF. With no
+// prompt, text piped in is the question.
 func (r *run) readDecision() (*decideCall, promptInput, error) {
 	o := r.o
 	mode, err := o.decideMode()
@@ -247,63 +257,114 @@ func (r *run) readDecision() (*decideCall, promptInput, error) {
 
 	prompt := strings.TrimSpace(o.prompt)
 	stdinUsed := false
-	readStdin := func() (string, error) {
+	readStdin := func() (string, *decideMedia, error) {
 		stdinUsed = true
 		if o.stdin == nil {
-			return "", ioErr("-f -: no stdin available")
+			return "", nil, ioErr("-f -: no stdin available")
 		}
-		data, err := io.ReadAll(o.stdin)
+		data, err := io.ReadAll(io.LimitReader(o.stdin, maxDecideInline+1))
 		if err != nil {
-			return "", ioErr("read stdin: %v", err)
+			return "", nil, ioErr("read stdin: %v", err)
 		}
-		if sniffMIME(data[:min(len(data), 16)]) != "" || strings.HasPrefix(strings.TrimSpace(string(data[:min(len(data), 8)])), "data:") {
-			return "", usageErr("a decision reads text: stdin is an image or a PDF")
+		if len(data) > maxDecideInline {
+			return "", nil, usageErr("stdin is over %d MB", maxDecideInline>>20)
 		}
-		if !isText(data) {
-			return "", usageErr("stdin is not text: a decision reads text")
+		if len(data) == 0 {
+			return "", nil, nil
 		}
-		return strings.TrimSpace(string(data)), nil
+		if strings.HasPrefix(strings.TrimSpace(string(data[:min(len(data), 8)])), "data:") {
+			part, err := decodeInlineMedia(data, "stdin")
+			if err != nil {
+				return "", nil, usageErr("%v", err)
+			}
+			if data, err = base64.StdEncoding.DecodeString(part.Data); err != nil {
+				return "", nil, usageErr("stdin: %v", err)
+			}
+		}
+		m, err := decideMediaFrom("stdin", data)
+		if err != nil || m != nil {
+			return "", m, err
+		}
+		return strings.TrimSpace(string(data)), nil, nil
 	}
-	var listed []string // --filter: the items
+	var listed []decideItem // --filter: the items
+	takeMedia := func(m *decideMedia) {
+		if mode == modeFilter {
+			listed = append(listed, decideItem{name: m.Name, media: m})
+		} else {
+			c.evidence = append(c.evidence, decideText{Name: m.Name, Media: m})
+		}
+	}
 	take := func(name, text string) {
 		if mode == modeFilter {
-			listed = append(listed, lines(text)...)
+			for _, l := range lines(text) {
+				listed = append(listed, decideItem{name: l})
+			}
 		} else {
 			c.evidence = append(c.evidence, decideText{Name: name, Text: text})
 		}
 	}
 
+	files := make([]string, 0, len(o.files)+len(o.attach)+len(o.media))
 	for _, f := range o.files {
-		p := r.expand(f)
+		files = append(files, r.expand(f))
+	}
+	for _, a := range o.attach {
+		files = append(files, attachRef(r.expand(a)))
+	}
+	for i := range o.media {
+		files = append(files, fmt.Sprintf("%s%d", memPrefix, i))
+	}
+	for _, p := range files {
 		switch {
 		case p == "-":
 			if stdinUsed {
 				return nil, promptInput{}, usageErr("-f - can be given once")
 			}
-			text, err := readStdin()
-			if err != nil {
+			text, m, err := readStdin()
+			switch {
+			case err != nil:
 				return nil, promptInput{}, err
-			}
-			if text == "" {
+			case m != nil:
+				takeMedia(m)
+			case text == "":
 				return nil, promptInput{}, ioErr("read stdin: empty")
+			default:
+				take("stdin", text)
 			}
-			take("stdin", text)
 		case strings.HasPrefix(p, attachPrefix) || strings.HasPrefix(p, memPrefix):
-			return nil, promptInput{}, usageErr("a decision reads text: an image or a PDF cannot be attached")
-		default:
-			text, err := readTextFile(p, "a decision")
+			m, err := r.readAttached(p)
 			if err != nil {
 				return nil, promptInput{}, err
 			}
-			take(p, text)
+			takeMedia(m)
+		default:
+			m, isURL, err := decideURL(p)
+			text := ""
+			if isURL && err == nil && o.request {
+				err = usageErr("files: %s is not a path inside the server's working directory", m.Name)
+			}
+			if !isURL {
+				text, m, err = readDecideFile(p)
+			}
+			switch {
+			case err != nil:
+				return nil, promptInput{}, err
+			case m != nil:
+				takeMedia(m)
+			default:
+				take(p, text)
+			}
 		}
 	}
 	if o.stdinPiped && o.stdin != nil && !stdinUsed {
-		text, err := readStdin()
+		text, m, err := readStdin()
 		if err != nil {
 			return nil, promptInput{}, err
 		}
 		switch {
+		case m != nil:
+			takeMedia(m)
 		case text == "":
 		case mode == modeFilter:
 			take("stdin", text)
@@ -340,20 +401,25 @@ func (r *run) readDecision() (*decideCall, promptInput, error) {
 		}
 	case modeFilter:
 		if len(listed) == 0 {
-			return nil, promptInput{}, usageErr("--filter has no items: give them as lines, in -f files or on stdin")
+			return nil, promptInput{}, usageErr("--filter has no items: give them as lines, in -f files or on stdin, or give images, audio, videos or PDFs with -f")
 		}
 		if len(listed) > maxDecideItems {
 			return nil, promptInput{}, usageErr("--filter takes at most %d items, got %d: split the input", maxDecideItems, len(listed))
 		}
-		for _, l := range listed {
-			c.items = append(c.items, decideItem{name: l})
-		}
+		c.items = listed
+	}
+	for i, m := range c.files() {
+		m.key = fmt.Sprintf("askx-file-%04d", i+1)
 	}
 
 	// what the audit record shows of the input when audit.content is on
 	var b strings.Builder
 	b.WriteString(c.question)
 	for _, e := range c.evidence {
+		if e.Media != nil {
+			fmt.Fprintf(&b, "\n\n[attachment: %s (%s, %d bytes)]", e.Name, e.Media.MIME, len(e.Media.Data))
+			continue
+		}
 		fmt.Fprintf(&b, "\n\n<file path=%q>\n%s\n</file>", e.Name, e.Text)
 	}
 	if len(c.items) > 0 {
@@ -388,6 +454,10 @@ func (c *decideCall) questions() map[string]tn.Question {
 func (c *decideCall) states() []map[string]any {
 	var input []any
 	for _, e := range c.evidence {
+		if e.Media != nil {
+			input = append(input, map[string]any{"name": e.Name, e.Media.key: e.Media})
+			continue
+		}
 		input = append(input, map[string]any{"name": e.Name, "text": e.Text})
 	}
 	one := func(item any) map[string]any {
@@ -401,7 +471,17 @@ func (c *decideCall) states() []map[string]any {
 		return s
 	}
 	if c.mode != modeRank && c.mode != modeFilter {
-		return []map[string]any{one(nil)}
+		s := one(nil)
+		var options []any // the text of an option is in its criterion; a file can only be in the state
+		for _, it := range c.items {
+			if it.media != nil {
+				options = append(options, it.value())
+			}
+		}
+		if options != nil {
+			s["options"] = options
+		}
+		return []map[string]any{s}
 	}
 	out := make([]map[string]any, len(c.items))
 	for i, it := range c.items {
@@ -477,7 +557,7 @@ func (r *run) evaluateOne(ctx context.Context, cl *tn.Classifier, ds *decisionSo
 	if err := r.meter.room(true); err != nil {
 		return tn.Decision{}, err
 	}
-	d, err := cl.Evaluate(ctx, state, qs)
+	d, err := cl.Evaluate(ctx, ds.withImages(state), qs)
 	if err != nil {
 		return tn.Decision{}, err
 	}
@@ -596,6 +676,9 @@ func (r *run) decideAttempt(ctx context.Context, name string, primary bool) (cod
 
 	ds, err := r.decisionSource(ctx, name, override, true)
 	if err != nil {
+		return ExitConfig, model, err.Error()
+	}
+	if err := ds.takes(r.dc.files()); err != nil {
 		return ExitConfig, model, err.Error()
 	}
 	cl, err := ds.build(func(ev tn.MetricEvent) {

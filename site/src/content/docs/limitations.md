@@ -36,7 +36,8 @@ This page lists what askx does not do and where its checks stop. Each item is st
 
 ## Decide
 
-- A decision reads text. An image or a PDF is exit 2.
+- A decision reads images, audio, video and PDFs only when its provider does. `gemini` takes all of them, `typesafe`, `openrouter` and `openai` PNG and JPEG, and a text profile none; anything else is exit 3 and nothing is sent.
+- Files are not redacted before they are sent, and askx does not split a long video or PDF: past the provider's limit the call fails.
 - A ranking or a filter takes at most 1,000 items and a pick at most 255 options. A pick or a rank needs at least two distinct items.
 - A decision made with a text profile is not calibrated: the probabilities are not real, and `data` says `calibrated: false`.
 - A decision profile's key is read from the process environment only. A key that is only in `$ASKX_HOME/.env` is not found, and the call is exit 3 naming the variable.

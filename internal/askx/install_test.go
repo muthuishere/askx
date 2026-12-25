@@ -1,6 +1,7 @@
 package askx
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,89 @@ func TestS16_0_Install_WritesTheSkillIntoDetectedHostsAndUninstallRemovesIt(t *t
 	e.run("", "uninstall")
 	if _, err := os.Stat(filepath.Join(skills, "askx")); err == nil {
 		t.Fatal("uninstall left the skill")
+	}
+}
+
+// The first install sets up the coding agents: askx init does what askx install does, so nobody has
+// to know a second command.
+func TestS16_0_Init_GivesTheHostsTheSkillAndTheAgentsUnlessToldNotTo(t *testing.T) {
+	initWith := func(e *env) (map[string]any, int) {
+		o, so, _ := ioFor(e.vars)
+		deps := initDeps{lookPath: func(string) (string, error) { return "", os.ErrNotExist }, probeModels: probeOpenAIModels,
+			ollamaURL: "http://127.0.0.1:1/v1", localURL: "http://127.0.0.1:1/v1", hosts: installHosts}
+		code := runInit(o, deps)
+		var m map[string]any
+		if err := json.Unmarshal(so.Bytes(), &m); err != nil {
+			t.Fatalf("one object: %q %v", so, err)
+		}
+		return m, code
+	}
+	host := func(t *testing.T) (*env, string, string) {
+		e := newEnv(t)
+		if err := os.MkdirAll(filepath.Join(e.home, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return e, filepath.Join(e.home, ".claude", "skills", "askx", "SKILL.md"), filepath.Join(e.home, ".claude", "agents", "askx-reviewer.md")
+	}
+
+	e, skill, agent := host(t)
+	e.globalAgent("reviewer", "---\ndoes: text\ndescription: Review a diff\n---\nReview it.\n")
+	m, code := initWith(e)
+	if code != ExitOK || len(m["installed"].([]any)) != 2 {
+		t.Fatalf("%d %v", code, m)
+	}
+	for _, p := range []string{skill, agent} {
+		if _, err := os.Stat(p); err != nil {
+			t.Error(err)
+		}
+	}
+
+	e, skill, _ = host(t)
+	e.vars[noHostsEnv] = "1"
+	if m, code := initWith(e); code != ExitOK || m["installed"] != nil {
+		t.Fatalf("%d %v", code, m)
+	}
+	if _, err := os.Stat(skill); err == nil {
+		t.Error("told not to, and it wrote the skill")
+	}
+
+	// a broken agent does not undo the config that init wrote
+	e, _, _ = host(t)
+	e.globalAgent("bad", "---\ndoes: nothing\n---\n")
+	if m, code := initWith(e); code != ExitOK || m["install_error"] == nil || m["config"] == nil {
+		t.Fatalf("%d %v", code, m)
+	}
+}
+
+// Each command the skill teaches for agents and profiles works as written.
+func TestS7_Skill_TeachesHowToMakeAgentsAndProfilesAndTheCommandsWork(t *testing.T) {
+	for _, want := range []string{"askx agent add", "askx agent show", "askx agent remove", "askx profile list", "askx profile add",
+		"askx profile show", "askx profile test", "askx profile remove", "askx config set profiles.", "askx config set defaults.text", "askx install", ".askx/agents/"} {
+		if !strings.Contains(skillText, want) {
+			t.Errorf("the skill must teach %q", want)
+		}
+	}
+	e := newEnv(t)
+	for _, args := range [][]string{
+		{"profile", "add", "claude", "--does", "text", "--provider", "anthropic", "--model", "m1", "--key-env", "ANTHROPIC_API_KEY"},
+		{"profile", "add", "local", "--does", "text", "--provider", "openai", "--url", "http://127.0.0.1:11434/v1", "--model", "qwen3:4b"},
+		{"config", "set", "profiles.local.model", "m2"},
+		{"config", "set", "defaults.text", "local"},
+		{"profile", "list"},
+		{"profile", "show", "local"},
+		{"agent", "add", "sql-check", "--does", "text", "--description", "Check a SQL migration", "--tools", "none", "--body", "Check it."},
+		{"agent", "show", "sql-check"},
+		{"agent", "list"},
+		{"agent", "remove", "sql-check"},
+		{"profile", "remove", "claude"},
+	} {
+		if o := e.run("", args...); o.code != ExitOK {
+			t.Errorf("askx %s: exit %d %s%s", strings.Join(args, " "), o.code, o.stdout, o.stderr)
+		}
+	}
+	cfg, err := loadConfig(e.home)
+	if err != nil || cfg.Profiles["local"].Model != "m2" || cfg.Defaults.Text != "local" || cfg.Profiles["claude"] != nil {
+		t.Fatalf("%+v %v", cfg, err)
 	}
 }
 

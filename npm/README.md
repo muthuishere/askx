@@ -1,6 +1,6 @@
 # askx
 
-`sh -c` for models. One call in, one result out, inside a budget, a policy and an audit trail. A Go CLI and library, built on [ToolNexus](https://github.com/muthuishere/toolnexus). MIT.
+askx lets your coding agent use other agents and other models. One call in, one result out, inside a budget, a policy and an audit trail. A Go CLI and library, built on [ToolNexus](https://github.com/muthuishere/toolnexus). MIT.
 
 - Docs: https://muthuishere.github.io/askx/
 - Source and releases: https://github.com/muthuishere/askx
@@ -111,7 +111,7 @@ askx serve                     # 127.0.0.1:7711, in the foreground, bearer token
 | 8 | `askx decide`: no |
 | 9 | `askx decide`: unsure |
 
-`askx help` prints the full help, and `askx help TOPIC` one section of it (`output`, `tools`, `permissions`, `profiles`, `agents`, `composition`, `decide`, `media`, `budget`, `config`, `audit`, `serve` or `exit`). `askx install` installs the askx skill and your exported agents into the coding-agent hosts it detects.
+`askx help` prints the full help, and `askx help TOPIC` one section of it (`output`, `tools`, `permissions`, `profiles`, `agents`, `composition`, `decide`, `media`, `budget`, `config`, `audit`, `serve` or `exit`). Installing the package also puts the askx skill and your exported agents into the coding agents it detects (`ASKX_NO_HOSTS=1` stops it); run `askx install` again after you add an agent.
 
 ## Go library
 
