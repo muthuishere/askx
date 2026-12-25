@@ -493,9 +493,13 @@ func TestChat_ACodingCLIAnswersInOnePiece(t *testing.T) {
 	if h := p.until(p.start("profile", "tool", "q"), turnDone).end().Legs[0].html(); !strings.Contains(h, "FROM THE CLI") {
 		t.Errorf("answer %q", h)
 	}
+	e.profile("cl", "{does: text, provider: claude-cli}")
+	e.profile("ac", "{does: text, provider: opencode-acp}")
 	st := string(p.do("GET", "/chat/api/state", nil, nil).body)
-	if !strings.Contains(st, "Follows its own settings. Answer arrives in one piece") {
-		t.Errorf("state %s", st)
+	for _, want := range []string{"Follows its own settings. Answer arrives in one piece", "Refuses to leave the folder. Answer arrives in one piece", "\"label\":\"Runs without asking\",\"warn\":true"} {
+		if !strings.Contains(st, want) {
+			t.Errorf("no %s in %s", want, st)
+		}
 	}
 }
 
@@ -540,6 +544,9 @@ func TestChat_WhatAnAnswerSaysCannotRunInThePage(t *testing.T) {
 		t.Errorf("%+v", b)
 	}
 	js, _ := chatWeb.ReadFile("chatweb/app.js")
+	if !strings.Contains(string(js), "k.flat(Infinity)") { // or an approval shows [object HTMLElement] for what it is about
+		t.Error("el() must take children nested at any depth")
+	}
 	if n := strings.Count(string(js), "innerHTML"); n != 1 { // the one place that takes HTML takes what Go rendered
 		t.Errorf("app.js has %d uses of innerHTML", n)
 	}
@@ -610,6 +617,9 @@ func TestChat_ARunOutlivesThePageAndCanBeRejoined(t *testing.T) {
 			json.Unmarshal([]byte(ev.data), &v)
 			if v.All {
 				t.Error("a page that rejoins needs only what changed")
+			}
+			if len(v.Turns) == 0 { // nothing has changed yet
+				return false
 			}
 			got = v.end().State == turnDone && strings.Contains(ev.data, "FIRST HALF SECOND HALF")
 			return got

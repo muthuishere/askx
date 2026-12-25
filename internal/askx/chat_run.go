@@ -64,17 +64,21 @@ func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 	if err != nil || len(chain) == 0 {
 		return t
 	}
-	style := backendOf(cfg.Profiles[chain[0]], nil).Style
+	first := cfg.Profiles[chain[0]]
+	b := backendOf(first, nil)
+	style := b.Style
+	// claude and codex are started without tools of their own, so askx's rules hold for them (adapter.go)
+	bare := (b.Preset == "claude" || b.Preset == "codex") && first.Command == "" && len(first.Args) == 0
 	for _, n := range chain {
 		if backendOf(cfg.Profiles[n], nil).Style == "cli" { // it answers in one piece and refuses a stream
 			t.streams = false
 		}
 	}
-	tools = firstNonEmpty(tools, cfg.Profiles[chain[0]].Tools, cfg.toolsMode())
+	tools = firstNonEmpty(tools, first.Tools, cfg.toolsMode())
 	switch {
 	case style == "acp":
 		t.label, t.warn = "Runs without asking", true
-	case style == "cli":
+	case style == "cli" && !bare:
 		t.label, t.warn = "Follows its own settings", true
 	case tools == ToolsNone:
 		t.label = "No tools"

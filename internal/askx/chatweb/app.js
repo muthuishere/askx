@@ -6,7 +6,7 @@ const el = (t, p, ...k) => {
     if (v == null || v === false) continue;
     if (a === 'class') e.className = v; else if (a.startsWith('on')) e.addEventListener(a.slice(2), v); else e.setAttribute(a, v === true ? '' : v);
   }
-  e.append(...k.flat().filter(x => x != null && x !== false && x !== ''));
+  e.append(...k.flat(Infinity).filter(x => x != null && x !== false && x !== ''));
   return e;
 };
 const wide = () => matchMedia('(min-width:861px)').matches;
