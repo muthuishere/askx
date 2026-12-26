@@ -33,7 +33,7 @@ Save it as `~/.config/askx/agents/reviewer.md`. The file name is the agent's nam
 | `description` | yes | One line. `askx agent list` shows it, and so does the skill a model reads to learn which agents it can call. |
 | `profile` | no | A profile in `askx.yaml` that does the same thing as the agent. Without it the agent uses `defaults.<does>`. |
 | `model` | no | Replaces the profile's model, but only while the agent runs on its own profile. With `-p` naming another profile, it is dropped. |
-| `tools` | no | Text agents only: `standard`, `none`, `freehand` or `code`. |
+| `tools` | no | Text agents only: `standard`, `none`, `freehand`, `code`, or `own` with a `cli` profile. |
 | `ask`, `rounds` | no | Text agents only: profiles and `@agents` that answer first, and how often. See [Ask several models](/askx/council/). |
 | `schema` | no | Text and decision agents. A JSON Schema, written inline or as a path relative to the agent file. See [Structured output](/askx/structured-output/). |
 | `budget` | no | `{tokens, usd}`. May lower the budget of a run, never raise it. |

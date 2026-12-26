@@ -63,7 +63,7 @@ Run against a local test server that returns a fixed reply, it printed `The note
 | `Agent(name)` | calls an agent, as `@AGENT` |
 | `Profile(name)` | the profile, as `-p` |
 | `ModelID(id)` | the model, overriding the profile's, as `--model` |
-| `Tools(mode)` | `standard`, `none`, `freehand` or `code` |
+| `Tools(mode)` | `standard`, `none`, `freehand`, `code`, or `own` for a `cli` profile |
 | `Budget(tokens)` | a token limit, an `int64` |
 | `BudgetUSD(usd)` | a USD limit, a `float64`. It needs prices: `Price`, a price hook or a profile's `price` |
 | `Approve(mode)` | `deny`, `ask` or `bypass` |

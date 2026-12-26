@@ -47,7 +47,7 @@ Prompt text also comes from stdin when it is piped. Nothing else is a flag.
 | `-p NAME` | the profile |
 | `-f PATH` | attach a file (text, image or PDF). Repeatable. `-` is stdin |
 | `-o PATH` | write the answer, or the image or video made, to this file; stdout prints nothing. With no agent or `-p` naming the type, the extension picks image or video |
-| `--tools MODE` | `standard`, `none`, `freehand` or `code`. See [Tools and MCP](/askx/tools/) |
+| `--tools MODE` | `standard`, `none`, `freehand`, `code`, or `own` for a `cli` profile. See [Tools and MCP](/askx/tools/) |
 | `--budget N` | tokens (`200k`, `1m`), USD with a leading `$` (`$0.50`), or `none`. See [Budget and cost](/askx/budget/) |
 | `--approve MODE` | `deny`, `ask` or `bypass`. See [Policy and approval](/askx/policy/) |
 | `--session ID` | continue or start a stored conversation |

@@ -32,7 +32,7 @@ profiles:
 | `key_env` | env var name | The variable that holds the key, or `sec:NAME` for a secret in [sec](#keys-from-sec). A value that looks like a key is refused. |
 | `mcp` | path | Text only. An MCP server config file, such as `~/mcp.json`. |
 | `skills` | list of paths | Text only. Skill directories. |
-| `tools` | `standard`, `none`, `freehand` or `code` | Text only. An agent or a `--tools` flag overrides it. |
+| `tools` | `standard`, `none`, `freehand`, `code`, or `own` with `provider: cli` | Text only. An agent or a `--tools` flag overrides it. |
 | `budget` | `{tokens, usd}` | May lower the budget of a run, never raise it. |
 | `price` | `{in, out, cached}` or `{unit}` | USD per 1M tokens, or per image or second of video. |
 | `cost` | size, such as `5k` | Image and video only: the tokens charged per image or per second. |
@@ -87,7 +87,7 @@ askx decide "is this a receipt?" -f photo.png
 - `key_env: sec:NAME` always takes the key from `sec`, even when a variable of that name is set. `sec:PROJECT@ENV:NAME` takes the one of a project: `key_env: sec:shop@production:OPENAI_API_KEY`.
 - `askx doctor` shows `"key": "sec"` for a profile whose key is there.
 - `sec` shows the output when the call ends. So `--stream` is not live, and Askx cannot ask you in the terminal to approve a tool call: with `approve: ask` the call stops, and `askx session approve` carries it on. Set the variable yourself when you need either.
-- For `askx serve`, start it with the keys it needs: `sec run OPENAI_API_KEY,GEMINI_API_KEY -- askx serve`.
+- For `askx serve`, start it with the keys it needs: `sec run OPENAI_API_KEY,GEMINI_API_KEY -- askx serve`. `sec` shows what a command prints only when it ends, so you do not see the line with the address: it is `http://127.0.0.1:7711`, or what `--addr` says.
 - `ASKX_SEC=off` never looks in `sec`.
 
 `env` on a `cli` or `acp` profile is stored as you give it, in a file that is mode 0600. Keep keys out of it and name them with `key_env`.

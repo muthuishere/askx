@@ -12,7 +12,7 @@ askx -p local  --session demo --tools none "What codeword did I give you? One wo
 ```
 
 - The ID names the conversation, not the profile. The second call above goes to another profile and model, and it receives the first call's messages as they are stored.
-- The system prompt stored when the session began stays. A later `--system`, or an agent's instructions, does not replace it.
+- Each call works under its own instructions: the agent's, `--system`, or Askx's own when it has neither. So `askx @reviewer --session demo "..."` answers as the reviewer and knows what was said before. Before v0.7.3 the instructions of the call that began the session stayed.
 - Each call is its own run with its own [budget](/askx/budget/) and its own [audit](/askx/audit/) record. A session holds the conversation, not the files a call wrote or the commands it ran.
 - An image, video or decision call has no conversation: `--session` with one is exit 2.
 - A name that ends in `.pending` is refused (exit 2), as the file of a waiting run uses it (see the last section).
@@ -67,4 +67,4 @@ askx session decline build REQUEST_ID "not outside this directory"
 
 Both print what a call prints, take `--json`, and end with the exit code of the run they continue. How a run comes to stop, and what each answer does, is on [Policy and approval](/askx/policy/).
 
-Checked on 2026-12-19 with the binary built from this repository against a scripted model endpoint: a session continued on a second profile and model, the system prompt staying, each command above, and the message IDs after an edit. The replies shown are examples.
+Checked on 2026-12-19 with the binary built from this repository against a scripted model endpoint: a session continued on a second profile and model, each command above, and the message IDs after an edit. The replies shown are examples.

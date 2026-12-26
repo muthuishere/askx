@@ -8,7 +8,7 @@ This page lists what Askx does not do and where its checks stop. Each item is st
 ## Not built
 
 - **No background server.** `askx serve` runs in the foreground until SIGINT or SIGTERM. See [Server and MCP](/askx/serve/).
-- **No mode hands a call to an external CLI's own agent.** `--tools` has four values, `standard`, `none`, `freehand` and `code`, and a CLI profile always runs Askx's tools. What a CLI program does on its own is covered under [Tokens and cost](#tokens-and-cost) and [Safety](#safety).
+- **Askx does not control a CLI that uses its own tools.** A CLI profile runs Askx's tools, unless a `provider: cli` profile or its agent says [`tools: own`](/askx/tools/#a-cli-with-its-own-tools). Askx's approval and deny list do not reach such a program. What a CLI program does on its own is covered under [Tokens and cost](#tokens-and-cost) and [Safety](#safety).
 - **No automatic routing.** Askx does not choose an agent or a model for a call. A call names a profile or an agent, or uses the default for its type.
 - **A follow-up does not continue the last conversation.** A call continues one only when you pass `--session NAME`. See [Sessions](/askx/sessions/).
 - **No prices.** Askx ships none, so a USD budget needs a price from a profile's `price`, `default_price`, a price hook or the library's `Price`. A rate of zero is not a price. A USD limit on a profile that nothing prices is exit 3 before any call, even where the provider would report a cost. See [Budget and cost](/askx/budget/).
