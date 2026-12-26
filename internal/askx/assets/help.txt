@@ -319,7 +319,9 @@ SERVE
     GET  /v1/agents   the agents a request can name
     POST /mcp         MCP: one tool per agent, askx_<agent>
   The reply is HTTP 200 with the object of --json, whatever the exit code; the exit code is in it.
-  400 is a body that cannot be read (unknown fields included), 401 a missing or wrong token.
+  400 is a body that cannot be read (unknown fields included), 401 a missing or wrong token. On /mcp
+  400 is also a protocol version that is not served (initialize is answered all the same), and 403
+  the Origin of another site.
   A request is the same call as the command line makes, under the same policy, and may only lower
   what the call would have had: a tools mode or a budget above it is exit 3. It has no field for
   the approval mode, the deny list or the working directory. files are paths inside the directory

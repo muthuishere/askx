@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/muthuishere/askx/internal/askx/testkit"
+	tn "github.com/muthuishere/toolnexus/golang"
 )
 
 // Composition (spec sections 7 and 16.5): a child askx belongs to the run that started it.
@@ -488,6 +489,35 @@ func TestS16_5_Env_StdioMcpServersGetTheContract(t *testing.T) {
 	}
 	if _, ok := servers["remote"].(map[string]any)["env"]; ok {
 		t.Error("a server reached by URL starts no process of ours")
+	}
+}
+
+// ToolNexus also takes a file that is the servers themselves, with no mcpServers around them, and
+// starts a local server whatever url it carries. Those servers belong to the run like the others.
+func TestS16_5_Env_AnMcpFileWithNoWrapperIsReadLikeOneThatHasIt(t *testing.T) {
+	t.Setenv("ASKX_TEST_WORD", "filled")
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	if err := os.WriteFile(path, []byte(`{
+		"bare":  {"command": "srv", "args": ["${ASKX_TEST_WORD}"], "env": {"A": "${ASKX_TEST_WORD}"}},
+		"local": {"type": "local", "command": "srv", "url": "https://example.invalid/mcp"},
+		"far":   {"type": "remote", "command": "srv", "url": "https://example.invalid/mcp"}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := loadMcpExpanded(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withCallEnv(doc, []string{envRunID + "=r1"})
+	cfg, err := tn.ParseMcpConfig(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := cfg["bare"]; strings.Join(b.Command, " ") != "srv filled" || b.Env["A"] != "filled" || b.Env[envRunID] != "r1" {
+		t.Errorf("a server with no wrapper around it: %+v", b)
+	}
+	if cfg["local"].Env[envRunID] != "r1" || cfg["far"].Env[envRunID] != "" {
+		t.Errorf("a server that is started has the run, one that is reached has not: %+v", cfg)
 	}
 }
 
