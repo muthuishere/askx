@@ -225,6 +225,10 @@ func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer
 	if err != nil {
 		return nil, "", fmt.Errorf("acp cwd: %w", err)
 	}
+	turnTimeout := 10 * time.Minute
+	if p.TimeoutMs > 0 {
+		turnTimeout = time.Duration(p.TimeoutMs) * time.Millisecond
+	}
 	reqTimeout := 30 * time.Second
 	if p.TimeoutMs > 0 {
 		reqTimeout = time.Duration(p.TimeoutMs) * time.Millisecond
@@ -237,7 +241,9 @@ func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer
 		Mode:           mode,
 		Model:          acpModel,
 		RequestTimeout: reqTimeout,
-		Stderr:         stderr,
+		// ToolNexus runs this timer over the whole prompt turn, not only a permission wait
+		PermissionTimeout: turnTimeout,
+		Stderr:            stderr,
 	}
 	acp, err := tn.LoadACP(ctx, opts)
 	if err != nil && opts.Mode != "" && acpNoSuchMode(err) {

@@ -30,7 +30,7 @@ FLAGS
   --tools MODE       standard | none | freehand | code
   --budget N         tokens (200k, 1m) or none; a leading $ means USD
   --approve MODE     deny | ask | bypass
-  --session ID       continue or start a stored conversation
+  --session ID       continue or start a stored conversation; each call has its own agent's instructions
   --schema FILE|JSON validate the answer; the parsed value is in data
   --model ID         override the profile's model
   --system TEXT      replace the system prompt

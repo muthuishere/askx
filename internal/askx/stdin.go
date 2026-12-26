@@ -70,10 +70,15 @@ func (w *waitingStdin) start() {
 	select {
 	case <-first:
 	case <-timer.C:
+		select {
+		case <-first: // it came just in time: with both ready, select takes either
+			return
+		default:
+		}
 		if w.leave {
 			w.eof = true
 			pr.Close()
-			fmt.Fprintf(w.stderr, "askx: nothing came on stdin in %s, so the call goes on without it (</dev/null skips this wait)\n", stdinWait)
+			fmt.Fprintf(w.stderr, "askx: nothing came on stdin in %s, so the call goes on without it (-f - waits for it, </dev/null skips this wait)\n", stdinWait)
 			return
 		}
 		fmt.Fprintln(w.stderr, "askx: waiting for stdin to end; if there is no input for this call, run it with </dev/null")

@@ -94,7 +94,11 @@ func reconcile(m sessionMeta, msgs []any) sessionMeta {
 	keep := true
 	for i, msg := range msgs {
 		hs := hashMsg(msg)
-		if keep && i < len(m.IDs) && i < len(m.Hashes) && m.Hashes[i] == hs {
+		same := i < len(m.IDs) && i < len(m.Hashes) && m.Hashes[i] == hs
+		if !same && i == 0 && len(m.IDs) > 1 && len(m.Hashes) > 1 && len(msgs) > 1 && systemMessages(msgs) == 1 {
+			same = m.Hashes[1] == hashMsg(msgs[1]) // the system prompt of another agent, in the same place
+		}
+		if keep && same {
 			out.IDs = append(out.IDs, m.IDs[i])
 		} else {
 			keep = false

@@ -1,7 +1,6 @@
 /bin/
 /dist/
-npm/bin/askx
-npm/bin/askx.exe
+npm/bin/*/
 site/node_modules/
 site/dist/
 site/.astro/

@@ -11,6 +11,36 @@ import (
 // sessionDir is where --session transcripts live, under $ASKX_HOME.
 func sessionDir(h string) string { return filepath.Join(h, "sessions") }
 
+// ownSystemStore gives a call the conversation of a session with the call's own system prompt.
+// ToolNexus takes a stored conversation as it is, with the system prompt of the call that began it,
+// so an agent that joined a session would work under the instructions of another one.
+type ownSystemStore struct {
+	tn.ConversationStore
+	system       string
+	inTranscript bool // the system prompt is the first message; the Anthropic API takes it beside them
+}
+
+func (s *ownSystemStore) Get(id string) ([]any, error) {
+	msgs, err := s.ConversationStore.Get(id)
+	if err != nil || len(msgs) == 0 {
+		return msgs, err
+	}
+	out := make([]any, 0, len(msgs)+1)
+	if s.inTranscript && s.system != "" {
+		out = append(out, map[string]any{"role": "system", "content": s.system})
+	}
+	return append(out, msgs[systemMessages(msgs):]...), nil
+}
+
+// systemMessages counts the system messages a conversation starts with.
+func systemMessages(msgs []any) int {
+	n := 0
+	for n < len(msgs) && (msgField(msgs[n], "role") == "system" || msgField(msgs[n], "role") == "developer") {
+		n++
+	}
+	return n
+}
+
 // sessionCmd manages stored conversations (--session): list, delete, path.
 func sessionCmd(args []string, o IO) int {
 	h := home(o.Env)

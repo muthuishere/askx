@@ -841,6 +841,9 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 			return ExitConfig, model, "session store: " + err.Error()
 		}
 		store = st
+		if r.resume == nil { // a run that continues after an approval is still the same run
+			store = &ownSystemStore{ConversationStore: st, system: wireSystem, inTranscript: b.Style != string(tn.StyleAnthropic)}
+		}
 	}
 
 	var hz tn.Harness
