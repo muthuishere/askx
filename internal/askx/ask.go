@@ -426,7 +426,7 @@ func (r *run) exec(ctx context.Context) {
 	}
 	primary := cfg.Profiles[chain[0]]
 	r.provider = primary.Provider
-	if base := r.toolsBase(primary); o.request && o.tools != "" && toolRank(o.tools) > toolRank(base) {
+	if base := r.toolsBase(primary); o.request && o.tools != "" && raisesTools(o.tools, base) {
 		r.fail(ExitConfig, "tools %s would raise the server's tools mode, which is %s for this call: a request may only lower it", o.tools, base)
 		return
 	}
@@ -697,6 +697,9 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 
 	tools := r.toolsFor(&p)
 	r.tools = tools
+	if b.Own = tools == ToolsOwn; b.Own && p.Provider != "cli" {
+		return ExitConfig, model, fmt.Sprintf("profile %q: tools: %s", name, ownNeedsCLI)
+	}
 
 	token := ""
 	if b.KeyEnv != "" {
@@ -747,6 +750,9 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	}
 	if b.Style == "acp" { // an ACP session always starts in bypass; the record says so (spec section 9)
 		r.recordApprove = "bypass (acp)"
+	}
+	if b.Own { // the program follows its own settings; askx cannot refuse what it does
+		r.recordApprove = "bypass (own tools)"
 	}
 
 	var tk *tn.Toolkit
@@ -1007,7 +1013,8 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	text := rr.Text
 	if r.schema != nil {
 		validJSON, val, verr := r.schema.validate(text)
-		for attempt := 0; verr != nil && attempt < adapterRepairs; attempt++ {
+		// under tools: own a second try would do the whole task again, and pay for it again
+		for attempt := 0; verr != nil && attempt < adapterRepairs && !b.Own; attempt++ {
 			rp := r.schema.repairPrompt(text, verr)
 			var r2 tn.RunResult
 			var rerr error

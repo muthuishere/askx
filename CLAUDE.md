@@ -20,3 +20,5 @@
   A repo with none of them: run `ctx-optimize up` (rebuilds in seconds).</no-local-store>
 </ctx-optimize>
 <!-- ctx-optimize:end -->
+
+Changes, docs, changelog and releases: follow "Working on Askx" in `AGENTS.md`.

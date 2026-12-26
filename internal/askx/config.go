@@ -123,9 +123,10 @@ const (
 	ToolsNone     = "none"
 	ToolsFreehand = "freehand"
 	ToolsCode     = "code"
+	ToolsOwn      = "own" // a cli profile's program uses its own tools; askx gives it none and sees none
 )
 
-var toolModes = []string{ToolsStandard, ToolsNone, ToolsFreehand, ToolsCode}
+var toolModes = []string{ToolsStandard, ToolsNone, ToolsFreehand, ToolsCode, ToolsOwn}
 
 // Approval modes (spec section 9).
 const (
@@ -326,6 +327,9 @@ func (c *Config) validate() error {
 	if c.Tools != "" && !oneOf(c.Tools, toolModes) {
 		return fmt.Errorf("tools: %q is not one of %s", c.Tools, strings.Join(toolModes, ", "))
 	}
+	if c.Tools == ToolsOwn {
+		return fmt.Errorf("tools: own is for one cli profile or agent, not for every call")
+	}
 	if c.Guard != "" && !oneOf(c.Guard, []string{"on", "off"}) {
 		return fmt.Errorf("guard: %q is not on or off", c.Guard)
 	}
@@ -450,6 +454,9 @@ func (c *Config) validateProfile(name string, p *Profile) error {
 	}
 	if p.Tools != "" && !oneOf(p.Tools, toolModes) {
 		return fmt.Errorf("%s.tools: %q is not one of %s", key, p.Tools, strings.Join(toolModes, ", "))
+	}
+	if p.Tools == ToolsOwn && p.Provider != "cli" {
+		return fmt.Errorf("%s.tools: %s", key, ownNeedsCLI)
 	}
 	if !usesCommand(p) && (p.Command != "" || len(p.Args) > 0 || len(p.Env) > 0) {
 		return fmt.Errorf("%s: command, args and env are only for the cli and acp providers", key)

@@ -89,7 +89,7 @@ askx --stream "explain this diff" -f diff.patch          # NDJSON events
 askx --session review "start the review"                 # a stored conversation
 ```
 
-`-f` takes text, images and PDFs, and may be repeated. `--tools standard|none|freehand|code` picks the tools the model gets (`none` is a plain completion).
+`-f` takes text, images and PDFs, and may be repeated. `--tools standard|none|freehand|code` picks the tools the model gets (`none` is a plain completion). A `provider: cli` profile can also say `tools: own`: the program then uses its own tools, such as its web search, outside Askx's policy.
 
 **An agent** is one markdown file in `$ASKX_HOME/agents/` or, in a project, `.askx/agents/`:
 

@@ -55,11 +55,14 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "ver=${TAG#v}" >> "$GITHUB_OUTPUT"
 
+      - name: release notes from CHANGELOG.md
+        run: sh scripts/release-notes.sh "${{ steps.tag.outputs.ver }}" > "$RUNNER_TEMP/notes.md"
+
       - name: build all platforms + publish GitHub Release
         if: github.event_name == 'push'
         uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
         with:
-          args: release --clean
+          args: release --clean --release-notes=${{ runner.temp }}/notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

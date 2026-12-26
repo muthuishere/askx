@@ -180,7 +180,7 @@ does not reach them.
 budget: { tokens: 1m, usd: none }   # per run, shared by the whole agent tree
 approve: deny                       # deny | ask | bypass
 approve_ttl: 1h                     # how long a stopped run waits for an approval
-tools: standard                     # standard | none | freehand | code
+tools: standard                     # standard | none | freehand | code (own: a profile or agent only)
 depth: 3                            # how deep agents may call agents
 audit: { content: false, keep_days: 30 }
 chat: { enabled: false }            # the chat page of askx serve --chat
@@ -257,13 +257,20 @@ Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `s
 | `none` | nothing; the bare model |
 | `freehand` | FreeHand as designed: `bash` and `history` (to prune its own context) and nothing else, with FreeHand's own prompt; no other builtins, no MCP, no skill tool, no media tools |
 | `code` | writes JavaScript that calls the tools |
+| `own` | nothing from askx; the program of a `provider: cli` profile works with its own tools |
 
 Image, video and decision calls ignore `tools`; a text call with `standard` or `code` tools may
 also be given `generate_image` and `generate_video` (section 3). Under `freehand` a profile's
 `mcp` and `skills` and the media tools are not offered: the model reaches what it needs through
 `bash`, and the askx skill is one line in the system prompt that says to run
-`askx help composition` and `askx agent list`. The old `native` mode (an external CLI
-running its own agent, outside askx policy) is removed by default; see section 14.
+`askx help composition` and `askx agent list`.
+
+`own` is for a CLI whose own tools are the point, such as one with web search. It is refused (exit
+3) on any other provider and as the global `tools:`. The program gets the system prompt, the earlier
+conversation and the request in plain words, and what it prints is the answer. It runs exactly once:
+no reply repair and no second try for a schema, since that would do the task again. askx's approval,
+deny list and guard do not reach what the program does; the audit record's `approve` is
+`bypass (own tools)`. A request to `askx serve` cannot ask for it, only step down from it to `none`.
 
 ## 7. Composition
 
@@ -742,7 +749,7 @@ One group per spec section, written against the new surface as it is built.
 | Question | Default to build |
 |---|---|
 | Does `askx serve` get a background mode? | No. Foreground only. |
-| Does an external CLI's own agent ("native" mode) survive? | No. `tools` has four values. CLI profiles always run askx's tools. |
+| Does an external CLI's own agent ("native" mode) survive? | Yes, since 0.7.3, as `tools: own`, and only where a `cli` profile or its agent asks for it (section 6). Otherwise CLI profiles run askx's tools. |
 | Does a follow-up continue the last session? | No. Only with `--session`. |
 | Automatic agent or model routing? | Not built. |
 | `default_price` numbers | Ship none (0), and document that a USD budget needs prices or a hook. |
@@ -966,7 +973,7 @@ askx uninstall                        take the skill and exported agents out of 
 | `-p NAME` | profile |
 | `-f PATH` | attach a file (text, image, PDF); repeatable; `-` is stdin |
 | `-o PATH` | write the answer or the generated file; with no agent or `-p` naming the type, the extension picks image or video (section 3) |
-| `--tools MODE` | `standard` `none` `freehand` `code` |
+| `--tools MODE` | `standard` `none` `freehand` `code` `own` |
 | `--budget N` | tokens (`200k`, `1m`), or USD with a leading `$`, or `none` |
 | `--approve MODE` | `deny` `ask` `bypass` |
 | `--session ID` | continue or start a stored conversation |
@@ -1108,7 +1115,7 @@ the user to run `askx init`. Do not migrate.
 | `budget.usd` | number or `none` | `none` | |
 | `approve` | `deny` `ask` `bypass` | `deny` | |
 | `approve_ttl` | duration | `1h` | |
-| `tools` | `standard` `none` `freehand` `code` | `standard` | |
+| `tools` | `standard` `none` `freehand` `code` | `standard` | `own` only on a `cli` profile or its agent |
 | `depth` | int | `3` | |
 | `guard` | `off` `on` | `off` | `on` needs `defaults.decision` (section 9) |
 | `deny_list` | `on` `off` | `on` | the destructive-command list |

@@ -28,7 +28,7 @@ FLAGS
   -p NAME            profile
   -f PATH            attach a file (text, image, PDF); repeatable; - is stdin
   -o PATH            write the answer, or the image or video made, to this file; stdout prints nothing
-  --tools MODE       standard | none | freehand | code
+  --tools MODE       standard | none | freehand | code | own (a cli profile only)
   --budget N         tokens (200k, 1m) or none; a leading $ means USD
   --approve MODE     deny | ask | bypass
   --session ID       continue or start a stored conversation; each call has its own agent's instructions
@@ -76,6 +76,10 @@ TOOLS
   MCP servers and skills and the askx skill (see COMPOSITION); the model calls one only when the task needs it. none is a plain completion with no tools and no
   skill. freehand is FreeHand as designed: bash and history only (no other builtins, MCP, skill
   tool or media tools; the askx skill is one line in the prompt). code is the code harness.
+  own is for a profile with provider: cli whose program should work with its own tools, such as
+  its web search: it gets the request in plain words, runs once, and what it prints is the answer.
+  askx gives it no tools, and its approval and deny list do not reach what the program does; the
+  audit record says bypass (own tools). Set it on that profile or agent, never for every call.
   standard and code also get generate_image and generate_video when defaults.image or
   defaults.video name a profile it can use (see MEDIA).
   Precedence: flag, then agent, then profile, then askx.yaml.
@@ -147,7 +151,7 @@ AGENTS
     description: Review a diff for bugs     required, one line
     profile: claude             optional; else defaults.<does>
     model: MODEL_ID             optional override of the profile's model
-    tools: none                 optional, text only: standard | none | freehand | code
+    tools: none                 optional, text only: standard | none | freehand | code | own
     schema: {type: object, required: [ok], properties: {ok: {type: boolean}}}   inline or a path
     budget: {tokens: 50k}       may lower the run's budget, never raise it
     ---

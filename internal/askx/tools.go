@@ -45,4 +45,6 @@ func harnessFor(mode, dir string, hooks *tn.Hooks, envPrefix []string) (tn.Harne
 }
 
 // toolkitOn says whether a tools mode gives the model a toolkit at all.
-func toolkitOn(mode string) bool { return mode != ToolsNone }
+func toolkitOn(mode string) bool { return mode != ToolsNone && mode != ToolsOwn }
+
+const ownNeedsCLI = "own is only for a profile with provider: cli, whose program has tools of its own"

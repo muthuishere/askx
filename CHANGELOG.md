@@ -1,0 +1,52 @@
+# Changelog
+
+What changed for people who use Askx, newest first. The section of a version is also its GitHub
+release notes, and a release without one is refused. Versions before 0.7.0 are on the
+[releases page](https://github.com/muthuishere/askx/releases).
+
+## Unreleased
+
+**New**
+- **A chat page (early).** Talk to your agents from a browser: `askx config set chat.enabled true`, then `askx serve --chat`. It is off until you turn it on. It takes no attachments yet, and has not been tried in Safari or on a phone.
+- **`tools: own`** for a `provider: cli` profile or its agent: the program uses its own tools, such as its web search. Askx's approval and deny list do not reach what the program does.
+- `files` in a result also lists what a run's commands made, and `files_unsure` lists what something else may have made.
+- `askx doctor` reports an MCP file that a call would refuse.
+
+**Changed**
+- In a session, each call now works under its own agent's instructions, not those of the agent that began it. Pass `--system` on every call that needs it.
+- `askx serve` refuses a request to `/mcp` from a foreign origin, or with a protocol version it does not serve.
+
+**Fixed**
+- A call to an ACP agent is no longer stopped after 30 seconds with "turn hung waiting on session/request_permission". It gets the profile's `timeout`, or 10 minutes.
+- An MCP file without an `mcpServers` key gets the variables of the run.
+- Input that arrives on stdin at the last moment is no longer dropped.
+- The npm package keeps one program per system, so a folder shared with a container or another machine works.
+
+## 0.7.2 - 2026-12-25
+
+`askx init` can be run as often as you like: with nothing new it changes no file, and it repairs what it can.
+
+**Fixed**
+- `askx decide` works right after `askx init` finds only Claude Code or Codex.
+- A default that names a deleted profile no longer stops init and every call.
+- After a first run that found nothing, init moves off the starter profile once a model answers.
+- One broken agent file no longer keeps the skill and your other agents out of your coding agents.
+- Several askx commands that edit the config at once no longer fail or undo each other.
+- A `--session` conversation can no longer be read as empty or damaged while a failed call is putting it back.
+
+There is no 0.7.1 release: its checks found the session bug, and everything meant for it is in 0.7.2.
+
+## 0.7.0 - 2026-12-25
+
+**New**
+- Debates: `askx "Postgres or SQLite here?" --ask claude-cli,codex-cli --rounds 2`.
+- Ready-made agents: `askx agent add review`, `debug`, `plan` or `council`.
+- An agent you add or remove is updated in your coding agents by itself, once `askx init` has set them up.
+- In Go: `askx.Council`.
+
+**Changed**
+- `askx install` is gone. `askx init` does its job.
+
+**Fixed**
+- OpenCode now gets the Askx skill.
+- `askx init --help` prints help.
