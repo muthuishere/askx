@@ -66,13 +66,15 @@ type chatTurn struct {
 	Priced  bool            `json:"priced"`
 	Ms      int64           `json:"ms"`
 
-	Branched   bool   `json:"branched,omitempty"` // copied from another conversation, which counts its cost
-	By         string `json:"by,omitempty"`       // the agent or profile that answers
-	Kind       string `json:"kind,omitempty"`     // agent | profile
-	Alone      bool   `json:"alone,omitempty"`    // it keeps no memory: it saw this message only
-	Makes      string `json:"makes,omitempty"`    // image | video: a direct generation, not an answer
-	From       int    `json:"from"`               // how many turns the session had before this one
-	Remembered bool   `json:"remembered"`         // the session holds this turn
+	Branched   bool     `json:"branched,omitempty"`    // copied from another conversation, which counts its cost
+	By         string   `json:"by,omitempty"`          // the agent or profile that answers
+	Kind       string   `json:"kind,omitempty"`        // agent | profile
+	Alone      bool     `json:"alone,omitempty"`       // it keeps no memory: it saw this message only
+	Makes      string   `json:"makes,omitempty"`       // image | video: a direct generation, not an answer
+	Runs       runsOn   `json:"runs"`                  // what answered it
+	MemberRuns []runsOn `json:"member_runs,omitempty"` // and the members of its council, in order
+	From       int      `json:"from"`                  // how many turns the session had before this one
+	Remembered bool     `json:"remembered"`            // the session holds this turn
 	stopping   bool
 }
 
@@ -84,6 +86,7 @@ type chatRecord struct {
 	Title   string      `json:"title"`
 	Kind    string      `json:"kind"` // agent | profile: who answers the next message
 	Agent   string      `json:"agent"`
+	Runs    runsOn      `json:"runs"`
 	Created time.Time   `json:"created"`
 	Updated time.Time   `json:"updated"`
 	Seq     int64       `json:"seq"`   // grows with every change

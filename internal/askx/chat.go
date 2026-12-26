@@ -92,6 +92,11 @@ func newChat(s *server, origins originList) (*chatServer, error) {
 		}
 	}
 	for id, r := range loadChats(s.home, s.stderr) {
+		if r.Runs.Name == "" { // from before askx kept it: what its agent runs on now, for the next message
+			if t, err := s.chatTargetFor(r.Kind, r.Agent); err == nil {
+				r.Runs = t.runs
+			}
+		}
 		c.convs[id] = &chatConv{rec: r}
 	}
 	c.shell, err = chatShell()
@@ -106,9 +111,10 @@ func chatShell() (map[string]shellFile, error) {
 		return nil, err
 	}
 	types := map[string]string{".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-		".webmanifest": "application/manifest+json", ".png": "image/png"}
+		".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml"}
 	out := map[string]shellFile{}
 	sum := sha256.New()
+	var logos []string
 	for _, e := range ents {
 		b, err := chatWeb.ReadFile("chatweb/" + e.Name())
 		if err != nil {
@@ -116,9 +122,12 @@ func chatShell() (map[string]shellFile, error) {
 		}
 		sum.Write(b)
 		out[e.Name()] = shellFile{b, types[filepath.Ext(e.Name())]}
+		if strings.HasPrefix(e.Name(), "logo-") {
+			logos = append(logos, "/chat/"+e.Name())
+		}
 	}
 	sw := out["sw.js"]
-	sw.data = []byte(strings.ReplaceAll(string(sw.data), "ASKX_SHELL_VERSION", hex.EncodeToString(sum.Sum(nil)[:8])))
+	sw.data = []byte(strings.NewReplacer("ASKX_SHELL_VERSION", hex.EncodeToString(sum.Sum(nil)[:8]), "ASKX_SHELL_LOGOS", strings.Join(logos, "', '")).Replace(string(sw.data)))
 	out["sw.js"] = sw
 	return out, nil
 }
@@ -201,6 +210,9 @@ func (c *chatServer) handleShell(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", f.mime)
 	w.Header().Set("Cache-Control", "no-cache")
+	if strings.HasPrefix(r.PathValue("file"), "logo-") { // the page draws them again and again
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+	}
 	w.Write(f.data)
 }
 
@@ -286,6 +298,8 @@ type chatChoice struct {
 	Warn        bool   `json:"warn"`
 	Project     bool   `json:"project"`
 	Default     bool   `json:"default"`
+
+	Runs *runsView `json:"runs,omitempty"`
 }
 
 func (c *chatServer) handleState(w http.ResponseWriter, _ *http.Request) {
@@ -301,7 +315,7 @@ func (c *chatServer) handleState(w http.ResponseWriter, _ *http.Request) {
 			continue
 		}
 		t := c.s.chatTarget(cfg, e.Agent, "")
-		out = append(out, chatChoice{Kind: "agent", Name: e.Name, Does: e.Agent.Does, Description: e.Agent.Description, Label: t.label, Warn: t.warn, Project: e.Source == agentProject})
+		out = append(out, chatChoice{Kind: "agent", Name: e.Name, Does: e.Agent.Does, Description: e.Agent.Description, Label: t.label, Warn: t.warn, Project: e.Source == agentProject, Runs: t.runs.view()})
 	}
 	for _, n := range cfg.names() {
 		p := cfg.Profiles[n]
@@ -309,7 +323,7 @@ func (c *chatServer) handleState(w http.ResponseWriter, _ *http.Request) {
 			continue
 		}
 		t := c.s.chatTarget(cfg, nil, n)
-		out = append(out, chatChoice{Kind: "profile", Name: n, Does: p.Does, Label: t.label, Warn: t.warn, Default: cfg.Defaults.Text == n,
+		out = append(out, chatChoice{Kind: "profile", Name: n, Does: p.Does, Label: t.label, Warn: t.warn, Default: cfg.Defaults.Text == n, Runs: t.runs.view(),
 			Description: firstNonEmpty(p.Description, strings.Trim(p.Provider+", "+p.Model, ", "))})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "folder": c.folder, "version": Version, "choices": out, "image": cfg.Defaults.Image})
@@ -577,6 +591,7 @@ type chatRow struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
 	Agent   string    `json:"agent"`
+	Runs    *runsView `json:"runs,omitempty"`
 	Updated time.Time `json:"updated"`
 	State   string    `json:"state"`
 }
@@ -592,7 +607,7 @@ func (c *chatServer) rows() []chatRow {
 	rows := make([]chatRow, 0, len(convs))
 	for _, v := range convs {
 		v.mu.Lock()
-		row := chatRow{ID: v.rec.ID, Title: v.rec.Title, Agent: v.rec.Agent, Updated: v.rec.Updated}
+		row := chatRow{ID: v.rec.ID, Title: v.rec.Title, Agent: v.rec.Agent, Updated: v.rec.Updated, Runs: v.rec.Runs.view()}
 		if t := v.rec.last(); t != nil {
 			row.State = t.State
 		}
@@ -616,6 +631,7 @@ type chatView struct {
 	Title     string     `json:"title"`
 	Kind      string     `json:"kind"`
 	Agent     string     `json:"agent"`
+	Runs      *runsView  `json:"runs,omitempty"`
 	All       bool       `json:"all"` // turns is all of them, not only what changed
 	Turns     []turnView `json:"turns"`
 	Tokens    int64      `json:"tokens"`
@@ -637,6 +653,7 @@ type turnView struct {
 	Changed   []string      `json:"changed,omitempty"`
 	Council   []councilView `json:"council,omitempty"`
 	Profile   string        `json:"profile"`
+	Runs      *runsView     `json:"runs,omitempty"`
 	By        string        `json:"by"`
 	Kind      string        `json:"kind"`
 	Alone     bool          `json:"alone"`
@@ -669,6 +686,7 @@ type askView struct {
 type councilView struct {
 	Member string             `json:"member"`
 	Model  string             `json:"model"`
+	Runs   *runsView          `json:"runs,omitempty"`
 	Error  string             `json:"error,omitempty"`
 	Turns  [][]chatmd.Segment `json:"turns"`
 }
@@ -682,7 +700,7 @@ func (v *chatConv) view(h string, after int64, first bool) *chatView {
 	if after == r.Seq && !first {
 		return nil
 	}
-	out := &chatView{ID: r.ID, Seq: r.Seq, Title: r.Title, Kind: r.Kind, Agent: r.Agent, Turns: []turnView{}}
+	out := &chatView{ID: r.ID, Seq: r.Seq, Title: r.Title, Kind: r.Kind, Agent: r.Agent, Runs: r.Runs.view(), Turns: []turnView{}}
 	out.All = after <= 0 || after > r.Seq || after < r.Reset
 	for _, t := range r.Turns {
 		if !t.Branched {
@@ -700,7 +718,7 @@ func (v *chatConv) view(h string, after int64, first bool) *chatView {
 
 func (t *chatTurn) view(h, id string) turnView {
 	o := turnView{ID: t.ID, Text: t.Text, Image: t.Image, State: t.State, Stopping: t.stopping, Error: t.Error, AskHint: t.AskHint,
-		Changed: t.Changed, Profile: t.Profile, By: t.By, Kind: t.Kind, Alone: t.Alone, Makes: t.Makes, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
+		Changed: t.Changed, Profile: t.Profile, Runs: t.Runs.view(), By: t.By, Kind: t.Kind, Alone: t.Alone, Makes: t.Makes, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
 		Forgotten: !t.Remembered && t.State != turnWorking && t.State != turnWaiting}
 	for _, l := range t.Legs {
 		lv := legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(l.Text), Text: l.Text, More: l.More}
@@ -709,8 +727,11 @@ func (t *chatTurn) view(h, id string) turnView {
 		}
 		o.Legs = append(o.Legs, lv)
 	}
-	for _, m := range t.Council {
+	for i, m := range t.Council {
 		cv := councilView{Member: m.Member, Model: m.Model, Error: m.Error}
+		if i < len(t.MemberRuns) {
+			cv.Runs = t.MemberRuns[i].view()
+		}
 		for _, s := range m.Turns {
 			cv.Turns = append(cv.Turns, chatmd.Render(s))
 		}

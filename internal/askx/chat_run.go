@@ -52,6 +52,7 @@ type chatTarget struct {
 	label   string // how it behaves, in words
 	warn    bool   // it can act without asking
 	asks    bool   // it would ask under approve: ask
+	runs    runsOn // what its first profile runs on
 }
 
 // alone says that it sees one message at a time and remembers none.
@@ -73,8 +74,11 @@ func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 	}
 	first := cfg.Profiles[chain[0]]
 	if first.Does == DoesImage || first.Does == DoesVideo {
-		return makesTarget(first)
+		t := makesTarget(first)
+		t.runs = runsOf(first, s.env)
+		return t
 	}
+	t.runs = runsOf(first, s.env)
 	t.claude = backendOf(first, nil).Style == "anthropic"
 	for _, n := range chain {
 		if backendOf(cfg.Profiles[n], nil).Style == "cli" { // it answers in one piece and refuses a stream
@@ -213,14 +217,14 @@ func (c *chatServer) send(v *chatConv, text string, image bool, kind, who string
 	if err != nil {
 		return err
 	}
-	wasKind, was := v.rec.Kind, v.rec.Agent
+	wasKind, was, wasRuns := v.rec.Kind, v.rec.Agent, v.rec.Runs
 	if !tg.alone() && !image {
-		v.rec.Kind, v.rec.Agent = kind, who
+		v.rec.Kind, v.rec.Agent, v.rec.Runs = kind, who, tg.runs
 	}
 	v.rec.NextID++
-	t := &chatTurn{By: who, Kind: kind, Alone: tg.alone(), Makes: tg.makes, From: sessionTurns(c.s.home, v.rec.session()), ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Image: image, State: turnWorking, Legs: []chatLeg{{}}}
+	t := &chatTurn{By: who, Kind: kind, Alone: tg.alone(), Makes: tg.makes, Runs: tg.runs, From: sessionTurns(c.s.home, v.rec.session()), ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Image: image, State: turnWorking, Legs: []chatLeg{{}}}
 	if image {
-		t.Makes = DoesImage
+		t.Makes, t.Runs = DoesImage, runsOn{} // the image profile answers, not the agent: known when it has
 	}
 	v.rec.Turns = append(v.rec.Turns, t)
 	err = c.launch(v, t, func(ctx context.Context) *Result {
@@ -231,7 +235,7 @@ func (c *chatServer) send(v *chatConv, text string, image bool, kind, who string
 	})
 	if err != nil {
 		v.rec.Turns = v.rec.Turns[:len(v.rec.Turns)-1]
-		v.rec.Kind, v.rec.Agent = wasKind, was
+		v.rec.Kind, v.rec.Agent, v.rec.Runs = wasKind, was, wasRuns
 	}
 	return err
 }
@@ -467,14 +471,16 @@ func (c *chatServer) branch(v *chatConv, turn int) (string, error) {
 	if t := v.rec.Turns[at]; !t.Alone && !t.Image {
 		kind, name = t.Kind, t.By
 	}
-	if tg, err := c.s.chatTargetFor(kind, name); err != nil {
+	tg, err := c.s.chatTargetFor(kind, name)
+	if err != nil {
 		return "", err
-	} else if tg.alone() {
+	}
+	if tg.alone() {
 		return "", fmt.Errorf("%s remembers nothing, so there is nothing to go on from", name)
 	}
 	now := time.Now().UTC()
 	title := chatTitle("Branch: " + strings.TrimPrefix(v.rec.Title, "Branch: "))
-	n := &chatRecord{Version: 1, ID: newID(), Title: title, Kind: kind, Agent: name, Created: now, Updated: now, Seq: 1, NextID: v.rec.NextID}
+	n := &chatRecord{Version: 1, ID: newID(), Title: title, Kind: kind, Agent: name, Runs: tg.runs, Created: now, Updated: now, Seq: 1, NextID: v.rec.NextID}
 	b, err := json.Marshal(v.rec.Turns[:at+1])
 	if err == nil {
 		err = json.Unmarshal(b, &n.Turns)
@@ -642,7 +648,13 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 	l.Files, l.More = append(l.Files, files...), more
 	t.Changed = dedupe(append(t.Changed, outsideMedia(h, res.Files)...))
 	if len(res.Council) > 0 {
-		t.Council = res.Council
+		t.Council, t.MemberRuns = res.Council, nil
+		for _, m := range res.Council {
+			t.MemberRuns = append(t.MemberRuns, m.runs)
+		}
+	}
+	if res.runs.Name != "" { // the profile that answered, which a fallback may have changed
+		t.Runs = res.runs
 	}
 	t.Profile, t.Model = firstNonEmpty(res.Profile, t.Profile), firstNonEmpty(res.Model, t.Model)
 	t.Usage.In += res.Usage.In

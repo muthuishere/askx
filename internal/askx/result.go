@@ -108,6 +108,8 @@ type Result struct {
 	// record. It is not part of the printed object.
 	FallbackAttempts []FallbackAttempt `json:"-"`
 
+	runs runsOn // what the profile that answered runs on, for the chat page
+
 	handedOver bool // sec started this command again and that run gave the answer (sec.go)
 }
 

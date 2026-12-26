@@ -686,7 +686,7 @@ func (r *run) resetAttempt() {
 func (r *run) attempt(ctx context.Context, name string, primary bool) (code int, model, msg string) {
 	o, cfg, res := r.o, r.cfg, r.res
 	p := *cfg.Profiles[name]
-	res.Profile = name
+	res.Profile, res.runs = name, runsOf(&p, r.lookup)
 	r.provider = p.Provider
 	b := backendOf(&p, r.lookup)
 	if m := r.modelFor(name, primary); m != "" {

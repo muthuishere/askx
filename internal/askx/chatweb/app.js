@@ -84,6 +84,13 @@ function take(v) {
 }
 const keepNode = v => ({v, node: null, old: S.turns.get(v.id)});
 
+// ---- what an agent runs on
+
+// The server says which product it is and which logo there is for it. The name is always there in
+// words, so the picture says nothing to a screen reader. One file is for a light page, one for a dark.
+const logo = r => el('span', {class: 'logo', 'aria-hidden': 'true'}, ['light', 'dark'].map(t => el('img', {class: 'on-' + t, src: 'logo-' + r.logo + '-' + t + '.svg', alt: '', width: '18', height: '18'})));
+const named = (r, name) => [r ? logo(r) : null, el('span', {class: 'nm'}, name), r && r.name.toLowerCase() !== name.toLowerCase() ? el('span', {class: 'on'}, r.name) : null];
+
 // ---- an answer
 
 // html is markdown that askx rendered: no raw HTML, no image, and only http, https and mailto links.
@@ -130,14 +137,14 @@ function stepsBox(steps, key, open) {
 function councilBox(members, open) {
   return el('details', {class: 'steps', 'data-key': 'council', open: open.has('council')},
     el('summary', {}, members.length + ' models answered first'),
-    members.map(m => el('div', {class: 'who2'}, el('h4', {}, m.member + (m.model && m.model !== m.member ? ' · ' + m.model : '')),
+    members.map(m => el('div', {class: 'who2'}, el('h4', {class: 'by'}, named(m.runs, m.member + (m.model && m.model !== m.member ? ' · ' + m.model : ''))),
       (m.turns || []).map((t, i) => [m.turns.length > 1 ? el('p', {class: 'note1'}, 'Round ' + (i + 1)) : null, segments(t)]),
       m.error ? el('p', {class: 'err'}, 'It did not finish: ' + m.error) : null)));
 }
 
 const TITLES = {failed: 'The run failed', denied: 'Your rules did not allow this', limit: 'A limit stopped this run', stopped: 'You stopped this run', interrupted: 'Askx was stopped during this run'};
 function meta(t) {
-  const bits = t.image ? [] : [t.by];
+  const bits = [];
   if (t.tokens) bits.push((t.estimated ? 'about ' : '') + t.tokens.toLocaleString('en') + ' tokens');
   if (t.priced) bits.push('$' + money(t.usd)); else if (t.makes && t.state === 'done') bits.push('cost not known');
   if (t.ms) bits.push(took(t.ms));
@@ -226,7 +233,8 @@ function filesBox(t, l, open) {
 }
 
 function answerNode(t, open, isLast) {
-  const d = el('div', {class: 'ans'});
+  const d = el('div', {class: 'ans'}), by = t.image ? t.profile : t.by;
+  if (by) d.append(el('p', {class: 'by'}, named(t.runs, by)));
   if (t.council) d.append(councilBox(t.council, open));
   t.legs.forEach((l, i) => {
     if (l.note) d.append(el('p', {class: 'meta'}, l.note));
@@ -268,7 +276,7 @@ function drawList() {
     if (x.length) box.append(el('h2', {}, name), ...x.map(c => {
       const s = NAMES[c.state];
       return el('button', {class: 'row', type: 'button', 'data-id': c.id, 'aria-current': String(c.id === S.id), onclick: () => go(c.id)},
-        el('span', {class: 't'}, c.title), el('span', {class: 'w'}, when(c.updated)), el('span', {class: 'a'}, c.agent), s ? el('span', {class: 'st ' + s[0]}, s[1]) : el('span'));
+        el('span', {class: 't'}, c.title), el('span', {class: 'w'}, when(c.updated)), el('span', {class: 'a by'}, named(c.runs, c.agent)), s ? el('span', {class: 'st ' + s[0]}, s[1]) : el('span'));
     }));
   }
   if (focus) { const b = box.querySelector('[data-id="' + focus + '"]'); if (b) b.focus() }
@@ -276,7 +284,7 @@ function drawList() {
 setInterval(() => { if (!$('.app').hidden) drawList() }, 60000);
 
 const opt = (a, on) => el('button', {class: 'opt', type: 'button', 'aria-pressed': String(S.id ? S.next ? a === S.next : S.chat && a.kind === S.chat.kind && a.name === S.chat.agent : a === S.pick), onclick: () => on(a)},
-  el('b', {}, a.name), a.description ? el('span', {}, a.description) : null, el('span', {class: 'b' + (a.warn ? ' warn' : '')}, a.label + (a.project ? ' · from this project' : '')));
+  el('b', {class: 'by'}, named(a.runs, a.name)), a.description ? el('span', {}, a.description) : null, el('span', {class: 'b' + (a.warn ? ' warn' : '')}, a.label + (a.project ? ' · from this project' : '')));
 
 function drawFirst() {
   const cs = S.state.choices, agents = [...cs.filter(c => c.kind === 'agent' && c.does === 'text'), ...cs.filter(c => c.kind === 'agent' && c.does !== 'text')], few = [...new Set([...(S.pick && S.pick.kind === 'profile' ? [S.pick] : []), ...agents, ...(agents.length < 3 ? cs.slice(0, 3) : [])])];
@@ -335,8 +343,10 @@ const redraw = bottom => S.id ? S.chat && drawChat(bottom) : drawFirst();
 function controls() {
   const s = S.id ? turnState() : '', b = $('#send'), t = $('#msg'), text = t.value.trim(), command = /^\/[^/]/.test(text) || text === '/';
   const who = S.id ? S.next ? S.next.name : S.chat && S.chat.agent : S.pick && S.pick.name;
-  $('#whob').hidden = !who; $('#whob span').textContent = who || ''; $('#whob').setAttribute('aria-label', 'Answers: ' + who + '. Choose another agent');
-  const c = S.id && !S.next ? S.chat && choice(S.chat.kind, S.chat.agent) : S.next || S.pick, makes = c && c.does !== 'text' && c.does;
+  $('#whob').hidden = !who; const c = S.id && !S.next ? S.chat && choice(S.chat.kind, S.chat.agent) : S.next || S.pick, on = c ? c.runs : S.id && S.chat && S.chat.runs, face = who + ' ' + JSON.stringify(on || '');
+  if ($('#whob').dataset.face !== face) { $('#whob').dataset.face = face; $('#whob').replaceChildren(el('span', {class: 'by'}, named(on, who || ''))) }
+  $('#whob').setAttribute('aria-label', 'Answers: ' + who + (on && on.name !== who ? ', on ' + on.name : '') + '. Choose another agent');
+  const makes = c && c.does !== 'text' && c.does;
   t.placeholder = !who ? 'Message' : makes ? 'Describe the ' + makes + ' for ' + who : 'Message ' + who;
   const stop = s === 'working' && !command;
   b.textContent = stop ? 'Stop' : 'Send';
@@ -377,6 +387,11 @@ async function branch(turn) {
   try { go((await api('chats/' + S.id + '/branch', {turn})).id); if (wide()) $('#msg').focus(); return true } catch (f) { flash(f.message); return false }
 }
 const CMDS = [['new', '', 'Start a new conversation'], ['agent', '', 'Choose who answers next in this conversation'], ['branch', '', 'Go on in a copy of this conversation'], ['copy', '', 'Copy this conversation as Markdown'], ['image', 'DESCRIPTION', 'Make an image with your image profile'], ['undo', '', 'Remove the last message and its answer'], ['rename', 'TITLE', 'Rename this conversation'], ['cost', '', 'Show what this conversation has used'], ['help', '', 'List the commands']];
+// the two commands that are about somebody show who that is now
+function slashWho(k) {
+  const c = k === 'image' ? S.state.image && choice('profile', S.state.image) : k === 'agent' && (S.next || S.id && S.chat && choice(S.chat.kind, S.chat.agent) || !S.id && S.pick);
+  return c ? el('span', {class: 'by'}, named(c.runs, c.name)) : null;
+}
 let hi = 0;
 async function run(v) {
   const m = /^\/(\S*)\s*([\s\S]*)$/.exec(v), k = m[1], a = m[2].trim();
@@ -402,7 +417,7 @@ function slash() {
   const v = $('#msg').value, b = $('#slash'), x = /^\/[a-z-]*$/.test(v) ? CMDS.filter(c => c[0].startsWith(v.slice(1))) : [];
   hi = Math.min(hi, Math.max(x.length - 1, 0)); b.hidden = !x.length;
   $('#msg').setAttribute('aria-expanded', String(!!x.length));
-  b.replaceChildren(...x.map((c, i) => el('div', {role: 'option', id: 'o' + i, 'aria-selected': String(i === hi), onmousedown: e => { e.preventDefault(); choose(c) }}, el('b', {}, '/' + c[0] + (c[1] ? ' ' + c[1] : '')), el('span', {}, c[2]))));
+  b.replaceChildren(...x.map((c, i) => el('div', {role: 'option', id: 'o' + i, 'aria-selected': String(i === hi), onmousedown: e => { e.preventDefault(); choose(c) }}, el('b', {}, '/' + c[0] + (c[1] ? ' ' + c[1] : '')), el('span', {}, c[2], slashWho(c[0])))));
   if (x.length) { $('#msg').setAttribute('aria-activedescendant', 'o' + hi); b.children[hi].scrollIntoView({block: 'nearest'}) } else $('#msg').removeAttribute('aria-activedescendant');
   return x;
 }
@@ -420,7 +435,7 @@ function drawPick() {
   const q = $('#aq').value.toLowerCase(), b = $('.db');
   b.replaceChildren();
   for (const [k, h, text] of [['agent', 'Agents', true], ['agent', 'Agents that make images and videos'], ['profile', 'Profiles', true], ['profile', 'Profiles that make images and videos']]) {
-    const x = S.state.choices.filter(a => a.kind === k && (a.does === 'text') === !!text && (a.name + ' ' + a.description).toLowerCase().includes(q));
+    const x = S.state.choices.filter(a => a.kind === k && (a.does === 'text') === !!text && (a.name + ' ' + a.description + ' ' + (a.runs ? a.runs.name : '')).toLowerCase().includes(q));
     if (x.length) b.append(el('h3', {}, h), ...x.map(a => opt(a, y => { $('dialog').close(); if (S.id) { S.next = S.chat && y.kind === S.chat.kind && y.name === S.chat.agent ? null : y; redraw(true) } else { S.pick = y; show('chat'); drawFirst() } if (wide()) $('#msg').focus() })));
   }
   if (!b.children.length) b.append(el('p', {class: 'none'}, 'No agent matches.'));

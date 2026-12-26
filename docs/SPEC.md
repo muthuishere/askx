@@ -1502,6 +1502,12 @@ offered.
   Decision agents are not offered.
 - **Branching** copies the turns up to an answer, their files and the askx session up to there into
   a new conversation, which whoever gave that answer goes on with.
+- **What an agent runs on.** Next to an agent the page shows the product and, where the owner of the mark
+  allows it, its logo. The server reads it from the profile: the provider when it names one program, for
+  `cli` and `acp` the last part of `command`, for an API the host of `url`. Speaking OpenAI's API does not
+  make it OpenAI. Names and models are not looked at. The rest gets one icon with the command, the host,
+  "Local server" or "Unknown". An answer keeps that of the profile that gave it, also after a fallback.
+  Sources and terms: `internal/askx/chat_logos.md`.
 - **Images and videos.** A message to an image or video agent or profile, and `/image`, is the direct
   call of section 3 with the same budget and audit. The server names the file.
 - **Files.** An answer shows `files`; `files_unsure` is behind a closed line. A file is served by an

@@ -2,7 +2,7 @@
 // Keeps the files of the page, by name, so that it opens without a connection. It answers for nothing
 // else: a request to /chat/api/, or one that is not a GET, never passes through here.
 const CACHE = 'askx-shell-ASKX_SHELL_VERSION';
-const FILES = ['/chat/', '/chat/app.css', '/chat/app.js', '/chat/manifest.webmanifest', '/chat/icon-192.png', '/chat/icon-512.png'];
+const FILES = ['/chat/', '/chat/app.css', '/chat/app.js', '/chat/manifest.webmanifest', '/chat/icon-192.png', '/chat/icon-512.png', 'ASKX_SHELL_LOGOS'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE)
   .then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())));
