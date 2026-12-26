@@ -125,6 +125,9 @@ func TestRuns_LettersOfKnownProducts(t *testing.T) {
 			t.Errorf("%s is not in chat_logos.md", name)
 		}
 	}
+	if !strings.Contains(string(css), "color:hsl(var(--h) 45% var(--tf))!important") {
+		t.Error("a list the tile stands in can give it another colour than was checked")
+	}
 	if len(letters) != len(runsTiles) || !strings.Contains(string(css), "--tb:88%;--tf:24%") || !strings.Contains(string(css), "--tb:27%;--tf:88%") {
 		t.Errorf("%d of %d tiles are used, or the shades are others than were checked", len(letters), len(runsTiles))
 	}
