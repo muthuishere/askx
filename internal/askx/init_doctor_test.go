@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/muthuishere/askx/internal/askx/testkit"
 	"gopkg.in/yaml.v3"
 )
 
@@ -199,6 +200,35 @@ profiles:
 	for _, c := range rep.Checks {
 		if c.OK || len(c.Problems) == 0 || c.Fix == "" {
 			t.Fatalf("each failed check names the problem and a fix: %+v", c)
+		}
+	}
+}
+
+// A call refuses an MCP file it cannot read, so doctor must not call its profile healthy.
+func TestS16_0_Doctor_AnMcpFileACallWouldRefuseIsAProblem(t *testing.T) {
+	for _, c := range []struct {
+		name, file string
+		healthy    bool
+	}{
+		{"servers", `{"mcpServers":{"demo":{"command":"no-such-server","args":["x"]},"web":{"url":"http://127.0.0.1:1/mcp"}}}`, true},
+		{"not JSON", `{"mcpServers": {`, false},
+		{"a command that is not one", `{"mcpServers":{"demo":{"command":["node", 7]}}}`, false},
+	} {
+		e := newEnv(t)
+		e.mock("m", testkit.OpenAI, say("never"))
+		e.writeFile("mcp.json", c.file)
+		if o := e.run("", "config", "set", "profiles.m.mcp", e.path("mcp.json")); o.code != ExitOK {
+			t.Fatalf("%+v", o)
+		}
+		o := e.run("", "doctor")
+		if strings.Contains(o.stdout, "mcp config") == c.healthy || !c.healthy && o.code != ExitConfig {
+			t.Errorf("%s: %+v", c.name, o)
+		}
+		if c.healthy {
+			continue
+		}
+		if o := e.run("", "-p", "m", "hi"); o.code != ExitConfig {
+			t.Errorf("%s: a call refuses the same file: %+v", c.name, o)
 		}
 	}
 }

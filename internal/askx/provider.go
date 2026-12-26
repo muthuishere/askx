@@ -126,6 +126,7 @@ type backend struct {
 	Stdin     *bool             `json:"stdin,omitempty"`   // cli adapter: send the prompt on stdin
 	Env       map[string]string `json:"env,omitempty"`
 	TimeoutMs int               `json:"timeout_ms,omitempty"`
+	Own       bool              `json:"own,omitempty"` // cli adapter: tools: own
 }
 
 func isAdapterStyle(style string) bool {

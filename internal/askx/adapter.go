@@ -225,6 +225,10 @@ func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer
 	if err != nil {
 		return nil, "", fmt.Errorf("acp cwd: %w", err)
 	}
+	turnTimeout := 10 * time.Minute
+	if p.TimeoutMs > 0 {
+		turnTimeout = time.Duration(p.TimeoutMs) * time.Millisecond
+	}
 	reqTimeout := 30 * time.Second
 	if p.TimeoutMs > 0 {
 		reqTimeout = time.Duration(p.TimeoutMs) * time.Millisecond
@@ -237,7 +241,9 @@ func buildACPClient(ctx context.Context, p backend, cwd string, stderr io.Writer
 		Mode:           mode,
 		Model:          acpModel,
 		RequestTimeout: reqTimeout,
-		Stderr:         stderr,
+		// ToolNexus runs this timer over the whole prompt turn, not only a permission wait
+		PermissionTimeout: turnTimeout,
+		Stderr:            stderr,
 	}
 	acp, err := tn.LoadACP(ctx, opts)
 	if err != nil && opts.Mode != "" && acpNoSuchMode(err) {
@@ -274,6 +280,7 @@ type cliAdapter struct {
 	images  string          // how the CLI is given a file: codex (-i), claude (its Read tool); empty: not at all
 	note    string          // said after the prompt, when files go with it
 	ctx     context.Context // the call's context, when it has one: cancelling it stops the CLI
+	own     bool            // tools: own: the program is asked in plain words and works with its own tools
 }
 
 var claudePresetArgs = []string{
@@ -390,6 +397,7 @@ func buildCLIAdapter(p backend, cwd string, vars []string) (*cliAdapter, string,
 		timeout: timeout,
 		repairs: repairs,
 		images:  images,
+		own:     p.Own,
 	}, modelLabel, nil
 }
 
@@ -416,6 +424,17 @@ func (a *cliAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, er
 	}
 	ctx, cancel := context.WithTimeout(parent, a.timeout)
 	defer cancel()
+
+	if a.own { // once: what it prints is the answer, and asking again would do the task again
+		reply, err := a.execOnce(ctx, ownToolsPrompt(body))
+		if err != nil {
+			return tn.InProcessResponse{}, err
+		}
+		if reply = strings.TrimSpace(reply); reply == "" {
+			return tn.InProcessResponse{}, fmt.Errorf("cli adapter (%s): it ended without an answer", a.bin)
+		}
+		return tn.InProcessResponse{Content: reply}, nil
+	}
 
 	var lastBad string
 	var lastCause error
@@ -530,6 +549,59 @@ func (a *cliAdapter) execOnce(ctx context.Context, prompt string) (string, error
 		return "", fmt.Errorf("cli adapter (%s): %w", a.bin, err)
 	}
 	return stdout.String(), nil
+}
+
+// ownToolsPrompt is a request as a person would write it to a program that works by itself: the
+// instructions, what was said before, and the task.
+func ownToolsPrompt(requestBody []byte) string {
+	var req struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content any    `json:"content"`
+		} `json:"messages"`
+	}
+	_ = json.Unmarshal(requestBody, &req) // askx encoded it itself
+	var system, said []string
+	task := ""
+	for i, m := range req.Messages {
+		text := plainContent(m.Content)
+		switch {
+		case text == "":
+		case m.Role == "system":
+			system = append(system, text)
+		case i == len(req.Messages)-1:
+			task = text
+		case m.Role == "assistant":
+			said = append(said, "You: "+text)
+		default:
+			said = append(said, "Person: "+text)
+		}
+	}
+	parts := system
+	if len(said) > 0 {
+		parts = append(parts, "Earlier in this conversation:\n\n"+strings.Join(said, "\n\n"))
+	}
+	if len(parts) == 0 {
+		return task
+	}
+	return strings.Join(append(parts, "The request:\n\n"+task), "\n\n")
+}
+
+// plainContent is the text of a message whose content is a string or a list of parts.
+func plainContent(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	var out []string
+	parts, _ := v.([]any)
+	for _, p := range parts {
+		if m, ok := p.(map[string]any); ok {
+			if s, ok := m["text"].(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 func buildCLIAdapterPrompt(requestBody []byte, bad string, cause error) string {

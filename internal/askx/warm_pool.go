@@ -79,7 +79,7 @@ func warmable(b backend) bool {
 	case "acp":
 		return true
 	case "cli":
-		return isWarmCLIProfile(b)
+		return isWarmCLIProfile(b) && !b.Own
 	}
 	return false
 }

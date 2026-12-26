@@ -42,6 +42,11 @@ tasks:
       - go install -ldflags "{{.LDFLAGS}}" ./cmd/askx
       - askx init --hosts
 
+  release:notes:
+    desc: "print the CHANGELOG.md section of a version, or fail: task release:notes -- 0.7.3"
+    cmds:
+      - sh scripts/release-notes.sh {{.CLI_ARGS}}
+
   release:snapshot:
     desc: local goreleaser build for 5 targets into dist/ (no publish)
     cmds:

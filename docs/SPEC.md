@@ -180,7 +180,7 @@ does not reach them.
 budget: { tokens: 1m, usd: none }   # per run, shared by the whole agent tree
 approve: deny                       # deny | ask | bypass
 approve_ttl: 1h                     # how long a stopped run waits for an approval
-tools: standard                     # standard | none | freehand | code
+tools: standard                     # standard | none | freehand | code (own: a profile or agent only)
 depth: 3                            # how deep agents may call agents
 audit: { content: false, keep_days: 30 }
 chat: { enabled: false }            # the chat page of askx serve --chat
@@ -257,13 +257,20 @@ Frontmatter: `does`, `description`, and optional `profile`, `model`, `tools`, `s
 | `none` | nothing; the bare model |
 | `freehand` | FreeHand as designed: `bash` and `history` (to prune its own context) and nothing else, with FreeHand's own prompt; no other builtins, no MCP, no skill tool, no media tools |
 | `code` | writes JavaScript that calls the tools |
+| `own` | nothing from askx; the program of a `provider: cli` profile works with its own tools |
 
 Image, video and decision calls ignore `tools`; a text call with `standard` or `code` tools may
 also be given `generate_image` and `generate_video` (section 3). Under `freehand` a profile's
 `mcp` and `skills` and the media tools are not offered: the model reaches what it needs through
 `bash`, and the askx skill is one line in the system prompt that says to run
-`askx help composition` and `askx agent list`. The old `native` mode (an external CLI
-running its own agent, outside askx policy) is removed by default; see section 14.
+`askx help composition` and `askx agent list`.
+
+`own` is for a CLI whose own tools are the point, such as one with web search. It is refused (exit
+3) on any other provider and as the global `tools:`. The program gets the system prompt, the earlier
+conversation and the request in plain words, and what it prints is the answer. It runs exactly once:
+no reply repair and no second try for a schema, since that would do the task again. askx's approval,
+deny list and guard do not reach what the program does; the audit record's `approve` is
+`bypass (own tools)`. A request to `askx serve` cannot ask for it, only step down from it to `none`.
 
 ## 7. Composition
 
@@ -742,7 +749,7 @@ One group per spec section, written against the new surface as it is built.
 | Question | Default to build |
 |---|---|
 | Does `askx serve` get a background mode? | No. Foreground only. |
-| Does an external CLI's own agent ("native" mode) survive? | No. `tools` has four values. CLI profiles always run askx's tools. |
+| Does an external CLI's own agent ("native" mode) survive? | Yes, since 0.7.3, as `tools: own`, and only where a `cli` profile or its agent asks for it (section 6). Otherwise CLI profiles run askx's tools. |
 | Does a follow-up continue the last session? | No. Only with `--session`. |
 | Automatic agent or model routing? | Not built. |
 | `default_price` numbers | Ship none (0), and document that a USD budget needs prices or a hook. |
@@ -772,6 +779,7 @@ Decisions taken while building, each the safer reading of the text above:
 | The key of a decision profile | Read from the process environment by name, as ToolNexus's classifier reads it, so a key that is only in askx's `.env` is not found: exit 3 before any call, naming the variable. `askx doctor` and `profile test` look in the same place, so they never call a profile healthy that a call would refuse. |
 | A guard check on a text profile | A nested `tools: none` call under a schema, a child of the call it rates (its own audit record, depth plus one), so it needs room in `depth`; its answer is not calibrated. A check that cannot run is a denial. |
 | An image or a PDF for a profile that cannot take one (a one-shot `cli` profile other than `claude-cli` and `codex-cli`, or `devin`) | Exit 3 naming the profile, before the CLI or any model is called, so nothing is sent and nothing is spent. It is a profile problem, not a model failure, so a `fallback` is not tried. |
+| The instructions of a call in a `--session` | The call's own: the body of its agent, `--system`, or the default. The stored system prompt is replaced, because an agent that joins a conversation must work as itself; the messages and their IDs stay. A run that continues after an approval keeps the one it had. |
 | A call in a `--session` that fails | The session is left as the call found it: a call that ends with any exit but 0 or 7 stores neither its prompt nor a part of its work, and a session its first call would have started is not created. So the next call does not carry a prompt that got no answer, and a `fallback` does not find the prompt there twice. A run that stops for approval (exit 7) is stored, because it continues; a run continued by `session approve` is not rolled back. |
 | A call stopped by SIGINT or SIGTERM (Ctrl-C, `timeout`) | The signal cancels the call, which ends as exit 1 with status `error` and the error `cancelled before an answer ...`, prints its result and writes its audit record, because every call is recorded (section 10). Exit 1 and not 4: 4 is a limit of askx that stopped the run, and a signal is not one. No fallback is tried. A second signal ends the process at once, with no record. The same holds for a library call whose context is cancelled. |
 | What `askx doctor` reaches over the network | No hosted provider, unless `--live` is given. For a profile whose `url` is on localhost it sends one `GET {url}/models` to see that the local server answers; nothing else is sent anywhere, and no model is called. |
@@ -829,7 +837,7 @@ Decisions taken while building, each the safer reading of the text above:
 | The reply of `/v1/ask` and `/v1/decide` | HTTP 200 with the object of 16.8 whatever its exit code: the status says the request was understood, the object says how the call ended. 400 is a body askx cannot read, 401 a token that is missing or wrong, 404 and 405 a route or a method that is not served, 413 a body over 1 MiB. A stream is `application/x-ndjson`, and a request that ended before its call could send its own `done` or `error` event ends with one `error` line. |
 | What `/v1/ask` can call | What `askx` can on the command line: an agent with `does: decision` decides as `askx @gate "..."` does, and an image or video agent is exit 2 saying that a file needs `-o`, because the server writes no file to a path that a caller names. `GET /v1/agents` and the MCP tools list the agents that win by name, have no problem and make text or a decision. |
 | When `askx serve` reads the config | At start, so a config that does not load is exit 3 and a server that could answer nothing does not run, and again for each request, so a profile, an agent or a budget changed while it runs is what the next call has. |
-| MCP over HTTP | `POST /mcp` speaks JSON-RPC 2.0 in the plain form of the Streamable HTTP transport: one JSON answer to each message (an array for a batch), `202` and no body for a notification, no stream and no `Mcp-Session-Id`, and `GET /mcp` is 405. `initialize` answers with the protocol version the client named when it is 2025-06-18, 2025-03-26 or 2024-11-05, else 2025-06-18, and offers tools only. A call that ran and did not succeed is a result with `isError: true` and the error as its text; an unknown tool or an argument that the tool does not take is a protocol error (-32602), an unknown method is -32601 and a message that is not JSON-RPC 2.0 is -32600 (-32700 with HTTP 400 when it is not JSON). A decision's no and unsure are answers, not errors, and an answer that is a JSON object is also `structuredContent`. A tool name longer than 64 characters is not listed. |
+| MCP over HTTP | `POST /mcp` speaks JSON-RPC 2.0 in the plain form of the Streamable HTTP transport: one JSON answer to each message (an array for a batch), `202` and no body for a notification, no stream and no `Mcp-Session-Id`, and `GET /mcp` is 405. `initialize` answers with the protocol version the client named when it is 2025-06-18, 2025-03-26 or 2024-11-05, else 2025-06-18, and offers tools only. An `Origin` header that is not a loopback one is 403. An `MCP-Protocol-Version` header that names another version is 400 with -32600 and a message that lists the versions served; it is not -32022, which tells a client not to fall back to `initialize`. `initialize` itself is answered whatever that header says, and in a batch the other messages are refused one by one. A call that ran and did not succeed is a result with `isError: true` and the error as its text; an unknown tool or an argument that the tool does not take is a protocol error (-32602), an unknown method is -32601 and a message that is not JSON-RPC 2.0 is -32600 (-32700 with HTTP 400 when it is not JSON). A decision's no and unsure are answers, not errors, and an answer that is a JSON object is also `structuredContent`. A tool name longer than 64 characters is not listed. |
 | The Go name of the option that overrides the model | `ModelID`. 16.13 listed an option `Model` and a type `Model` (what `Price` is given), which cannot both be named `Model` in one Go package; the type keeps the name that sections 8 and 16.13 use for it, and the option takes the name of `--model ID`'s argument. `Attach` is the option for an image or a PDF named by a path, a URL, a data URI, `-` or `b64:FILE` (as `--attach` was), and `Media` the one for bytes in memory, because 16.13 refers to both. |
 | When a call that cannot use an attachment is refused | Before the profile and its key are looked at: an image or video call that has an `Attach` or a `Media` is exit 2 whatever the config holds, as `--session`, `--schema` and `--system` already were. A decision depends on the provider, so a file it cannot take is a profile problem (exit 3). A usage error is about the call, and fixing the config would not change it. |
 | `askx audit list` | The last 20 runs, not 20 records (16.0 first said records): a run is what a person asks about, and one run of many calls would fill the list. A run is shown with the agent, profile, type, status and exit of its top call, and with the tokens and USD of all its calls. |
@@ -965,7 +973,7 @@ askx uninstall                        take the skill and exported agents out of 
 | `-p NAME` | profile |
 | `-f PATH` | attach a file (text, image, PDF); repeatable; `-` is stdin |
 | `-o PATH` | write the answer or the generated file; with no agent or `-p` naming the type, the extension picks image or video (section 3) |
-| `--tools MODE` | `standard` `none` `freehand` `code` |
+| `--tools MODE` | `standard` `none` `freehand` `code` `own` |
 | `--budget N` | tokens (`200k`, `1m`), or USD with a leading `$`, or `none` |
 | `--approve MODE` | `deny` `ask` `bypass` |
 | `--session ID` | continue or start a stored conversation |
@@ -1107,7 +1115,7 @@ the user to run `askx init`. Do not migrate.
 | `budget.usd` | number or `none` | `none` | |
 | `approve` | `deny` `ask` `bypass` | `deny` | |
 | `approve_ttl` | duration | `1h` | |
-| `tools` | `standard` `none` `freehand` `code` | `standard` | |
+| `tools` | `standard` `none` `freehand` `code` | `standard` | `own` only on a `cli` profile or its agent |
 | `depth` | int | `3` | |
 | `guard` | `off` `on` | `off` | `on` needs `defaults.decision` (section 9) |
 | `deny_list` | `on` `off` | `on` | the destructive-command list |

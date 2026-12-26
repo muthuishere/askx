@@ -30,13 +30,16 @@ function mapPlatform() {
   return { goos, goarch, ext: "tar.gz" };
 }
 
-// Where the binary can be: in the package, or in the cache of a person who cannot write there.
+// Where the binary can be: in the package, or in the cache of a person who cannot write there. Each
+// system has its own folder: a node_modules or a home can be shared with a container or another machine.
 function places() {
+  const { goos, goarch } = mapPlatform();
+  const system = `${goos}-${goarch}`;
   const cache =
     process.env.XDG_CACHE_HOME ||
     (process.platform === "win32" && process.env.LOCALAPPDATA) ||
     path.join(os.homedir(), ".cache");
-  return [path.join(__dirname, "bin"), path.join(cache, "askx", "npm", pkg.version)];
+  return [path.join(__dirname, "bin", system), path.join(cache, "askx", "npm", pkg.version, system)];
 }
 
 function findBinary() {

@@ -3,6 +3,7 @@ package askx
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -273,6 +274,116 @@ func TestS11_MCP_AMessageThatIsNotACallOfAToolIsAProtocolError(t *testing.T) {
 	}
 	if llm.Hits() != 0 {
 		t.Fatal("none of these is a call")
+	}
+}
+
+// The Streamable HTTP transport asks both of a server: a web page of another site is refused even
+// with the token (403), and so is a protocol version the server does not speak (400).
+func TestS11_MCP_AForeignOriginAndAnUnknownVersionAreRefused(t *testing.T) {
+	e := newEnv(t)
+	llm := e.mock("m", testkit.OpenAI, say("x"))
+	e.globalAgent("writer", agentFile("does: text\ndescription: Writes\nprofile: m", "You write."))
+	s := e.serve()
+	for _, c := range []struct {
+		header, value string
+		status        int
+	}{
+		{"Origin", "https://evil.example", http.StatusForbidden},
+		{"Origin", "http://127.0.0.1.evil.example", http.StatusForbidden},
+		{"Origin", "http://localhost.evil.example:7711", http.StatusForbidden},
+		{"Origin", "null", http.StatusForbidden},
+		{"Origin", "http://localhost:6274", http.StatusOK},
+		{"Origin", "http://127.0.0.1:7711", http.StatusOK},
+		{"Origin", "http://[::1]:7711", http.StatusOK},
+		{"MCP-Protocol-Version", "1999-01-01", http.StatusBadRequest},
+		{"MCP-Protocol-Version", "2026-07-28", http.StatusBadRequest},
+		{"MCP-Protocol-Version", "2025-06-18", http.StatusOK},
+		{"MCP-Protocol-Version", "2024-11-05", http.StatusOK},
+	} {
+		req, err := http.NewRequest("POST", s.url+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"askx_writer","arguments":{"prompt":"hi"}}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+serveToken)
+		req.Header.Set(c.header, c.value)
+		hits := llm.Hits()
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		err = json.NewDecoder(resp.Body).Decode(&m)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != c.status {
+			t.Errorf("%s %q: HTTP %d, want %d: %v %v", c.header, c.value, resp.StatusCode, c.status, m, err)
+		}
+		if c.status != http.StatusOK && (rpcErrorCode(m) != rpcInvalidRequest || llm.Hits() != hits) {
+			t.Errorf("%s %q: what is refused starts no call: %v", c.header, c.value, m)
+		}
+	}
+}
+
+// initialize is where the version is agreed, so a version header that is not served does not stop
+// it, alone or in a batch. Anything else under that header is refused, and told what is served.
+func TestS11_MCP_InitializeIsAnsweredWhateverTheVersionHeader(t *testing.T) {
+	e := newEnv(t)
+	llm := e.mock("m", testkit.OpenAI, say("never"))
+	e.globalAgent("writer", agentFile("does: text\ndescription: Writes\nprofile: m", "You write."))
+	s := e.serve()
+	post := func(version, body string) (int, []byte) {
+		t.Helper()
+		req, err := http.NewRequest("POST", s.url+"/mcp", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+serveToken)
+		req.Header.Set("MCP-Protocol-Version", version)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, b
+	}
+	const (
+		call = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"askx_writer","arguments":{"prompt":"hi"}}}`
+		note = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+	)
+	for _, v := range []string{"2025-11-25", "2026-07-28"} {
+		initialize := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":%q,"capabilities":{}}}`, v)
+		agreed := func(m map[string]any) bool {
+			res, _ := m["result"].(map[string]any)
+			return m["id"] == float64(1) && res["protocolVersion"] == mcpLatest
+		}
+		refused := func(m map[string]any, id any) bool {
+			er, _ := m["error"].(map[string]any)
+			msg, _ := er["message"].(string)
+			return m["id"] == id && rpcErrorCode(m) == rpcInvalidRequest && strings.Contains(msg, "2025-06-18, 2025-03-26, 2024-11-05")
+		}
+
+		var m map[string]any
+		if code, b := post(v, initialize); code != http.StatusOK || json.Unmarshal(b, &m) != nil || !agreed(m) {
+			t.Errorf("%s: initialize alone: HTTP %d %s", v, code, b)
+		}
+		var list []map[string]any
+		if code, b := post(v, "["+initialize+","+note+","+call+"]"); code != http.StatusOK || json.Unmarshal(b, &list) != nil || len(list) != 2 || !agreed(list[0]) || !refused(list[1], float64(2)) {
+			t.Errorf("%s: in a batch initialize is answered and the call beside it is refused: HTTP %d %s", v, code, b)
+		}
+		m = nil
+		if code, b := post(v, call); code != http.StatusBadRequest || json.Unmarshal(b, &m) != nil || !refused(m, float64(2)) {
+			t.Errorf("%s: a call alone: HTTP %d %s", v, code, b)
+		}
+		m = nil
+		if code, b := post(v, "["+call+"]"); code != http.StatusBadRequest || json.Unmarshal(b, &m) != nil || !refused(m, nil) {
+			t.Errorf("%s: a batch with no initialize: HTTP %d %s", v, code, b)
+		}
+	}
+	if llm.Hits() != 0 {
+		t.Fatal("a call that is refused asks the model nothing")
 	}
 }
 

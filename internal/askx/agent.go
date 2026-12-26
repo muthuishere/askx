@@ -377,7 +377,7 @@ func (r *run) agentBudget() *BudgetLimits {
 // without it, so a profile that asks for less than the request does keeps its own.
 func (r *run) toolsFor(p *Profile) string {
 	base := r.toolsBase(p)
-	if r.o.tools == "" || r.o.request && toolRank(r.o.tools) > toolRank(base) {
+	if r.o.tools == "" || r.o.request && raisesTools(r.o.tools, base) {
 		return base
 	}
 	return r.o.tools
@@ -406,6 +406,15 @@ func toolRank(mode string) int {
 		return 2
 	}
 	return 3 // code
+}
+
+// raisesTools says whether mode gives more than base. What a program can do with its own tools is
+// not known here: from own the only step down is none, and nothing but own itself gives own.
+func raisesTools(mode, base string) bool {
+	if mode == ToolsOwn || base == ToolsOwn {
+		return mode != base && mode != ToolsNone
+	}
+	return toolRank(mode) > toolRank(base)
 }
 
 // modelFor is the model that replaces the profile's: --model, else the agent's. Only the first

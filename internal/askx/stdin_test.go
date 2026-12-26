@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -28,6 +29,19 @@ func TestStdin_ASilentSocketIsLeftWhenTheCallHasItsInput(t *testing.T) {
 	}
 }
 
+// saidWriter says when something was written to it.
+type saidWriter struct {
+	bytes.Buffer
+	once sync.Once
+	said chan struct{}
+}
+
+func (w *saidWriter) Write(p []byte) (int, error) {
+	n, err := w.Buffer.Write(p)
+	w.once.Do(func() { close(w.said) })
+	return n, err
+}
+
 // Input that comes late is never dropped: a pipe, or a socket the call cannot do without.
 func TestStdin_LateInputIsWaitedFor(t *testing.T) {
 	withStdinWait(t, 20*time.Millisecond)
@@ -41,14 +55,14 @@ func TestStdin_LateInputIsWaitedFor(t *testing.T) {
 		"socket, --filter":  {true, &callOpts{prompt: "x", filter: true}},
 	} {
 		r, w := io.Pipe()
+		se := &saidWriter{said: make(chan struct{})}
 		go func() {
-			time.Sleep(120 * time.Millisecond)
+			<-se.said // late is after askx said that it waits
 			io.WriteString(w, "late ")
 			io.WriteString(w, "input")
 			w.Close()
 		}()
-		var se bytes.Buffer
-		b, err := io.ReadAll(callStdin(IO{Stdin: r, StdinPiped: true, StdinSocket: c.socket, Stderr: &se}, c.co))
+		b, err := io.ReadAll(callStdin(IO{Stdin: r, StdinPiped: true, StdinSocket: c.socket, Stderr: se}, c.co))
 		if err != nil || string(b) != "late input" || !strings.Contains(se.String(), "waiting for stdin") {
 			t.Fatalf("%s: %q %v %q", name, b, err, se.String())
 		}
