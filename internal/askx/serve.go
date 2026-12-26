@@ -45,6 +45,8 @@ var serveContext = func() (context.Context, context.CancelFunc) {
 type serveOptions struct {
 	addr     string
 	tokenEnv string
+	chat     bool       // the chat page (chat.go)
+	origins  originList // addresses besides a loopback one that a browser may use it from
 }
 
 func parseServeArgs(args []string) (serveOptions, error) {
@@ -53,6 +55,9 @@ func parseServeArgs(args []string) (serveOptions, error) {
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&opts.addr, "addr", defaultServeAddr, "address to listen on")
 	fs.StringVar(&opts.tokenEnv, "token-env", defaultTokenEnv, "variable that holds the bearer token")
+	fs.BoolVar(&opts.chat, "chat", false, "serve the chat page at /chat/")
+	var origins multi
+	fs.Var(&origins, "origin", "https address the chat page is opened at (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return opts, err
 	}
@@ -64,6 +69,19 @@ func parseServeArgs(args []string) (serveOptions, error) {
 	}
 	if _, _, err := net.SplitHostPort(opts.addr); err != nil {
 		return opts, fmt.Errorf("--addr %q: %v (use HOST:PORT)", opts.addr, err)
+	}
+	for _, s := range origins {
+		o, err := parseOrigin(s)
+		if err != nil {
+			return opts, err
+		}
+		opts.origins = append(opts.origins, o)
+	}
+	if !opts.chat && len(origins) > 0 {
+		return opts, errors.New("--origin is for the chat page: add --chat")
+	}
+	if opts.chat && len(origins) == 0 && !isLoopbackAddr(opts.addr) {
+		return opts, fmt.Errorf("--chat on %s, which is not a loopback address, needs the https address it is opened at: --origin https://NAME", opts.addr)
 	}
 	return opts, nil
 }
@@ -82,7 +100,7 @@ func isLoopbackAddr(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// serveCmd is askx serve [--addr A] [--token-env NAME].
+// serveCmd is askx serve [--addr A] [--token-env NAME] [--chat [--origin URL]...].
 func serveCmd(args []string, o IO) int {
 	opts, err := parseServeArgs(args)
 	if err != nil {
@@ -92,9 +110,16 @@ func serveCmd(args []string, o IO) int {
 	if token == "" {
 		return fail(o, ExitConfig, "askx serve needs a bearer token: set %s to a secret of your own (for example %s=$(openssl rand -hex 24) askx serve), or name another variable with --token-env", opts.tokenEnv, opts.tokenEnv)
 	}
+	if opts.chat && len(token) < minChatToken {
+		return fail(o, ExitConfig, "--chat needs a token of at least %d characters in %s, because the page can run agents: %s=$(openssl rand -hex 24)", minChatToken, opts.tokenEnv, opts.tokenEnv)
+	}
 	h := home(o.Env)
-	if _, err := loadConfig(h); err != nil {
+	cfg, err := loadConfig(h)
+	if err != nil {
 		return fail(o, ExitConfig, "%v", err)
+	}
+	if opts.chat && !cfg.chatEnabled() {
+		return fail(o, ExitConfig, "the chat page is off: it is new and has to be turned on first, with: askx config set chat.enabled true")
 	}
 	ln, err := net.Listen("tcp", opts.addr)
 	if err != nil {
@@ -106,6 +131,13 @@ func serveCmd(args []string, o IO) int {
 
 	pool := newWarmPool(h, 0)
 	s := newServer(h, o.Env, token, pool, o.Stderr)
+	if opts.chat {
+		if s.chat, err = newChat(s, opts.origins); err != nil {
+			ln.Close()
+			pool.close()
+			return fail(o, ExitIO, "chat: %v", err)
+		}
+	}
 	base, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
 	srv := &http.Server{
@@ -121,6 +153,13 @@ func serveCmd(args []string, o IO) int {
 	go func() { served <- srv.Serve(ln) }()
 	where := "http://" + ln.Addr().String()
 	fmt.Fprintf(o.Stderr, "askx serve: listening on %s (bearer token from $%s; POST /v1/ask, POST /v1/decide, GET /v1/agents, POST /mcp)\n", where, opts.tokenEnv)
+	if opts.chat {
+		at := where
+		if len(opts.origins) > 0 {
+			at = opts.origins[0]
+		}
+		fmt.Fprintf(o.Stderr, "askx serve: chat page at %s/chat/ (sign in with the token)\n", at)
+	}
 	if !isLoopbackAddr(opts.addr) {
 		fmt.Fprintf(o.Stderr, "askx serve: %s is not a loopback address and this is plain HTTP: the token is the only protection, so put TLS in front of it\n", opts.addr)
 	}
@@ -133,6 +172,9 @@ func serveCmd(args []string, o IO) int {
 			fmt.Fprintln(o.Stderr, "askx: serve:", err)
 			code = ExitIO
 		}
+	}
+	if s.chat != nil {
+		s.chat.close() // its event streams never end by themselves, and its runs use the pool
 	}
 	shut, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
@@ -151,6 +193,7 @@ type server struct {
 	tokenSum [sha256.Size]byte
 	pool     *warmPool
 	stderr   io.Writer
+	chat     *chatServer // nil without --chat
 }
 
 func newServer(home string, env func(string) string, token string, pool *warmPool, stderr io.Writer) *server {
@@ -166,7 +209,17 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /v1/decide", s.handleDecide)
 	mux.HandleFunc("GET /v1/agents", s.handleAgents)
 	mux.HandleFunc("POST /mcp", s.handleMCP)
-	return s.auth(mux)
+	if s.chat == nil {
+		return s.auth(mux)
+	}
+	rest, chat := s.auth(mux), s.chat.handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/chat" || strings.HasPrefix(r.URL.Path, "/chat/") { // it has a sign-in of its own
+			chat.ServeHTTP(w, r)
+			return
+		}
+		rest.ServeHTTP(w, r)
+	})
 }
 
 // auth lets a request through only with the bearer token, whatever it asks for.

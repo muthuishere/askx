@@ -30,6 +30,7 @@ type Config struct {
 	Guard        string              `yaml:"guard,omitempty"`
 	DenyList     string              `yaml:"deny_list,omitempty"`
 	Audit        AuditSettings       `yaml:"audit,omitempty"`
+	Chat         ChatSettings        `yaml:"chat,omitempty"`
 	PriceHook    string              `yaml:"price_hook,omitempty"`
 	PriceTTL     string              `yaml:"price_ttl,omitempty"`
 	DefaultPrice *Price              `yaml:"default_price,omitempty"`
@@ -49,6 +50,12 @@ type BudgetLimits struct {
 type AuditSettings struct {
 	Content  *bool `yaml:"content,omitempty"`
 	KeepDays *int  `yaml:"keep_days,omitempty"`
+}
+
+// ChatSettings is the chat block of the config. The page of askx serve --chat is new, so it is off
+// until a person turns it on here.
+type ChatSettings struct {
+	Enabled *bool `yaml:"enabled,omitempty"`
 }
 
 // Price is a USD rate: per 1M tokens (in, out, cached) or per image or second (unit).
@@ -144,6 +151,7 @@ func (c *Config) guardOn() bool       { return c.Guard == "on" }
 func (c *Config) denyListOn() bool    { return c.DenyList != "off" }
 func (c *Config) auditContent() bool  { return c.Audit.Content != nil && *c.Audit.Content }
 func (c *Config) maxDepth() int       { return intOr(c.Depth, defaultDepth) }
+func (c *Config) chatEnabled() bool   { return c.Chat.Enabled != nil && *c.Chat.Enabled }
 func (c *Config) auditKeepDays() int  { return intOr(c.Audit.KeepDays, defaultKeepDays) }
 func (c *Config) yesBand() float64    { return floatOr(c.Decide.Yes, defaultYesBand) }
 func (c *Config) noBand() float64     { return floatOr(c.Decide.No, defaultNoBand) }
@@ -642,6 +650,8 @@ func (c *Config) effective() *Config {
 	e.DenyList = firstNonEmpty(c.DenyList, "on")
 	ac, kd := c.auditContent(), c.auditKeepDays()
 	e.Audit = AuditSettings{Content: &ac, KeepDays: &kd}
+	ce := c.chatEnabled()
+	e.Chat = ChatSettings{Enabled: &ce}
 	e.PriceTTL = firstNonEmpty(c.PriceTTL, shortDuration(defaultPriceTTL))
 	zero := 0.0
 	if c.DefaultPrice == nil {

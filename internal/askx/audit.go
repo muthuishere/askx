@@ -48,6 +48,7 @@ type Record struct {
 	Answer     string     `json:"answer,omitempty"`   // only with audit.content
 
 	FallbackAttempts []FallbackAttempt `json:"fallback_attempts,omitempty"`
+	FilesUnsure      []string          `json:"files_unsure,omitempty"`
 }
 
 func auditDir(h string) string { return filepath.Join(h, "audit") }

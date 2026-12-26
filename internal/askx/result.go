@@ -78,7 +78,7 @@ type Result struct {
 	Status     string          `json:"status"`
 	Answer     string          `json:"answer"`
 	Data       any             `json:"data"`
-	Files      []string        `json:"files"`
+	Files      []string        `json:"files"` // the files the run made or changed
 	Type       string          `json:"type"`
 	Agent      string          `json:"agent"`
 	Profile    string          `json:"profile"`
@@ -94,7 +94,12 @@ type Result struct {
 	ToolCalls  []ToolCall      `json:"tool_calls"`
 	Pending    *PendingRequest `json:"pending"`
 	ExitCode   int             `json:"exit_code"`
-	Error      string          `json:"error,omitempty"`
+
+	// FilesUnsure is the other files that changed in the working directory during the run. Another
+	// run, an editor or a command that did not name them may have made them.
+	FilesUnsure []string `json:"files_unsure"`
+
+	Error string `json:"error,omitempty"`
 
 	// Council is what each member of a council answered. Only a council has it.
 	Council []CouncilAnswer `json:"council,omitempty"`
@@ -103,6 +108,8 @@ type Result struct {
 	// record. It is not part of the printed object.
 	FallbackAttempts []FallbackAttempt `json:"-"`
 
+	runs runsOn // what the profile that answered runs on, for the chat page
+
 	handedOver bool // sec started this command again and that run gave the answer (sec.go)
 }
 
@@ -110,6 +117,9 @@ type Result struct {
 func (r *Result) normalize() {
 	if r.Files == nil {
 		r.Files = []string{}
+	}
+	if r.FilesUnsure == nil {
+		r.FilesUnsure = []string{}
 	}
 	if r.ToolCalls == nil {
 		r.ToolCalls = []ToolCall{}

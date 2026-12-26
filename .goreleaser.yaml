@@ -25,6 +25,7 @@ archives:
       - README.md
       - skills/askx/SKILL.md
       - scripts/install-skill.sh
+      - internal/askx/chatmd/LICENSE
 
 checksum:
   name_template: checksums.txt

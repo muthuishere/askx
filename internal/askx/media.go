@@ -218,7 +218,7 @@ func mediaError(err error) string {
 func (r *run) mediaAttempt(ctx context.Context, name string, primary bool) (code int, model, msg string) {
 	res := r.res
 	p := r.cfg.Profiles[name]
-	res.Profile = name
+	res.Profile, res.runs = name, runsOf(p, r.lookup)
 	r.provider = p.Provider
 	cfg, model, err := r.mediaConfig(name, p, primary, "inline", "")
 	res.Model = model
