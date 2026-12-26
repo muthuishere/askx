@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Askx</title>
+<meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme:dark)" content="#111110">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Askx">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css"><script src="app.js" defer></script></head><body>
+<form class="sign" hidden><h1>Askx</h1><p>Enter the token you started askx with. It is the value of <code>ASKX_SERVE_TOKEN</code>.</p>
+<label for="tok">Token</label><input id="tok" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"><p id="terr" class="err" role="alert" hidden></p>
+<button class="btn main-a">Sign in</button></form>
+<section class="sign" id="gone" hidden><h1>Askx</h1><p>This page cannot reach askx on your computer.</p><p>Start it there, or check your connection. This page tries again by itself.</p></section>
+<div class="app" data-view="chat" hidden><aside class="side" aria-label="Conversations"><div class="side-top"><div class="brand">Askx</div>
+<button id="new" class="new" type="button">New conversation</button><input id="q" class="search" type="search" placeholder="Search conversations" aria-label="Search conversations"></div>
+<nav id="list" class="list" aria-label="Conversations"></nav><div class="foot"><span id="folder"></span><button id="out" class="txt" type="button">Sign out</button><button id="theme" class="txt" type="button"></button></div></aside>
+<main class="main"><header class="head"><button class="back" type="button" aria-label="Back to conversations">‹</button><div class="who"><div id="title" class="name"></div><div id="sub" class="sub"></div></div><button id="whob" class="whob" type="button" hidden><span></span></button></header>
+<div class="offline" role="status" hidden>Connection lost. A run that has started goes on while askx is running on your computer. Reconnecting…</div><div class="scroll"></div>
+<div class="comp"><div id="slash" role="listbox" aria-label="Commands" hidden></div><form><button id="sl" class="sl" type="button" aria-label="Commands" title="Commands">/</button><textarea id="msg" rows="1" aria-label="Message" role="combobox" aria-controls="slash" aria-expanded="false" aria-autocomplete="list"></textarea><button id="send" class="send">Send</button></form><p class="hint" role="status" hidden></p></div></main></div>
+<dialog aria-labelledby="dt"><div class="dh"><div><h2 id="dt">Choose an agent</h2><button id="close" class="txt" type="button">Close</button></div><input id="aq" class="search" type="search" placeholder="Search agents and profiles" aria-label="Search agents and profiles"></div><div class="db"></div></dialog>
+<dialog id="zoom" aria-labelledby="zt"></dialog>
+<p id="say" class="vh" role="status"></p>
+</body></html>

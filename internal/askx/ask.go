@@ -67,6 +67,7 @@ type run struct {
 	toolCalls []ToolCall
 	changed   map[string]bool
 	denied    []Denial
+	made      made // the files a command made (made.go)
 
 	// approval (approval.go, gate.go): what the gate keeps while it asks
 	destructive   map[string]bool       // the calls that were destructive, by call ID
@@ -155,6 +156,7 @@ func (r *run) finish() *Result {
 	res := r.res
 	res.DurationMs = time.Since(r.start).Milliseconds()
 	res.Status = statusFor(res.ExitCode)
+	r.addMade()
 	r.mu.Lock()
 	res.ToolCalls = append([]ToolCall{}, r.toolCalls...)
 	for f := range r.changed {
@@ -177,7 +179,7 @@ func (r *run) finish() *Result {
 		ParentID: r.inh.parentID, Depth: r.depth, Session: res.Session, Agent: res.Agent, Profile: res.Profile, Provider: r.provider, Model: res.Model,
 		Type: res.Type, Tools: r.tools, Approve: firstNonEmpty(r.recordApprove, r.approve), DurationMs: res.DurationMs, Status: res.Status,
 		Exit: res.ExitCode, Turns: res.Turns, Usage: res.Usage, USD: res.USD, USDSource: res.USDSource,
-		ToolCalls: res.ToolCalls, Files: res.Files, Error: res.Error, FallbackAttempts: attempts,
+		ToolCalls: res.ToolCalls, Files: res.Files, FilesUnsure: res.FilesUnsure, Error: res.Error, FallbackAttempts: attempts,
 	}
 	r.mu.Lock()
 	rec.Approvals = append([]Approval{}, r.approvals...)
@@ -672,6 +674,7 @@ func (r *run) modelOf(name string, primary bool) Model {
 func (r *run) resetAttempt() {
 	r.mu.Lock()
 	r.toolCalls, r.changed, r.denied = nil, map[string]bool{}, nil
+	r.forgetMade()
 	r.mu.Unlock()
 	r.resetApproval()
 	r.res.Answer, r.res.Data = "", nil
@@ -683,7 +686,7 @@ func (r *run) resetAttempt() {
 func (r *run) attempt(ctx context.Context, name string, primary bool) (code int, model, msg string) {
 	o, cfg, res := r.o, r.cfg, r.res
 	p := *cfg.Profiles[name]
-	res.Profile = name
+	res.Profile, res.runs = name, runsOf(&p, r.lookup)
 	r.provider = p.Provider
 	b := backendOf(&p, r.lookup)
 	if m := r.modelFor(name, primary); m != "" {
@@ -722,6 +725,9 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		return ExitConfig, model, fmt.Sprintf("workdir %s is not a directory", dir)
 	}
 	workReal := realPath(dir)
+	if own := hasOwnTools(&p, b); own || toolkitOn(tools) {
+		r.mayMake(dir, own)
+	}
 
 	// What every command and process of this call is given: the run it belongs to (callenv.go).
 	// Where the shell takes variables one command at a time they go there; where it cannot, the

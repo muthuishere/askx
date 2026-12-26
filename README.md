@@ -171,6 +171,18 @@ ASKX_SERVE_TOKEN=$(openssl rand -hex 24) askx serve    # 127.0.0.1:7711, until S
 
 `POST /v1/ask`, `POST /v1/decide`, `GET /v1/agents`, and `POST /mcp` with one tool per agent (`askx_<agent>`). A request is the same call as the command line makes, under the same policy, and may only lower what the call would have had. A session of an ACP agent keeps one process warm between calls. The address is plain HTTP: put TLS in front of anything that is not loopback.
 
+### Chat page
+
+```sh
+export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)
+askx config set chat.enabled true    # once: the page is off by default
+askx serve --chat                    # then open http://127.0.0.1:7711/chat/ and sign in with the token
+```
+
+New, and not in 0.7.2: it comes with the next release. Talk to your agents and profiles from a browser: streamed answers and steps, the files a run made, another agent for the next message, conversations you can reopen, stop, and approve or decline when `approve: ask` is set. A run goes on when the page is closed. It works in the folder the server was started in and is off without the setting and `--chat`. See [the spec](docs/SPEC.md).
+
+The markdown renderer of the page is copied from [Klark](https://github.com/muthuishere/klark) under Apache-2.0; its licence is in [internal/askx/chatmd/LICENSE](internal/askx/chatmd/LICENSE). The logos on the page belong to their owners and do not mean endorsement; their sources are in [internal/askx/chat_logos.md](internal/askx/chat_logos.md).
+
 ## Go library
 
 ```sh

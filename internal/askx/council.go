@@ -39,6 +39,8 @@ type CouncilAnswer struct {
 	Turns  []string `json:"turns"`             // everything it answered, in order
 	Error  string   `json:"error,omitempty"`   // why its last call failed
 	CallID string   `json:"call_id,omitempty"` // the call of its last answer, for askx audit show
+
+	runs runsOn // what it ran on, for the chat page
 }
 
 // checkCouncil checks the shape of a council: how many members, their names and the rounds.
@@ -205,7 +207,8 @@ func (r *run) runCouncil(ctx context.Context) (int, string) {
 	limited := false
 	// heard takes in what a member said in round n
 	heard := func(i, n int, res *Result) {
-		as[i].Status, as[i].Error = res.Status, res.Error
+		r.addMember(res)
+		as[i].Status, as[i].Error, as[i].runs = res.Status, res.Error, res.runs
 		if res.ExitCode == ExitOK && strings.TrimSpace(res.Answer) != "" {
 			as[i].Answer, as[i].Model, as[i].CallID, as[i].Rounds = res.Answer, res.Model, res.CallID, n
 			as[i].Turns = append(as[i].Turns, res.Answer)
