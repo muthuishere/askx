@@ -87,7 +87,7 @@ askx decide "is this a receipt?" -f photo.png
 - `key_env: sec:NAME` always takes the key from `sec`, even when a variable of that name is set. `sec:PROJECT@ENV:NAME` takes the one of a project: `key_env: sec:shop@production:OPENAI_API_KEY`.
 - `askx doctor` shows `"key": "sec"` for a profile whose key is there.
 - `sec` shows the output when the call ends. So `--stream` is not live, and Askx cannot ask you in the terminal to approve a tool call: with `approve: ask` the call stops, and `askx session approve` carries it on. Set the variable yourself when you need either.
-- For `askx serve`, start it with the keys it needs: `sec run OPENAI_API_KEY,GEMINI_API_KEY -- askx serve`. `sec` shows what a command prints only when it ends, so you do not see the line with the address: it is `http://127.0.0.1:7711`, or what `--addr` says.
+- For `askx serve`, start it with the keys it needs: `sec run OPENAI_API_KEY,GEMINI_API_KEY -- askx serve`.
 - `ASKX_SEC=off` never looks in `sec`.
 
 `env` on a `cli` or `acp` profile is stored as you give it, in a file that is mode 0600. Keep keys out of it and name them with `key_env`.

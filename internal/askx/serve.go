@@ -114,8 +114,12 @@ func serveCmd(args []string, o IO) int {
 		return fail(o, ExitConfig, "--chat needs a token of at least %d characters in %s, because the page can run agents: %s=$(openssl rand -hex 24)", minChatToken, opts.tokenEnv, opts.tokenEnv)
 	}
 	h := home(o.Env)
-	if _, err := loadConfig(h); err != nil {
+	cfg, err := loadConfig(h)
+	if err != nil {
 		return fail(o, ExitConfig, "%v", err)
+	}
+	if opts.chat && !cfg.chatEnabled() {
+		return fail(o, ExitConfig, "the chat page is off: it is new and has to be turned on first, with: askx config set chat.enabled true")
 	}
 	ln, err := net.Listen("tcp", opts.addr)
 	if err != nil {

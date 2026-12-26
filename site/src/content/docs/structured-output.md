@@ -20,7 +20,7 @@ askx --tools none \
 That is an example reply from a mock model. The plain output is the answer as compact JSON, with the keys sorted. With `--json`, `answer` holds that string and `data` holds the parsed value:
 
 ```json
-{"status":"ok","answer":"{\"prime\":true,\"reason\":\"7 has exactly two divisors, 1 and 7.\"}","data":{"prime":true,"reason":"7 has exactly two divisors, 1 and 7."},"files":[],"type":"text","agent":"","profile":"local","model":"mock-small","session":"","run_id":"dba9a215e46464a6","call_id":"fa9506b0d3912ec1","turns":1,"duration_ms":2,"usage":{"in":131,"out":16,"cached":0,"total":147,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[],"pending":null,"exit_code":0,"files_unsure":[]}
+{"status":"ok","answer":"{\"prime\":true,\"reason\":\"7 has exactly two divisors, 1 and 7.\"}","data":{"prime":true,"reason":"7 has exactly two divisors, 1 and 7."},"files":[],"type":"text","agent":"","profile":"local","model":"mock-small","session":"","run_id":"dba9a215e46464a6","call_id":"fa9506b0d3912ec1","turns":1,"duration_ms":2,"usage":{"in":131,"out":16,"cached":0,"total":147,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[],"pending":null,"exit_code":0}
 ```
 
 Without a schema, `data` is `null`.

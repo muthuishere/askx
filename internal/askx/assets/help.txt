@@ -289,6 +289,7 @@ CONFIG
   its default; config set KEY VALUE changes one (dotted keys: budget.tokens, defaults.text).
     budget: {tokens: 1m, usd: none}   approve: deny   approve_ttl: 1h   tools: standard   depth: 3
     deny_list: on   guard: off   audit: {content: false, keep_days: 30}   price_ttl: 24h
+    chat: {enabled: false}
   Unknown keys are an error (exit 3) that names the key. Precedence: flag, agent, profile, global.
 
 AUDIT
@@ -330,7 +331,8 @@ SERVE
   when the server stops. Its calls belong to the run of the call it is serving (ASKX_CALL_FILE, see
   COMPOSITION).
   Image and video agents are served only on the chat page. Every request is audited like a call from the shell.
-  --chat adds a chat page at http://127.0.0.1:7711/chat/. Sign in with the token, which must be at
+  --chat adds a chat page at http://127.0.0.1:7711/chat/. It is new and off: turn it on once with
+  askx config set chat.enabled true, else --chat is refused (exit 3). Sign in with the token, which must be at
   least 20 characters; a sign-in ends after 30 days, on Sign out, or when the server stops. Runs
   belong to the server, so one goes on when the page is closed. With approve: ask, a run that needs
   an approval waits and the page asks. The folder is the one the server was started in.

@@ -22,8 +22,6 @@ askx serve: listening on http://127.0.0.1:7711 (bearer token from $ASKX_SERVE_TO
 |---|---|---|
 | `--addr A` | `127.0.0.1:7711` | where to listen |
 | `--token-env NAME` | `ASKX_SERVE_TOKEN` | the variable that holds the token |
-| `--chat` | off | also serve the [chat page](#chat-page) at `/chat/` |
-| `--origin URL` | none | an https address the chat page is also opened at; repeatable, needs `--chat` |
 
 - **The token is always required**, on a loopback address too. With no token set, `askx serve` prints a JSON error on stdout and exits 3, naming the variable. You choose the secret; `openssl rand -hex 24` is one way.
 - Askx removes the variable from its own environment as soon as it has read it and prints it nowhere, so a tool that a call starts cannot read it with `env`.
@@ -88,7 +86,7 @@ curl -sS http://127.0.0.1:7711/v1/ask \
 ```
 
 ```json
-{"status":"ok","answer":"The notes list three tasks: write the spec, build the command and publish the docs.","data":null,"files":[],"type":"text","agent":"","profile":"local","model":"test-model","session":"","run_id":"b96641d932a476c4","call_id":"79f9cf73b9bc23d5","turns":1,"duration_ms":2,"usage":{"in":120,"out":18,"cached":0,"total":138,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[],"pending":null,"exit_code":0,"files_unsure":[]}
+{"status":"ok","answer":"The notes list three tasks: write the spec, build the command and publish the docs.","data":null,"files":[],"type":"text","agent":"","profile":"local","model":"test-model","session":"","run_id":"b96641d932a476c4","call_id":"79f9cf73b9bc23d5","turns":1,"duration_ms":2,"usage":{"in":120,"out":18,"cached":0,"total":138,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[],"pending":null,"exit_code":0}
 ```
 
 To call an agent, name it. An agent with `does: decision` decides, as `askx decide @AGENT` does:
@@ -242,43 +240,6 @@ curl -sS http://127.0.0.1:7711/mcp -H "Authorization: Bearer $ASKX_SERVE_TOKEN" 
 ```
 
 An MCP client needs the URL, `http://127.0.0.1:7711/mcp`, and the header `Authorization: Bearer TOKEN`. How a client takes them depends on the client.
-
-## Chat page
-
-```bash
-export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)
-cd ~/work/shop-site       # the folder the agents work in
-askx serve --chat
-```
-
-Open `http://127.0.0.1:7711/chat/` and sign in with the token, which must be at least 20 characters. Choose an agent or a profile and write.
-
-- **Runs belong to the server.** Close the page and the run goes on; open the conversation again and the answer is there. Stopping the server stops its runs.
-- **Stop** ends a run. What it wrote stays on the page, and the agent does not remember that message.
-- **Approvals.** With `askx config set approve ask`, a run that needs an approval waits, and the page shows the tool and what it wants to do, to approve or decline. With the default, `deny`, such a call is refused and the page says so. The page cannot change this setting.
-- **Copy** takes one answer, or a code block; `/copy` takes the whole conversation. Both give Markdown.
-- **Change the agent.** The name at the top right, `/agent` and **Ask another agent** choose who answers next in the same conversation. The new agent has the memory of what was said. A council, and an agent that makes images or videos, keeps no memory: it answers one message, and the agents after it do not see that answer.
-- **What it runs on.** Each agent has the product next to its name, such as Claude Code or OpenRouter, read from its profile. A logo is shown only where its owner allows that. Other known products have two letters, such as Cl for Claude Code, and a tool Askx does not know has a terminal icon.
-- **Files.** What a run made is under its answer: pictures, video, audio and PDF to look at, a short preview of text, and a download for each file. Files that changed in the folder but may be someone else's are behind a closed line. A file up to 64 MB is copied into the conversation; a larger one is shown from where it is, until it is changed or removed. A file that looks like it holds a secret has no preview.
-- **Images and videos.** Ask an image or video agent or profile and each message makes one, within your budget. It can cost money, and the page says so. A video can take minutes; Stop ends the wait, but the provider may still charge for it.
-- **Branch** goes on from an answer in a copy of the conversation, with the memory up to there. The first stays as it was. Both work in the same folder.
-- **Commands.** Type `/`: `/new`, `/agent`, `/image`, `/branch`, `/copy`, `/undo`, `/rename`, `/cost`, `/help`.
-- **Not every profile streams.** The answer of a coding CLI arrives in one piece. A [council](/askx/council/) shows its members' turns when it has finished, and does not remember earlier messages.
-- **An ACP agent runs without asking**, under its own rules. The page marks it. It cannot wait for an approval either: a call to one of Askx's own tools that needs one is refused.
-
-### What is stored
-
-Conversations are in `$ASKX_HOME/chats/`, prompts and answers included, in files only you can read. The page has no delete yet: remove a conversation's folder there, and its memory with `askx session delete chat-ID`. A sign-in lasts 30 days, until you sign out or until the server stops. The token is not stored by the page.
-
-### From a phone
-
-The page can be installed as an app, which needs https on any device but the computer it runs on. Put a proxy that ends TLS in front (Tailscale Serve and Caddy are two), let it forward to the loopback address with the Host header unchanged, and name the address:
-
-```bash
-askx serve --chat --origin https://mac.example.ts.net
-```
-
-A request from any other address is refused. Whoever has the token can run your agents on this computer, so keep the address on a private network. This was tested in a desktop browser at phone size, not on a phone or through such a proxy.
 
 ## Warm sessions
 

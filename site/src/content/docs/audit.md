@@ -68,7 +68,6 @@ That is one line of the file, laid out to read. The fields:
 | `tool_calls` | every tool call, with `name`, `ok`, `decision`, and when there is one `reason`, `command`, `path` and `error` |
 | `approvals` | one entry for each request that was answered: `id`, `answer` (`approved`, `declined` or `expired`) and `by` (`terminal`, `callback` or `session`) |
 | `files` | the files the call produced |
-| `files_unsure` | other files that changed in the working directory meanwhile, when there are some ([Output](/askx/output/)) |
 | `error` | the reason in one line, or `""` |
 | `warnings` | only when something went wrong that did not stop the call: a price hook that failed, a media generation with no cost, a video whose length was not known, a reply of another type or with more than one file, a media tool that was not offered and why |
 | `fallback_attempts` | only when a profile's `fallback` was followed: `profile`, `model` and `error` for each profile that failed first |

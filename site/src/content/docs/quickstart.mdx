@@ -119,7 +119,7 @@ askx --json "Reply with exactly the word: ok"
 ```
 
 ```json
-{"status":"ok","answer":"ok","data":null,"files":[],"type":"text","agent":"","profile":"ollama","model":"mock-small","session":"","run_id":"3504d3e77fc7b56d","call_id":"06e4bd0408d98758","turns":1,"duration_ms":1,"usage":{"in":150,"out":1,"cached":0,"total":151,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[],"pending":null,"exit_code":0,"files_unsure":[]}
+{"status":"ok","answer":"ok","data":null,"files":[],"type":"text","agent":"","profile":"ollama","model":"mock-small","session":"","run_id":"3504d3e77fc7b56d","call_id":"06e4bd0408d98758","turns":1,"duration_ms":1,"usage":{"in":150,"out":1,"cached":0,"total":151,"estimated":false},"usd":0,"usd_source":"none","tool_calls":[],"pending":null,"exit_code":0}
 ```
 
 `--json` prints one object: the answer, `data` (the parsed value when you set a [schema](/askx/structured-output/)), the profile and model used, token `usage`, `usd`, the tool calls and `exit_code`. The process exits with the same number.

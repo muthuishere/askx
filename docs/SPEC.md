@@ -183,6 +183,7 @@ approve_ttl: 1h                     # how long a stopped run waits for an approv
 tools: standard                     # standard | none | freehand | code
 depth: 3                            # how deep agents may call agents
 audit: { content: false, keep_days: 30 }
+chat: { enabled: false }            # the chat page of askx serve --chat
 
 defaults:
   text: claude
@@ -1112,6 +1113,7 @@ the user to run `askx init`. Do not migrate.
 | `deny_list` | `on` `off` | `on` | the destructive-command list |
 | `audit.content` | bool | `false` | |
 | `audit.keep_days` | int | `30` | `0` keeps everything: no audit file, ledger or media directory is ever deleted. A negative number is exit 3 |
+| `chat.enabled` | bool | `false` | whether `askx serve --chat` may serve the chat page; without it `--chat` is exit 3 |
 | `price_hook` | path | none | absolute, or starting with `~/`; run as given (16.11) |
 | `price_ttl` | duration | `24h` | |
 | `default_price` | `{in, out}` | `{0, 0}` | USD per 1M tokens; zero prices nothing (section 8) |
@@ -1483,7 +1485,9 @@ text agent, and `pick`, `rank` and `filter` for a decision agent. A call is the 
 approval, the request and the two commands that answer it. Image and video agents are not
 offered.
 
-`--chat` adds a chat page at `/chat/`, off by default. Without it nothing under `/chat` exists.
+`--chat` adds a chat page at `/chat/`. It is off for everyone by default: it needs `chat.enabled: true`
+in `askx.yaml` as well as the flag, else exit 3 with the command that turns it on. The setting alone
+serves no page, and it is read when the server starts. Without the page nothing under `/chat` exists.
 
 - **Sign-in.** The page's files are public; every route under `/chat/api/` but the sign-in needs one.
   The token is exchanged for a random ID in a cookie (HttpOnly, SameSite=Strict, path

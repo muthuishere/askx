@@ -370,6 +370,50 @@ func TestChat_AnotherSiteCannotUseIt(t *testing.T) {
 	}
 }
 
+// The page is off for everyone until a person turns it on in their askx.yaml.
+func TestChat_IsOffUntilTheConfigTurnsItOn(t *testing.T) {
+	needsShell(t)
+	e := newEnv(t)
+	e.mock("m", testkit.OpenAI, say("x"))
+	e.vars[defaultTokenEnv] = serveToken
+	refused := func(when string) {
+		t.Helper()
+		if o := e.run("", "serve", "--chat", "--addr", "127.0.0.1:0"); o.code != ExitConfig || !strings.Contains(o.stderr+o.stdout, "askx config set chat.enabled true") {
+			t.Errorf("%s: exit %d %s", when, o.code, o.stderr)
+		}
+	}
+	page := func(s *runningServe) int {
+		t.Helper()
+		res, err := http.Get(s.url + "/chat/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if o := e.run("", "config", "get", "chat.enabled"); strings.TrimSpace(o.stdout) != "false" {
+		t.Errorf("the default: %q %s", o.stdout, o.stderr)
+	}
+	refused("no setting")
+	if o := e.run("", "config", "set", "chat.enabled", "false"); o.code != ExitOK {
+		t.Fatal(o.stderr)
+	}
+	refused("turned off")
+	if o := e.run("", "config", "set", "chat.enabled", "true"); o.code != ExitOK {
+		t.Fatal(o.stderr)
+	}
+	s := e.startServe("--addr", "127.0.0.1:0")
+	if c := page(s); c == 200 {
+		t.Error("the setting alone serves the page")
+	}
+	s.stop()
+	s = e.startServe("--chat", "--addr", "127.0.0.1:0")
+	if c := page(s); c != 200 {
+		t.Errorf("turned on: %d", c)
+	}
+	s.stop()
+}
+
 func TestChat_FlagsThatWouldExposeItAreRefused(t *testing.T) {
 	e := newEnv(t)
 	e.write()
