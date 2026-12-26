@@ -1505,8 +1505,9 @@ offered.
 - **What an agent runs on.** Next to an agent the page shows the product and, where the owner of the mark
   allows it, its logo. The server reads it from the profile: the provider when it names one program, for
   `cli` and `acp` the last part of `command`, for an API the host of `url`. Speaking OpenAI's API does not
-  make it OpenAI. Names and models are not looked at. The rest gets one icon with the command, the host,
-  "Local server" or "Unknown". An answer keeps that of the profile that gave it, also after a fallback.
+  make it OpenAI. Names and models are not looked at. Another product askx knows gets two
+  letters of askx's own. What it does not know gets one icon with the command, the host, "Local server"
+  or "Unknown". An answer keeps that of the profile that gave it, also after a fallback.
   Sources and terms: `internal/askx/chat_logos.md`.
 - **Images and videos.** A message to an image or video agent or profile, and `/image`, is the direct
   call of section 3 with the same budget and audit. The server names the file.

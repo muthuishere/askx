@@ -11,9 +11,35 @@ owner made, sponsors or endorses Askx. The MIT licence of Askx does not cover th
 | Devin | `Devin_Symbol.svg`, `Devin_Symbol_Light.svg` | the brand kit at https://devin.ai/brand | Offered for download as "the official logos and motion assets for Devin and Cognition. Ready for whatever you're making." No other terms on the page |
 | OpenCode | `opencode-logo-transparent-light.svg`, `-dark.svg` | the brand assets at https://opencode.ai/brand | A trademark of Anomaly. Not to suggest endorsement, not in a product or company name, not on merchandise. Tools that work with OpenCode "can say so" |
 | OpenRouter | `glyph-ink.svg`, `glyph-cloud.svg` | the logos at https://openrouter.ai/brand | Offered for download, the glyph for small sizes. "Please don't stretch, recolor, or remix the marks." |
-| Everything else | `logo-unknown-*.svg` | drawn for Askx | MIT, as Askx |
+| Any tool or address Askx does not know | `logo-unknown-*.svg` | drawn for Askx | MIT, as Askx |
 
-## Products that have a name but no logo here
+## Letters
+
+A product Askx knows and has no logo of gets two letters on a square, drawn by the page (`.tile` in
+`app.css`, letters in `chat_runs.go`). They are Askx's own: not the shape, colour or typeface of the
+vendor. No two products share letters or colour.
+
+| Letters | Product |
+|---|---|
+| Cl | Claude Code |
+| Cx | Codex |
+| Co | GitHub Copilot |
+| Ge | Gemini |
+| Ag | Antigravity |
+| Gr | Grok |
+| Fr | Freehand |
+| OA | OpenAI |
+| An | Anthropic |
+| xA | xAI |
+| Cf | Cloudflare |
+| Gq | Groq |
+| Ve | Vercel AI Gateway |
+| DS | DeepSeek |
+| Mi | Mistral |
+| fa | fal |
+| A2 | A2E |
+
+## Why these have letters and no logo
 
 Their terms, read on the same day, ask for permission first, or offer no file for this:
 
@@ -32,4 +58,4 @@ Their terms, read on the same day, ask for permission first, or offer no file fo
 | fal, A2E, Freehand | Not looked up |
 
 To add one that is allowed, put its two files in `chatweb/` under the key in `chat_runs.go` (such as
-`logo-claude-light.svg`) and add a row above. Answers given before that show it too.
+`logo-claude-light.svg`) and add a row above. It takes the place of the letters, in older answers too.

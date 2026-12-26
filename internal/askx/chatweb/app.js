@@ -86,9 +86,9 @@ const keepNode = v => ({v, node: null, old: S.turns.get(v.id)});
 
 // ---- what an agent runs on
 
-// The server says which product it is and which logo there is for it. The name is always there in
+// The server says which product it is and which logo or letters there are for it. The name is always there in
 // words, so the picture says nothing to a screen reader. One file is for a light page, one for a dark.
-const logo = r => el('span', {class: 'logo', 'aria-hidden': 'true'}, ['light', 'dark'].map(t => el('img', {class: 'on-' + t, src: 'logo-' + r.logo + '-' + t + '.svg', alt: '', width: '18', height: '18'})));
+const logo = r => r.tile ? el('span', {class: 'logo tile', 'data-tile': r.tile, 'aria-hidden': 'true'}, r.tile) : el('span', {class: 'logo', 'aria-hidden': 'true'}, ['light', 'dark'].map(t => el('img', {class: 'on-' + t, src: 'logo-' + r.logo + '-' + t + '.svg', alt: '', width: '18', height: '18'})));
 const named = (r, name) => [r ? logo(r) : null, el('span', {class: 'nm'}, name), r && r.name.toLowerCase() !== name.toLowerCase() ? el('span', {class: 'on'}, r.name) : null];
 
 // ---- an answer

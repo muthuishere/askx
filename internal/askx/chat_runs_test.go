@@ -3,9 +3,11 @@ package askx
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -69,12 +71,78 @@ func TestRuns_AreReadFromTheProviderTheCommandAndTheURL(t *testing.T) {
 			t.Errorf("provider %s runs on nothing known", p)
 		}
 	}
-	if v := (runsOn{"claude", "Claude Code"}).view(); v.Name != "Claude Code" || v.Logo != "claude" && v.Logo != "unknown" {
+	if v := (runsOn{"claude", "Claude Code"}).view(); *v != (runsView{Tile: "Cl", Name: "Claude Code"}) {
 		t.Errorf("%+v", v)
 	}
-	if v := (runsOn{"", "muse"}).view(); *v != (runsView{"unknown", "muse"}) {
+	if v := (runsOn{"devin", "Devin"}).view(); *v != (runsView{Logo: "devin", Name: "Devin"}) {
 		t.Errorf("%+v", v)
 	}
+	if v := (runsOn{"", "muse"}).view(); *v != (runsView{Logo: "unknown", Name: "muse"}) {
+		t.Errorf("%+v", v)
+	}
+}
+
+// Every product askx knows can be told apart without its logo: by letters no other has, in a colour no
+// other has, readable on a light and a dark page.
+func TestRuns_LettersOfKnownProducts(t *testing.T) {
+	css, _ := chatWeb.ReadFile("chatweb/app.css")
+	record, _ := os.ReadFile("chat_logos.md")
+	known := map[string]string{}
+	for _, m := range []map[string]runsOn{runsProviders, runsCommands, runsHosts} {
+		for _, o := range m {
+			known[o.Key] = o.Name
+		}
+	}
+	letters, hues := map[string]string{}, map[string]string{}
+	for key, name := range known {
+		v := (runsOn{key, name}).view()
+		if v.Logo == "unknown" || (v.Logo == "") == (v.Tile == "") {
+			t.Errorf("%s: %+v", name, v)
+		}
+		if v.Tile == "" {
+			continue
+		}
+		if was := letters[strings.ToLower(v.Tile)]; was != "" || len(v.Tile) != 2 {
+			t.Errorf("%s and %s are both %q", name, was, v.Tile)
+		}
+		letters[strings.ToLower(v.Tile)] = name
+		m := regexp.MustCompile(`\[data-tile=` + v.Tile + `\]\{--h:(\d+)\}`).FindSubmatch(css)
+		if m == nil {
+			t.Errorf("%s has no colour", name)
+			continue
+		}
+		if was := hues[string(m[1])]; was != "" {
+			t.Errorf("%s and %s have one colour", name, was)
+		}
+		hues[string(m[1])] = name
+		h, _ := strconv.ParseFloat(string(m[1]), 64)
+		for _, l := range [][2]float64{{.88, .24}, {.27, .88}} { // .tile in app.css
+			if c := contrast(luminance(h, .35, l[0]), luminance(h, .45, l[1])); c < 4.5 {
+				t.Errorf("%s: contrast %.1f", name, c)
+			}
+		}
+		if !strings.Contains(string(record), "| "+v.Tile+" | "+name+" |") {
+			t.Errorf("%s is not in chat_logos.md", name)
+		}
+	}
+	if len(letters) != len(runsTiles) || !strings.Contains(string(css), "--tb:88%;--tf:24%") || !strings.Contains(string(css), "--tb:27%;--tf:88%") {
+		t.Errorf("%d of %d tiles are used, or the shades are others than were checked", len(letters), len(runsTiles))
+	}
+}
+
+func contrast(a, b float64) float64 { return (max(a, b) + .05) / (min(a, b) + .05) }
+
+// luminance is the WCAG relative luminance of an hsl colour.
+func luminance(h, s, l float64) float64 {
+	part := func(n float64) float64 {
+		k := math.Mod(n+h/30, 12)
+		c := l - s*min(l, 1-l)*max(-1, min(k-3, 9-k, 1))
+		if c <= .04045 {
+			return c / 12.92
+		}
+		return math.Pow((c+.055)/1.055, 2.4)
+	}
+	return .2126*part(0) + .7152*part(8) + .0722*part(4)
 }
 
 // A logo is a picture and nothing else, and each has a file for a light and a dark page and a line
@@ -165,7 +233,7 @@ func TestChat_CouncilMembersSayWhatTheyRanOn(t *testing.T) {
 	e.globalAgent("board", "---\ndoes: text\ndescription: two\nprofile: m\nask: [m, x]\n---\n")
 	p := e.chat().signIn()
 	tv := p.until(p.start("agent", "board", "q"), turnDone).end()
-	if len(tv.Council) != 2 || tv.Council[0].Runs == nil || tv.Council[0].Runs.Name != "Local server" || tv.Council[1].Runs == nil || *tv.Council[1].Runs != (runsView{"unknown", "muse"}) {
+	if len(tv.Council) != 2 || tv.Council[0].Runs == nil || tv.Council[0].Runs.Name != "Local server" || tv.Council[1].Runs == nil || *tv.Council[1].Runs != (runsView{Logo: "unknown", Name: "muse"}) {
 		t.Errorf("%+v", tv.Council)
 	}
 }

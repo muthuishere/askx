@@ -17,22 +17,34 @@ type runsOn struct {
 	Name string `json:"name"`
 }
 
-// view is what the page is given: the logo there is a file for, else the one icon for the rest.
+// runsTiles are the letters askx draws for a product it knows and has no logo of (chat_logos.md). They
+// are in no vendor's shape, colour or type. The colour of each is in app.css.
+var runsTiles = map[string]string{
+	"claude": "Cl", "codex": "Cx", "copilot": "Co", "gemini": "Ge", "antigravity": "Ag", "grok": "Gr", "freehand": "Fr",
+	"openai": "OA", "anthropic": "An", "xai": "xA", "cloudflare": "Cf", "groq": "Gq", "vercel": "Ve", "deepseek": "DS", "mistral": "Mi",
+	"fal": "fa", "a2e": "A2",
+}
+
+// view is what the page is given: the logo there is a file for, else the letters of a product askx
+// knows, else the one icon for the rest.
 func (o runsOn) view() *runsView {
 	if o.Name == "" { // a turn from before askx kept it
 		return nil
 	}
-	logo := "unknown"
 	if o.Key != "" {
 		if _, err := chatWeb.Open("chatweb/" + logoFile(o.Key, "light")); err == nil {
-			logo = o.Key
+			return &runsView{Logo: o.Key, Name: o.Name}
+		}
+		if t := runsTiles[o.Key]; t != "" {
+			return &runsView{Tile: t, Name: o.Name}
 		}
 	}
-	return &runsView{Logo: logo, Name: o.Name}
+	return &runsView{Logo: "unknown", Name: o.Name}
 }
 
 type runsView struct {
-	Logo string `json:"logo"`
+	Logo string `json:"logo,omitempty"` // a file, or
+	Tile string `json:"tile,omitempty"` // two letters
 	Name string `json:"name"`
 }
 
