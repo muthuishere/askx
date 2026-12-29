@@ -163,11 +163,14 @@ AGENTS
   the call (exit 3); a broken project agent never falls back to the global one of that name.
   askx agent list shows every file found and which one wins. agent add NAME takes --does
   --description --profile --model --tools --schema (file or JSON) --budget (repeatable) --ask
-  --rounds --body (- reads stdin) --approve --when and writes a global agent. Five come ready-made and need only
-  their name: askx agent add review | debug | plan | council | askx-ops. Each is a file you can edit. Remove a project agent by deleting its file.
+  --rounds --body (- reads stdin) --approve --when --makes and writes a global agent. Five come
+  ready-made and need only their name: askx agent add review | debug | plan | council | askx-ops. Each is a file you can edit. Remove a project agent by deleting its file.
   agent export [--dir D] and install write askx-NAME definitions for Claude Code, Codex and
   OpenCode that run askx @NAME. Without --dir they go to each installed host and cover the
   global agents; with --dir they cover the agents visible from here, and the path picks the format.
+
+  makes: image or video in a text agent says what the tool it runs makes, so the chat page can word a
+  prompt for it. An agent with does: image or video needs no such line.
 
 AGENTS THAT START BY THEMSELVES
   approve: every in an agent file asks before each change, also inside the folder: every command that

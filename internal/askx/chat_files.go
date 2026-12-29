@@ -57,7 +57,7 @@ type chatFile struct {
 	Mod  int64  `json:"mod,omitempty"`
 }
 
-var chatFileRe = regexp.MustCompile(`^(img-[0-9]+\.(png|jpg|gif|webp)|file-[0-9]+)$`)
+var chatFileRe = regexp.MustCompile(`^(img-[0-9]+\.(png|jpg|gif|webp)|file-[0-9]+|in-[0-9]+\.[a-z0-9]{1,5})$`)
 
 // secretName is the name of a file that usually holds a key or a password.
 var secretName = regexp.MustCompile(`(?i)(^\.env|\.env$|^\.(npmrc|netrc|pgpass|git-credentials|htpasswd)$|^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|ppk)$|credential|secret|passw(or)?d|(^|[-_.])tokens?([-_.]|$)|^kubeconfig|service[-_]?account)`)
@@ -395,6 +395,12 @@ func (c *chatServer) handleFile(w http.ResponseWriter, r *http.Request) {
 	if v := c.conv(id); v != nil && chatFileRe.MatchString(name) {
 		v.mu.Lock()
 		for _, t := range v.rec.Turns {
+			for i := range t.Files {
+				if t.Files[i].Name == name {
+					one := t.Files[i]
+					f = &one
+				}
+			}
 			for _, l := range t.Legs {
 				for i := range l.Files {
 					if l.Files[i].Name == name {

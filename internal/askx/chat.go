@@ -160,6 +160,9 @@ func (c *chatServer) handler() http.Handler {
 	api.HandleFunc("POST /chat/api/signout", c.handleSignOut)
 	api.HandleFunc("GET /chat/api/settings", c.handleSettings)
 	api.HandleFunc("POST /chat/api/settings/{do}", c.handleSettingsDo)
+	api.HandleFunc("POST /chat/api/uploads", c.handleUpload)
+	api.HandleFunc("GET /chat/api/uploads/{id}", c.handleUploaded)
+	api.HandleFunc("POST /chat/api/rewrite", c.handleRewrite)
 	api.HandleFunc("POST /chat/api/chats", c.handleCreate)
 	api.HandleFunc("POST /chat/api/chats/{id}/{do}", c.handleDo)
 
@@ -199,8 +202,13 @@ func (c *chatServer) handler() http.Handler {
 				writeError(w, http.StatusForbidden, "this request does not come from the askx page")
 				return
 			}
-			if t, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); t != "application/json" {
-				writeError(w, http.StatusUnsupportedMediaType, "send JSON")
+			// a file is sent as it is; that type, too, is one another site cannot send without being asked first
+			want, say := "application/json", "send JSON"
+			if r.URL.Path == "/chat/api/uploads" {
+				want, say = "application/octet-stream", "send the file as application/octet-stream"
+			}
+			if t, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); t != want {
+				writeError(w, http.StatusUnsupportedMediaType, "%s", say)
 				return
 			}
 		}
@@ -233,6 +241,7 @@ type chatChoice struct {
 	Warn        bool   `json:"warn"`
 	Project     bool   `json:"project"`
 	Default     bool   `json:"default"`
+	Makes       string `json:"makes,omitempty"` // image | video, made directly or by the tool of a text agent
 
 	Runs *runsView `json:"runs,omitempty"`
 }
@@ -250,7 +259,7 @@ func (c *chatServer) handleState(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		t := c.s.chatTarget(cfg, e.Agent, "")
-		out = append(out, chatChoice{Kind: "agent", Name: e.Name, Does: e.Agent.Does, Description: e.Agent.Description, Label: t.label, Warn: t.warn, Project: e.Source == agentProject, Runs: t.runs.view()})
+		out = append(out, chatChoice{Kind: "agent", Makes: t.result, Name: e.Name, Does: e.Agent.Does, Description: e.Agent.Description, Label: t.label, Warn: t.warn, Project: e.Source == agentProject, Runs: t.runs.view()})
 	}
 	for _, n := range cfg.names() {
 		p := cfg.Profiles[n]
@@ -258,7 +267,7 @@ func (c *chatServer) handleState(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		t := c.s.chatTarget(cfg, nil, n)
-		out = append(out, chatChoice{Kind: "profile", Name: n, Does: p.Does, Label: t.label, Warn: t.warn, Runs: t.runs.view(),
+		out = append(out, chatChoice{Kind: "profile", Makes: t.result, Name: n, Does: p.Does, Label: t.label, Warn: t.warn, Runs: t.runs.view(),
 			Description: firstNonEmpty(p.Description, strings.Trim(p.Provider+", "+p.Model, ", "))})
 	}
 	at := func(kind, name string) int {
@@ -313,10 +322,11 @@ func (c *chatServer) checkMessage(text string, image bool) error {
 
 func (c *chatServer) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Kind  string `json:"kind"`
-		Name  string `json:"name"`
-		Text  string `json:"text"`
-		Image bool   `json:"image"`
+		Kind  string   `json:"kind"`
+		Name  string   `json:"name"`
+		Text  string   `json:"text"`
+		Image bool     `json:"image"`
+		Files []string `json:"files"` // uploads
 	}
 	if !c.read(w, r, &req) {
 		return
@@ -329,16 +339,16 @@ func (c *chatServer) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	id, err := c.create(req.Kind, req.Name, req.Text, req.Image, "")
+	id, err := c.create(req.Kind, req.Name, req.Text, req.Image, "", req.Files...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "%v", err)
+		writeError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": id})
 }
 
 // create begins a conversation with its first message. event is what began it, when nobody did.
-func (c *chatServer) create(kind, name, text string, image bool, event string) (string, error) {
+func (c *chatServer) create(kind, name, text string, image bool, event string, files ...string) (string, error) {
 	now := time.Now().UTC()
 	title := chatTitle(text)
 	if event != "" {
@@ -348,7 +358,8 @@ func (c *chatServer) create(kind, name, text string, image bool, event string) (
 	c.mu.Lock()
 	c.convs[v.rec.ID] = v
 	c.mu.Unlock()
-	if err := c.send(v, text, image); err != nil {
+	if err := c.send(v, text, image, files); err != nil {
+		os.RemoveAll(chatDir(c.s.home, v.rec.ID))
 		c.mu.Lock()
 		delete(c.convs, v.rec.ID)
 		c.mu.Unlock()
@@ -368,14 +379,15 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 	switch r.PathValue("do") {
 	case "send":
 		var req struct {
-			Text  string `json:"text"`
-			Image bool   `json:"image"`
+			Text  string   `json:"text"`
+			Image bool     `json:"image"`
+			Files []string `json:"files"` // uploads, or files of an earlier message by name
 		}
 		if !c.read(w, r, &req) {
 			return
 		}
 		if err = c.checkMessage(req.Text, req.Image); err == nil {
-			err = c.send(v, req.Text, req.Image)
+			err = c.send(v, req.Text, req.Image, req.Files)
 		}
 	case "do": // one of the buttons under the last answer
 		var req struct {
@@ -606,6 +618,7 @@ type turnView struct {
 	ID        int           `json:"id"`
 	Text      string        `json:"text"`
 	Image     bool          `json:"image"`
+	Files     []fileView    `json:"files,omitempty"` // what the person attached
 	State     string        `json:"state"`
 	Stopping  bool          `json:"stopping"`
 	Legs      []legView     `json:"legs"`
@@ -683,6 +696,9 @@ func (t *chatTurn) view(h, id string) turnView {
 	o := turnView{ID: t.ID, Text: t.Text, Image: t.Image, State: t.State, Stopping: t.stopping, Error: t.Error, AskHint: t.AskHint,
 		Changed: t.Changed, Profile: t.Profile, Runs: t.Runs.view(), By: t.By, Kind: t.Kind, Alone: t.Alone, Makes: t.Makes, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
 		Forgotten: !t.Remembered && t.State != turnWorking && t.State != turnWaiting}
+	for i := range t.Files {
+		o.Files = append(o.Files, t.Files[i].view(h, id))
+	}
 	for _, l := range t.Legs {
 		text, acts := chatActions(l.Text)
 		lv := legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(text), Text: text, Actions: acts, More: l.More}

@@ -791,7 +791,7 @@ Decisions taken while building, each the safer reading of the text above:
 | What makes a call an image or a video | An agent's `does`, else the `does` of the profile named with `-p`, else the extension of `-o` (section 3). The profile never changes what `-o` says, and `-o` never changes what the profile does: a disagreement is exit 2 and generates nothing. Less spend over a guess. |
 | `-o` on a call that is not image or video, with a picture's extension | Exit 2: a text answer is not written to a file that looks like a picture. |
 | What a media prompt is made of | The words, each `-f` file and the text piped in, joined by a blank line, with no `<file>` frame and no name, so nothing that names a local file is sent to a provider. The body of an image or video agent goes first, because an image model has no system prompt to put it in. |
-| An image or a PDF given to an image or video call | Exit 2: ToolNexus's image and video calls take text. `--session`, `--schema` and `--system` are exit 2; `--tools` and `--approve` are accepted and ignored, as for a decision. |
+| An image or a PDF given to an image or video call | Exit 2: ToolNexus's image and video calls take text. One picture given with `-f` to a video call is what the video starts with; only a `fal` profile whose model is not a text-to-video one can take it, any other is exit 3 before anything is paid for. `--session`, `--schema` and `--system` are exit 2; `--tools` and `--approve` are accepted and ignored, as for a decision. |
 | Where a direct call's file goes | Only to `-o`, written whole or not at all. The call asks ToolNexus for the bytes inline, so nothing else is saved anywhere. A reply that is only a URL is exit 1: askx makes no request of its own to an address a provider names. When a reply holds more than one file the first is written and the audit record says how many there were; one of another MIME type than the call's is written with a warning. |
 | Where the files of a model's `generate_*` call go | `$ASKX_HOME/media/RUN_ID/`, mode 0700, made when the run's first generation starts (a call that makes none leaves nothing) and never in the working directory, because nobody asked for a file there. What a client saved elsewhere stays where it is. The directories that nothing has been written to for `audit.keep_days` days are deleted when a run makes one, as the audit files are. |
 | When a media tool is offered | When the profile of `defaults.image` or `defaults.video` can be used: its key is set, its client can be built and, with a USD limit in force (the call's own or its run's), a price resolves for it. If not, it is not offered, and `warnings` says why, so a model is not given a tool that could only fail. A call with `--tools none` has none. |
@@ -1182,6 +1182,7 @@ Markdown with YAML frontmatter. The name is the file name (`[a-z0-9][a-z0-9_-]*`
 | `tools` | harness value | optional; text only |
 | `schema` | JSON Schema, inline or a path | optional; text and decision |
 | `budget` | `{tokens, usd}` | may lower, never raise |
+| `makes` | `image`, `video` | optional; text only: what the tool that the agent runs makes. The chat page words a rewrite for it |
 | `approve` | `every` | optional; ask before every change. No other value: an agent may only tighten |
 | `when` | event, or a list | optional; global text agents only; starts it under `serve --chat` (16.12), and implies `approve: every` |
 
@@ -1526,6 +1527,17 @@ serves no page, and it is read when the server starts. Without the page nothing 
 - **Runs** belong to the server and go on when the page closes; a page that returns gets what
   changed. One run at a time in a conversation. Stopping the server stops its runs, and they are
   marked as interrupted. A run is the call of `/v1/ask` with the same policy, budget and audit.
+- **Attachments.** `POST /chat/api/uploads?name=NAME` takes one file as `application/octet-stream`, at most
+  100 MB, under the same sign-in and Origin rules; its type is told from its content. A message names up
+  to 10 uploads, or files of an earlier message, and they become `in-N.EXT` in the folder of the
+  conversation: copied by a branch, removed by undo. An upload that is not sent goes after a day. A
+  picture, a PDF and a text of up to 200 KB go into the message where the model can take them. An agent
+  with tools is also told the path of every file, for a command that takes one, and its read tool may
+  open these files and nothing else in that folder. An image profile takes no file, a video profile one
+  picture (section 14). A file that nobody could use is 400, and nothing is sent.
+- **Rewrite.** `POST /chat/api/rewrite` gives a better wording of a message and sends nothing. It is one
+  call to the profile of the default agent, without that agent's instructions and with no tools. What it
+  asks for depends on what comes out of the agent the message is for: an answer, an image or a video.
 - **Agents.** A conversation has one agent or profile, the one it began with; another one is another
   conversation, and a message that names one is 400. A council and an image or video agent keep no
   memory: each message stands alone. Decision agents are not offered.

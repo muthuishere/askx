@@ -24,6 +24,8 @@ const S = {
   pick: null,        // who a new conversation talks to
   page: '',          // 'settings', 'settings/new' or 'settings/NAME' instead of a conversation
   notes: [],         // answers of /cost and /help, on this page only
+  files: [],         // attached to the next message: {id, name, kind, size, state: up | '' , kept}
+  rw: null,          // a rewrite: {was, now} once it is there, {stop} while it is made
   q: '', flash: '', offline: false, busy: false, view: 'chat', shown: ''
 };
 const last = () => { const t = [...S.turns.values()].pop(); return t ? t.v : null };
@@ -194,7 +196,7 @@ function badBox(t, isLast) {
     t.ask_hint ? el('p', {}, 'To be asked instead, run this in a terminal: ', el('code', {}, 'askx config set approve ask')) : null,
     t.makes && t.state !== 'denied' ? el('p', {}, 'If the ' + t.makes + ' had been started, the provider may still charge for it.') : null,
     t.forgotten && !alone ? el('p', {class: 'note'}, 'The agent will not remember this message or its answer.') : null,
-    isLast ? el('div', {class: 'acts'}, el('button', {class: 'btn', type: 'button', onclick: () => send(t.text, t.image)}, 'Try again')) : null);
+    isLast ? el('div', {class: 'acts'}, el('button', {class: 'btn', type: 'button', onclick: () => send(t.text, t.image, (t.files || []).map(f => f.name))}, 'Try again')) : null);
 }
 
 // ---- files
@@ -213,6 +215,16 @@ function zoom(f, alt) {
   const d = $('#zoom');
   d.replaceChildren(el('div', {class: 'dh'}, el('div', {}, el('h2', {id: 'zt'}, f.caption), el('span', {}, download(f), el('button', {class: 'txt', type: 'button', onclick: () => d.close()}, 'Close')))), el('img', {src: fileURL(f), alt, onclick: () => d.close()}));
   d.showModal();
+}
+function userNode(t) {
+  const fs = t.files || [];
+  return el('div', {class: 'user'}, (t.image ? '/image ' : '') + t.text, fs.length ? el('div', {class: 'given'}, fs.map(f => {
+    const chip = () => el('a', {class: 'chipf', href: fileURL(f, true), download: f.caption, title: 'Download ' + f.caption}, f.caption);
+    if (f.gone) return el('span', {class: 'chipf'}, f.caption + ' (gone)');
+    if (f.kind !== 'image' || f.big) return chip();
+    const b = el('button', {class: 'pic', type: 'button', title: 'Enlarge ' + f.caption, onclick: () => zoom(f, f.caption)}, el('img', {src: fileURL(f), alt: f.caption, onerror: () => b.replaceWith(chip())}));
+    return b;
+  })) : null);
 }
 function mediaBox(t, f) {
   const by = t.makes ? 'Made with ' + t.profile + (t.image ? '. The agent does not see it.' : '') : f.caption;
@@ -311,7 +323,7 @@ function drawChat(bottom) {
     if (!t.v.image) { if (by && by !== k) nodes.push(fromHere(t, t.v.by, t.v.alone, t.v.makes)); by = k }
     if (!t.node || t.isLast !== isLast && TITLES[t.v.state]) {
       const was = t.node || t.old && t.old.node, open = new Set(was ? [...was[1].querySelectorAll('details[open]')].map(d => d.dataset.key) : []);
-      t.node = [t.old && t.old.node ? t.old.node[0] : el('div', {class: 'user'}, (t.v.image ? '/image ' : '') + t.v.text), answerNode(t.v, open, isLast)];
+      t.node = [t.old && t.old.node ? t.old.node[0] : userNode(t.v), answerNode(t.v, open, isLast)];
       t.old = null;
     }
     t.isLast = isLast;
@@ -349,11 +361,17 @@ function controls() {
   if ($('#whob').dataset.face !== face) { $('#whob').dataset.face = face; $('#whob').replaceChildren(el('span', {class: 'by'}, named(on, who || ''))) }
   $('#whob').setAttribute('aria-label', 'Answers: ' + who + (on && on.name !== who ? ', on ' + on.name : '') + (S.id ? '. Start a new conversation with another agent' : '. Choose another agent'));
   $('#whob').title = (S.id ? 'New conversation with another agent' : 'Choose an agent') + ' (' + combo('k') + ')';
-  const makes = c && c.does !== 'text' && c.does;
+  const makes = c && c.makes;
   t.placeholder = !who ? 'Message' : makes ? 'Describe the ' + makes + ' for ' + who : 'Message ' + who;
   const stop = s === 'working' && !command;
   b.textContent = stop ? 'Stop' : 'Send';
-  b.disabled = S.busy || S.offline || (stop ? last().stopping : !text || s === 'waiting' && !command || !who && !command);
+  const rw = $('#rw'), what = draft(), undoes = S.rw && S.rw.now === t.value;
+  rw.hidden = !!S.page || !(S.rw && S.rw.stop) && (!what || !who || s === 'working');
+  rw.textContent = S.rw && S.rw.stop ? 'Cancel' : undoes ? 'Undo rewrite' : 'Rewrite';
+  rw.title = undoes ? 'Put your own words back' : 'Your default agent words it better. You see it before it is sent (' + combo('e', true) + ')';
+  rw.disabled = S.offline; t.readOnly = !!(S.rw && S.rw.stop);
+  $('#clip').title = 'Attach files (' + combo('u', true) + ')';
+  b.disabled = S.busy || S.offline || !stop && (!!(S.rw && S.rw.stop) || S.files.some(f => f.state)) || (stop ? last().stopping : !text || s === 'waiting' && !command || !who && !command);
   $('.offline').hidden = !S.offline;
   const h = $('.hint');
   h.textContent = S.flash || (S.offline ? 'Not connected. You can write now and send later.' : s === 'waiting' ? 'Approve or decline above before you send another message, or type /undo to remove it.' : S.id ? '' : 'Type / for commands.');
@@ -363,22 +381,73 @@ const flash = t => { S.flash = t; controls() };
 
 // ---- what a person does
 
-async function send(text, image) {
+async function send(text, image, files = []) {
   if (S.busy) return false;
   S.busy = true; S.notes = []; flash('');
   try {
     if (S.id) {
-      await api('chats/' + S.id + '/send', {text, image: !!image});
+      await api('chats/' + S.id + '/send', {text, image: !!image, files});
     }
     else {
       if (!S.pick) throw new Failure(0, 'Choose who to ask first.');
-      const r = await api('chats', {kind: S.pick.kind, name: S.pick.name, text, image: !!image});
+      const r = await api('chats', {kind: S.pick.kind, name: S.pick.name, text, image: !!image, files});
       go(r.id);
     }
     const sc = $('.scroll'); sc.scrollTop = sc.scrollHeight;
     return true;
   } catch (f) { S.flash = f.message; return false }
   finally { S.busy = false; controls() }
+}
+// the files of the next message. Each is uploaded as soon as it is chosen, so sending is quick
+function drawFiles() {
+  const b = $('#atts');
+  b.hidden = !S.files.length;
+  b.replaceChildren(...S.files.map(f => el('span', {class: 'att'}, f.kind === 'image' && !f.state ? el('img', {src: f.kept ? fileURL({name: f.id}) : '/chat/api/uploads/' + f.id, alt: ''}) : null,
+    el('span', {class: 'nm', title: f.name}, f.name), el('span', {class: 'on'}, f.state ? 'Uploading…' : size1(f.size)),
+    el('button', {class: 'txt', type: 'button', 'aria-label': 'Remove ' + f.name, onclick: () => { S.files = S.files.filter(x => x !== f); drawFiles(); $('#msg').focus() }}, '×'))));
+  controls();
+}
+function attach(list) {
+  const fs = [...list];
+  if (!fs.length || S.page || !S.state) return;
+  if (S.files.length + fs.length > 10) { flash('A message takes at most 10 files.'); return }
+  flash('');
+  for (const x of fs) {
+    const f = {name: x.name || 'picture.png', size: x.size, state: 'up'};
+    S.files.push(f);
+    if (x.size > 100 << 20) { S.files.pop(); flash(f.name + ' is larger than 100 MB.'); continue }
+    fetch('/chat/api/uploads?name=' + encodeURIComponent(f.name), {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: x}).then(async r => {
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 401) signIn();
+      if (!r.ok) throw new Error(j.error || f.name + ' was not attached.');
+      Object.assign(f, j, {state: ''}); drawFiles();
+    }).catch(e => { S.files = S.files.filter(y => y !== f); drawFiles(); flash(e instanceof TypeError ? f.name + ' was not attached: a folder cannot be, and askx has to be reachable.' : e.message) });
+  }
+  drawFiles();
+}
+
+// the words that a rewrite is about, and who they are for: /image goes to the image profile
+function draft() {
+  const v = $('#msg').value, m = /^\/image\s+([\s\S]*\S)/.exec(v);
+  if (m) return S.state.image ? {text: m[1], pre: '/image ', kind: 'profile', name: S.state.image} : null;
+  if (!v.trim() || /^\/[^/]/.test(v) || v.trim() === '/') return null;
+  const c = S.id ? S.chat && {kind: S.chat.kind, name: S.chat.agent} : S.pick;
+  return c ? {text: v.trim(), pre: '', kind: c.kind, name: c.name} : null;
+}
+async function rewrite() {
+  const t = $('#msg');
+  if (S.rw && S.rw.stop) { S.rw.stop.abort(); return }
+  if (S.rw && S.rw.now === t.value) { t.value = S.rw.was; S.rw = null; size(); flash(''); t.focus(); return }
+  const d = draft(), was = t.value, stop = new AbortController();
+  if (!d || S.files.some(f => f.state)) return;
+  S.rw = {stop}; flash('Rewriting with your default agent…');
+  try {
+    const r = await fetch('/chat/api/rewrite', {method: 'POST', signal: stop.signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind: d.kind, name: d.name, text: d.text, files: S.files.map(f => f.id)})}), j = await r.json().catch(() => ({}));
+    if (r.status === 401) signIn();
+    if (!r.ok) throw new Error(j.error || 'It could not be rewritten.');
+    t.value = d.pre + j.text; S.rw = {was, now: t.value};
+    size(); t.focus(); flash('Rewritten by ' + j.by + '. Change what you like, then send it.');
+  } catch (e) { S.rw = null; flash(e.name === 'AbortError' ? '' : e instanceof TypeError ? 'Not rewritten: this page cannot reach askx.' : e.message) }
 }
 async function act(what, body, done) {
   try { await api('chats/' + S.id + '/' + what, body || {}); if (done) done(); return true } catch (f) { flash(f.message); return false }
@@ -393,6 +462,7 @@ function slashWho(k) {
   const c = k === 'image' ? S.state.image && choice('profile', S.state.image) : k === 'agent' && (S.id && S.chat && choice(S.chat.kind, S.chat.agent) || !S.id && S.pick);
   return c ? el('span', {class: 'by'}, named(c.runs, c.name)) : null;
 }
+const sent = ok => { if (ok) { S.files = []; S.rw = null; drawFiles() } return ok };
 let hi = 0;
 async function run(v) {
   const m = /^\/(\S*)\s*([\s\S]*)$/.exec(v), k = m[1], a = m[2].trim();
@@ -403,7 +473,7 @@ async function run(v) {
   if (k === 'agent') { openPick(); return true }
   if (k === 'settings') { go('settings'); return true }
   if (k === 'help') { openKeys(); return true }
-  if (k === 'image') return !a ? no('Say what to draw: /image a green tea tin') : !S.state.image ? no('There is no default image profile. Add one in a terminal with askx profile add.') : send(a, true);
+  if (k === 'image') return !a ? no('Say what to draw: /image a green tea tin') : !S.state.image ? no('There is no default image profile. Add one in a terminal with askx profile add.') : send(a, true, S.files.map(f => f.id)).then(sent);
   if (!S.id || !S.chat) return no('Start a conversation first.');
   if (k === 'branch') return branch(0);
   if (k === 'copy') {
@@ -450,7 +520,7 @@ const alt = mac ? '⌥' : 'Alt+';
 const newChat = () => { S.pick = null; keepPick(); go(''); if (wide()) $('#msg').focus() };
 const KEYS = [
   [combo('k'), 'Choose an agent and start a conversation'], [combo('o', true), 'New conversation with your default agent'], ['/', 'Write a message'], ['↑', 'In an empty message: bring back your last one'],
-  [combo('.'), 'Stop the run'], [combo('c', true), 'Copy the last answer'], [alt + '↑  ' + alt + '↓', 'Previous or next conversation'], [combo('f', true), 'Search conversations'], [combo('/'), 'Show this list'],
+  [combo('u', true), 'Attach files, or drop or paste them'], [combo('e', true), 'Rewrite your message with your default agent, before you send it'], [combo('.'), 'Stop the run'], [combo('c', true), 'Copy the last answer'], [alt + '↑  ' + alt + '↓', 'Previous or next conversation'], [combo('f', true), 'Search conversations'], [combo('/'), 'Show this list'],
   ['Enter', 'Send'], [mac ? '⇧Enter' : 'Shift+Enter', 'New line'], ['Esc', 'Close a window or the command list']];
 function openKeys() {
   const dl = x => el('dl', {class: 'cmds'}, x.map(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
@@ -470,14 +540,14 @@ addEventListener('keydown', e => {
     if (k === '/') f = open && open.id === 'keys' ? () => open.close() : open ? null : openKeys;
     else if (open) f = k === 'k' && open.id === 'pick' ? () => open.close() : null;
     else if (!e.shiftKey) f = {k: openPick, '.': () => { if (S.id && turnState() === 'working' && !last().stopping) act('stop') }}[k];
-    else f = {o: newChat, f: () => { if (!wide()) go('list'); $('#q').focus(); $('#q').select() }, c: async () => {
+    else f = {o: newChat, e: S.page ? null : rewrite, u: S.page ? null : () => $('#file').click(), f: () => { if (!wide()) go('list'); $('#q').focus(); $('#q').select() }, c: async () => {
       const t = last(), s = t && answerText(t);
       flash(!s ? 'There is no answer to copy yet.' : await toClipboard(s) ? 'Copied the last answer.' : 'This browser did not allow copying.');
     }}[k];
   } else if (!open && !e.metaKey && !e.ctrlKey) {
     if (e.altKey && !draft && (k === 'arrowup' || k === 'arrowdown')) f = () => step(k === 'arrowup' ? -1 : 1);
     else if (!e.altKey && !typing && k === '/') f = () => { if (S.view === 'chat') $('#msg').focus() };
-    else if (!e.altKey && !e.shiftKey && k === 'arrowup' && at.id === 'msg' && !draft && S.id && last()) f = () => { at.value = (last().image ? '/image ' : '') + last().text; size(); controls() };
+    else if (!e.altKey && !e.shiftKey && k === 'arrowup' && at.id === 'msg' && !draft && S.id && last()) f = () => { const l = last(); at.value = (l.image ? '/image ' : '') + l.text; if (!S.files.length) S.files = (l.files || []).filter(x => !x.gone).map(x => ({id: x.name, name: x.caption, kind: x.kind, size: x.size, state: '', kept: true})); size(); drawFiles() };
   }
   if (!f) return;
   e.preventDefault();
@@ -498,6 +568,7 @@ function route() {
   if (h === 'list' && S.id) { drawList(); return }
   if (id !== S.id || !es) {
     S.id = id; S.chat = null; S.turns = new Map(); S.seq = 0; S.notes = []; S.shown = '';
+    S.files = S.files.filter(f => !f.kept); drawFiles();
     follow();
   }
   drawList();
@@ -560,6 +631,7 @@ function agentForm(box, s, a, fresh) {
   const name = el('input', {id: 'fn', value: a.name, maxlength: '60', placeholder: 'Recipe helper', autocomplete: 'off', required: true}), body = el('textarea', {id: 'fb', rows: '8', placeholder: 'You help me cook with what I have at home. Ask what is in the fridge, then give one simple recipe.'}, a.body);
   const desc = el('input', {id: 'fd', value: a.description, maxlength: '200', placeholder: 'Left empty: the first line above'}), tools = el('input', {type: 'checkbox', id: 'ft', checked: a.tools}), starts = el('textarea', {id: 'fw', rows: '2', placeholder: 'memory below 10GB'}, (a.when || []).join('\n')), how = el('p', {class: 'how'});
   const prof = el('select', {id: 'fp'}, el('option', {value: ''}, 'Default' + (std ? ' (' + std.name + ')' : '')), ps.map(p => el('option', {value: p.name, selected: p.name === a.profile}, p.name + (p.runs ? ' · ' + p.runs.name : ''))));
+  const makes = el('select', {id: 'fm'}, [['', 'An answer'], ['image', 'Images, with a tool it runs'], ['video', 'Videos, with a tool it runs']].map(([v, l]) => el('option', {value: v, selected: v === (a.makes || '')}, l)));
   const say = () => { const p = ps.find(x => x.name === prof.value) || std, on = tools.checked || !text; const asks = p && on && text && !p.own && (a.approve || starts.value.trim()); how.textContent = asks ? 'Asks before every change' : p ? on ? p.label : p.label_none : ''; how.classList.toggle('warn', !!p && !asks && (on ? p.warn : p.warn_none)) };
   prof.onchange = tools.onchange = starts.oninput = say; say();
   const err = el('p', {class: 'err', role: 'alert', hidden: true}), save = el('button', {class: 'btn main-a'}, fresh ? 'Create and try it' : 'Save');
@@ -572,13 +644,14 @@ function agentForm(box, s, a, fresh) {
   box.append(el('form', {onsubmit: async e => {
     e.preventDefault(); err.hidden = true; save.disabled = true;
     try {
-      const r = await api('settings/agent', {new: fresh, name: fresh ? name.value : a.name, description: desc.value, body: body.value, profile: prof.value, tools: tools.checked, ...(text ? {when: starts.value.split('\n')} : {})});
+      const r = await api('settings/agent', {new: fresh, name: fresh ? name.value : a.name, description: desc.value, body: body.value, profile: prof.value, tools: tools.checked, ...(text ? {when: starts.value.split('\n'), makes: makes.value} : {})});
       S.state = await api('state');
       if (fresh) { S.pick = choice('agent', r.name); go(''); if (wide()) $('#msg').focus() } else go('settings');
     } catch (f) { fail(f) }
   }}, fresh ? field('fn', 'Name', name) : null, field('fb', 'What should it do?', body), field('fp', 'Runs on', prof),
     text ? el('label', {class: 'chk'}, tools, el('span', {}, 'It may use files and run commands in the folder')) : null, how,
     text && !a.council ? field('fw', 'Start by itself', starts, 'One per line, or empty. For example: memory below 10GB, battery below 20%, daily 09:00, weekdays 18:30, every 2h, startup, wake, network online. It then asks before every change.') : null,
+    text ? field('fm', 'What comes out', makes, 'So Rewrite knows whether your message describes an image or a video.') : null,
     field('fd', 'Short description', desc, 'Your coding agents read this to decide when to use it.'),
     a.council ? el('p', {class: 'note1'}, 'This agent asks several models first. Change which ones in its file.') : null,
     err, el('div', {class: 'acts'}, save, el('button', {class: 'btn', type: 'button', onclick: () => go('settings')}, 'Cancel'), del)));
@@ -648,7 +721,18 @@ $('#aq').oninput = drawPick;
 $('#whob').onclick = openPick;
 $('#close').onclick = () => $('#pick').close();
 $('#sl').onclick = () => { const t = $('#msg'); t.focus(); if (!t.value.startsWith('/')) t.value = '/'; hi = 0; slash(); controls() };
+$('#clip').onclick = () => $('#file').click();
+$('#file').onchange = e => { attach(e.target.files); e.target.value = ''; $('#msg').focus() };
+$('#rw').onclick = rewrite;
+const holds = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+addEventListener('dragover', e => { if (holds(e)) { e.preventDefault(); $('.comp').classList.toggle('drop', !S.page) } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('.comp').classList.remove('drop') });
+addEventListener('drop', e => { if (holds(e)) { e.preventDefault(); $('.comp').classList.remove('drop'); if (!document.querySelector('dialog[open]')) attach(e.dataTransfer.files) } });
 const t = $('#msg');
+t.onpaste = e => { // cells copied from a sheet come as text and as a picture of it: the text is meant
+  const d = e.clipboardData;
+  if (d && d.files.length && !(d.types.includes('text/plain') && d.types.includes('text/html'))) { e.preventDefault(); attach(d.files) }
+};
 t.oninput = () => { size(); S.flash = ''; hi = 0; slash(); controls() };
 t.onblur = () => $('#slash').hidden = true;
 t.onkeydown = e => {
@@ -667,7 +751,8 @@ $('.comp form').onsubmit = async e => {
   if ($('#send').textContent === 'Stop') { act('stop'); return }
   const v = t.value.trim(), command = v[0] === '/' && v[1] !== '/';
   $('#slash').hidden = true;
-  if (await (command ? run(v) : send(v.replace(/^\/\//, '/')))) { if (t.value.trim() === v) t.value = ''; size() }
+  if (S.files.some(f => f.state)) return;
+  if (await (command ? run(v) : send(v.replace(/^\/\//, '/'), false, S.files.map(f => f.id)).then(sent))) { if (t.value.trim() === v) t.value = ''; size() }
   controls();
 };
 addEventListener('hashchange', route);

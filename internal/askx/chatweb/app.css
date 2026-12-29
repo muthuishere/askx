@@ -151,3 +151,8 @@ p.by{margin:0 0 8px;font-size:15px;font-weight:600}#slash span.by{margin-top:2px
 #keys .cmds{grid-template-columns:minmax(120px,auto) minmax(0,1fr)}
 .set>.btn{justify-self:start}
 .do{display:grid;gap:8px;margin:14px 0 4px}.do .btn{display:grid;gap:2px;justify-items:start;text-align:left;height:auto;padding:10px 14px;white-space:normal}.do code{font:13px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.atts{max-width:712px;margin:0 auto 6px;display:flex;flex-wrap:wrap;gap:6px}.att{display:flex;align-items:center;gap:8px;max-width:260px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:4px 2px 4px 10px;font-size:14px}.att img{width:32px;height:32px;object-fit:cover;border-radius:6px;margin-left:-4px}.att .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.att .on{flex:none;font-size:13px;color:var(--muted)}.att .txt{min-width:32px;font-size:18px}
+.rw{flex:none;min-height:44px;padding:0 10px;border-radius:12px;font-size:14px;font-weight:600;color:var(--muted)}.rw:hover{background:var(--hover);color:var(--fg)}.comp.drop form{outline:2px dashed var(--run);outline-offset:1px}
+.given{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}.given .pic{border-radius:10px;overflow:hidden}.given img{display:block;height:96px;max-width:200px;object-fit:cover}.chipf{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:5px 10px;font-size:14px;color:var(--fg)}
+.atts[hidden],.rw[hidden]{display:none}
+@media(max-width:860px){.comp form{flex-wrap:wrap}.comp textarea{order:-1;flex:1 0 100%;padding:8px 6px 2px}.rw{margin-left:auto}.rw[hidden]+.send{margin-left:auto}}

@@ -104,6 +104,9 @@ func (a *Agent) view(cfg *Config) map[string]any {
 	if a.Tools != "" {
 		m["tools"] = a.Tools
 	}
+	if a.Makes != "" {
+		m["makes"] = a.Makes
+	}
 	if a.Approve != "" {
 		m["approve"] = a.Approve
 	}
@@ -166,6 +169,7 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	fs.Var(&ask, "ask", "a council: profiles and @agents that answer first (comma separated, text only)")
 	fs.IntVar(&rounds, "rounds", 0, "how often the council answers")
 	fs.Var(&budgets, "budget", "tokens (200k) or USD ($0.50); repeatable")
+	fs.StringVar(&a.Makes, "makes", "", "image or video: what the tool of a text agent makes")
 	fs.StringVar(&a.Approve, "approve", "", "every: ask before each change (text only)")
 	fs.Var(&when, "when", "an event that starts it by itself, such as \"memory below 10GB\" or \"daily 09:00\"; repeatable (text only)")
 	fs.StringVar(&body, "body", "", "the instructions; - reads them from stdin")

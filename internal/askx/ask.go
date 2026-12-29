@@ -30,6 +30,7 @@ type run struct {
 	// what the call resolved to, shared by every attempt of a fallback chain
 	agent    *Agent // the agent called with @name, nil without one
 	input    promptInput
+	picture  string // what a video starts with, as a data: URI
 	schema   *loadedSchema
 	outPath  string  // absolute -o path, empty without -o
 	tokens   int64   // token limit of the whole call; 0 means none

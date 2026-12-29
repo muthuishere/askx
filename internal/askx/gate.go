@@ -141,6 +141,9 @@ func (g *gate) workdir(ev tn.BeforeToolEvent) *verdict {
 		}
 	}
 	for _, tp := range paths {
+		if ev.Name == "read" && g.r.attachedHere(tp) { // the person gave it to this conversation
+			continue
+		}
 		abs := tp
 		if !filepath.IsAbs(abs) {
 			abs = filepath.Join(g.dir, abs)
@@ -189,6 +192,9 @@ func (g *gate) before(ctx context.Context, ev tn.BeforeToolEvent) (*tn.ToolOverr
 		r.mu.Lock()
 		r.guarded[ev.ID] = v.reason
 		r.mu.Unlock()
+	}
+	if p, _ := ev.Args["path"].(string); ev.Name == "read" && r.attachedHere(p) {
+		return r.readGiven(ctx, ev.Args)
 	}
 	return nil, nil
 }

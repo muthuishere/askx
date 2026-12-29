@@ -488,7 +488,11 @@ func (a *cliAdapter) withMedia(media []any) (*cliAdapter, func(), error) {
 	// Read is refused outside this directory, also for a person whose own mode allows everything:
 	// text in an image or a PDF must not be able to fetch another file
 	cp.args = append(cp.args, "--permission-mode", "dontAsk", "--allowedTools", "Read(./**)")
-	cp.note = "The attached files, in order, are in the current directory. Read each with your Read tool before you answer:"
+	// the request may have a read function too, and its rules say to use no tool of your own: a small model
+	// then answers that it sees no picture, or asks for the function on a path it may not have
+	cp.note = "The request has attached files: each \"[attached ... block]\" in it stands for one. They are here, in the same order. " +
+		"This is the one exception to the rules above: BEFORE you reply, open each of these with your own Read tool, which shows you the picture or the PDF. " +
+		"Do not call a function of the request for them, and do not mention these file names:"
 	for _, p := range paths {
 		cp.note += "\n- " + filepath.Base(p)
 	}

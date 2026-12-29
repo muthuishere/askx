@@ -309,7 +309,9 @@ type askRequest struct {
 	Session string          `json:"session"`
 	Stream  bool            `json:"stream"`
 
-	allow string // set by the chat page; not part of the body
+	// set by the chat page; not part of the body
+	allow, attachDir string
+	attached         []string // files that go into the message; they are of the conversation, not of the working directory
 }
 
 // decideRequest is the body of POST /v1/decide (16.12).
@@ -438,7 +440,7 @@ func (s *server) ask(ctx context.Context, req askRequest, onEvent func(StreamEve
 		return early
 	}
 	o.prompt, o.agent, o.profile, o.tools, o.session = req.Prompt, req.Agent, req.Profile, req.Tools, req.Session
-	o.allow = req.allow
+	o.allow, o.attachDir, o.files = req.allow, req.attachDir, append(o.files, req.attached...)
 	if len(req.Schema) > 0 && string(bytes.TrimSpace(req.Schema)) != "null" {
 		spec, err := schemaText(req.Schema)
 		if err != nil {

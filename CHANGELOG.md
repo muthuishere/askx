@@ -7,7 +7,10 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 ## Unreleased
 
 **New**
-- **A chat page (early).** Talk to your agents from a browser: `askx config set chat.enabled true`, then `askx serve --chat`. It is off until you turn it on. At `localhost` it needs no sign-in; any other address asks for the token, and `--addr 0.0.0.0:7711` opens it to your own network. A conversation has one agent. The settings page makes, changes and removes your agents and sets who a new conversation starts with (`chat.agent`). ⌘/ or Ctrl+/ lists the shortcuts. It takes no attachments yet, and has not been tried in Safari or on a phone.
+- **A chat page (early).** Talk to your agents from a browser: `askx config set chat.enabled true`, then `askx serve --chat`. It is off until you turn it on. At `localhost` it needs no sign-in; any other address asks for the token, and `--addr 0.0.0.0:7711` opens it to your own network. A conversation has one agent. The settings page makes, changes and removes your agents and sets who a new conversation starts with (`chat.agent`). ⌘/ or Ctrl+/ lists the shortcuts. It has not been tried in Safari or on a phone.
+- **Attach files on the chat page**, with the + button, by dropping or by pasting: up to 10 for a message, 100 MB each. An agent gets the picture itself and its path, so one that runs an image or video tool can use it as a reference. An image profile called directly takes words only, and the page says so.
+- **Rewrite** on the chat page has your default agent word a message better, with a prompt made for an image or a video when that is what comes out. You see it before anything is sent, and can put your own words back. `makes: image` or `makes: video` in an agent file says what the tool of a text agent makes.
+- A video call can start with a picture: `askx -p NAME -f start.png "..." -o clip.mp4`, on a `fal` profile with an image-to-video model. This was tested against a stand-in, not with a paid clip.
 - **Agents that start by themselves.** Put `when: memory below 10GB`, `daily 09:00`, `startup`, `every 2h`, `wake` and more in an agent file, or on the settings page. While `askx serve --chat` runs, the event opens a conversation and a notification tells you; click it to open the conversation, where buttons run what the agent suggests. Off until `askx config set chat.events true`. On Windows this was compiled, not run; on Linux the click was tested with a stand-in for `notify-send`. An agent that runs at shutdown is not there yet.
 - **`approve: every`** in an agent file asks before every change, inside the folder too. An agent with `when` always works this way.
 - **`askx-ops`**, a ready-made agent that looks after your computer. `askx init` adds it.
@@ -20,6 +23,7 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 - `askx serve` refuses a request to `/mcp` from a foreign origin, or with a protocol version it does not serve.
 
 **Fixed**
+- `askx serve` with a `session` on `claude-cli` no longer loses the pictures and PDFs of a request without saying so. With tools on, a small model now also opens them reliably from the command line.
 - A call to an ACP agent is no longer stopped after 30 seconds with "turn hung waiting on session/request_permission". It gets the profile's `timeout`, or 10 minutes.
 - An MCP file without an `mcpServers` key gets the variables of the run.
 - Input that arrives on stdin at the last moment is no longer dropped.

@@ -39,6 +39,7 @@ type chatAgentView struct {
 	Profile     string    `json:"profile"`
 	Tools       bool      `json:"tools"`
 	When        []string  `json:"when"`
+	Makes       string    `json:"makes"`
 	Council     bool      `json:"council"`
 	Project     bool      `json:"project"` // part of a repository: it is changed there
 	Problem     string    `json:"problem"`
@@ -74,7 +75,7 @@ func (c *chatServer) handleSettings(w http.ResponseWriter, _ *http.Request) {
 		}
 		if a := e.Agent; a != nil {
 			v.Does, v.Description, v.Body, v.Profile, v.Tools, v.Council = a.Does, a.Description, a.Body, a.Profile, a.Tools != ToolsNone, len(a.Ask) > 0
-			v.When = a.When
+			v.When, v.Makes = a.When, a.makes()
 			v.Runs = c.s.chatTarget(cfg, a, "").runs.view()
 		}
 		agents = append(agents, v)
@@ -175,6 +176,7 @@ type chatAgentEdit struct {
 	Profile     string    `json:"profile"` // empty: the default one
 	Tools       bool      `json:"tools"`   // the tools of its profile; else none
 	When        *[]string `json:"when"`    // what starts it by itself; absent: as it is
+	Makes       *string   `json:"makes"`   // image, video or empty: what its tool makes; absent: as it is
 }
 
 // saveAgent writes a new agent or changes one. What the form does not show, such as a schema or a
@@ -225,6 +227,9 @@ func (c *chatServer) saveAgent(req chatAgentEdit) (string, error) {
 				a.When = append(a.When, w)
 			}
 		}
+	}
+	if req.Makes != nil && a.Does == DoesText {
+		a.Makes = *req.Makes
 	}
 	if a.Does == DoesText {
 		if !req.Tools {
