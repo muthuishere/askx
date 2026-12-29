@@ -38,6 +38,7 @@ func (e *env) chat(origins ...string) *chatPage {
 		e.t.Fatal(err)
 	}
 	s.chat = c
+	c.ask = true // the tests run on this machine; TestChat_ThisMachineNeedsNoSignIn is about that
 	ts := httptest.NewServer(s.handler())
 	p := &chatPage{t: e.t, e: e, c: c, url: ts.URL}
 	stopped := false
@@ -274,11 +275,7 @@ func TestChat_SignIn(t *testing.T) {
 		t.Errorf("after signing out the old cookie still works: %d", a.status)
 	}
 	p.signIn()
-	p.c.mu.Lock()
-	for k := range p.c.signIns {
-		p.c.signIns[k] = time.Now().Add(-time.Second)
-	}
-	p.c.mu.Unlock()
+	p.cookie.Value = newChatJWT(p.c.jwtKey, time.Now().Add(-time.Hour), time.Hour-time.Second)
 	if a := p.do("GET", "/chat/api/state", nil, nil); a.status != 401 {
 		t.Errorf("an expired sign-in still works: %d", a.status)
 	}
@@ -418,11 +415,16 @@ func TestChat_FlagsThatWouldExposeItAreRefused(t *testing.T) {
 	e := newEnv(t)
 	e.write()
 	for _, args := range [][]string{
-		{"--origin", "https://a.example"}, {"--chat", "--addr", "0.0.0.0:0"}, {"--chat", "--addr", ":0"}, {"--chat", "--origin", "http://192.168.1.4:7711"},
+		{"--origin", "https://a.example"}, {"--sign-in"}, {"--chat", "--origin", "http://192.168.1.4:7711"},
 		{"--chat", "--origin", "a.example"}, {"--chat", "--origin", "https://a.example/chat"}, {"--chat", "--origin", "https://u:p@a.example"}, {"--chat", "--origin", "*"},
 	} {
 		if o := e.run("", append([]string{"serve"}, args...)...); o.code != ExitUsage {
 			t.Errorf("%v: exit %d %s", args, o.code, o.stderr)
+		}
+	}
+	for _, args := range [][]string{{"--addr", "0.0.0.0:0"}, {"--addr", ":0"}, {"--sign-in"}, {"--origin", "https://a.example"}} { // others can come, so there has to be a token
+		if o := e.run("", append([]string{"serve", "--chat"}, args...)...); o.code != ExitConfig || !strings.Contains(o.stdout, "bearer token") {
+			t.Errorf("no token, %v: exit %d %s", args, o.code, o.stdout)
 		}
 	}
 	e.vars[defaultTokenEnv] = "short"

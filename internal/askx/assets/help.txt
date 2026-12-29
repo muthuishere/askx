@@ -313,7 +313,7 @@ AUDIT
 
 SERVE
   askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN]
-  Runs in the foreground until SIGINT or SIGTERM. A bearer token is always required: put a secret of
+  Runs in the foreground until SIGINT or SIGTERM. A bearer token is required (but see --chat): put a secret of
   your own in the variable (ASKX_SERVE_TOKEN=$(openssl rand -hex 24) askx serve), and every request
   sends it as Authorization: Bearer TOKEN. Without one it exits 3. The server removes the variable
   from its own environment and prints it nowhere. An address that is not loopback is served with a
@@ -338,8 +338,11 @@ SERVE
   COMPOSITION).
   Image and video agents are served only on the chat page. Every request is audited like a call from the shell.
   --chat adds a chat page at http://127.0.0.1:7711/chat/. It is new and off: turn it on once with
-  askx config set chat.enabled true, else --chat is refused (exit 3). Sign in with the token, which must be at
-  least 20 characters; a sign-in ends after 30 days, on Sign out, or when the server stops. Runs
+  askx config set chat.enabled true, else --chat is refused (exit 3). At localhost or 127.0.0.1 on this
+  computer it needs no token and no sign-in. Any other address, this computer's own IP included, signs in
+  with the token (at least 20 characters) and stays signed in for 30 days, until Sign out or a new token.
+  --addr 0.0.0.0:7711 opens it to your network, over plain HTTP: only on a network you trust. --sign-in asks
+  on this computer too: use it when other people have an account here, or behind a tunnel. Runs
   belong to the server, so one goes on when the page is closed. With approve: ask, a run that needs
   an approval waits and the page asks. The folder is the one the server was started in.
   The page shows the files a run made, and any message can go to another agent.

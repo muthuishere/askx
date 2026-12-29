@@ -487,6 +487,7 @@ async function start() {
   keepPick();
   $('#folder').textContent = S.state.folder;
   $('#folder').title = 'Agents work in this folder';
+  $('#out').hidden = S.state.local; // nobody signed in on this computer
   only('.app');
   route();
 }

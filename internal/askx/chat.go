@@ -2,17 +2,13 @@ package askx
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,7 +22,7 @@ import (
 )
 
 // The chat page of askx serve --chat: a page at /chat/ and its routes at /chat/api/. The page is
-// public and holds nothing; every route except the sign-in needs a sign-in. This page can run agents
+// public and holds nothing; every other route needs a sign-in, except from this machine (chat_signin.go). This page can run agents
 // on the person's machine, so a request must also be for an address the server answers for, and one
 // that changes something must come from the page itself (chat_origin.go).
 
@@ -44,6 +40,9 @@ var chatWeb embed.FS
 type chatServer struct {
 	s       *server
 	origins originList
+	lan     bool   // it listens on more than this machine: a private IP address is one of its own
+	ask     bool   // --sign-in: a browser on this machine signs in too
+	jwtKey  []byte // nil without a token
 	folder  string
 	shell   map[string]shellFile
 	ctx     context.Context // ends with the server: every run and event stream is under it
@@ -51,11 +50,12 @@ type chatServer struct {
 	runs    sync.WaitGroup
 	lock    *os.File
 
-	mu      sync.Mutex
-	closing bool
-	signIns map[string]time.Time // the SHA-256 of a sign-in ID, and when it ends
-	convs   map[string]*chatConv
-	subs    map[chan struct{}]bool
+	mu        sync.Mutex
+	closing   bool
+	signedOut map[string]int64   // the ID of a JWT that was signed out, and when it would have ended
+	tries     map[string]chatTry // sign-ins tried, by address
+	convs     map[string]*chatConv
+	subs      map[chan struct{}]bool
 }
 
 type shellFile struct {
@@ -83,7 +83,7 @@ func newChat(s *server, origins originList) (*chatServer, error) {
 	case <-time.After(time.Second):
 		return nil, fmt.Errorf("another askx serve --chat uses the conversations in %s: stop it, or set ASKX_HOME", chatsDir(s.home))
 	}
-	c := &chatServer{s: s, origins: origins, lock: lock, signIns: map[string]time.Time{}, convs: map[string]*chatConv{}, subs: map[chan struct{}]bool{}}
+	c := &chatServer{s: s, origins: origins, lock: lock, jwtKey: s.jwtKey, signedOut: loadSignedOut(s.home), tries: map[string]chatTry{}, convs: map[string]*chatConv{}, subs: map[chan struct{}]bool{}}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.folder, _ = os.Getwd()
 	if h := userHome(s.env); h != "" {
@@ -178,7 +178,7 @@ func (c *chatServer) handler() http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
-		if _, ok := c.origins.own(r); !ok {
+		if _, ok := c.own(r); !ok {
 			writeError(w, http.StatusForbidden, "this address is not one askx serve answers for: start it with --origin https://NAME to use another name")
 			return
 		}
@@ -189,7 +189,7 @@ func (c *chatServer) handler() http.Handler {
 			}
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			if !c.origins.allows(r) {
+			if !c.allows(r) {
 				writeError(w, http.StatusForbidden, "this request does not come from the askx page")
 				return
 			}
@@ -216,77 +216,6 @@ func (c *chatServer) handleShell(w http.ResponseWriter, r *http.Request) {
 	w.Write(f.data)
 }
 
-// ---- sign-in
-
-// cookieName has the port in it: browsers share cookies between the ports of a host, and two servers
-// would sign each other out.
-func cookieName(r *http.Request) string {
-	if _, port, err := net.SplitHostPort(r.Host); err == nil {
-		return "askx_chat_" + port
-	}
-	return "askx_chat"
-}
-
-func signInKey(id string) string {
-	sum := sha256.Sum256([]byte(id))
-	return hex.EncodeToString(sum[:])
-}
-
-func (c *chatServer) signedIn(r *http.Request) bool {
-	ck, err := r.Cookie(cookieName(r))
-	if err != nil || ck.Value == "" {
-		return false
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return time.Now().Before(c.signIns[signInKey(ck.Value)])
-}
-
-func (c *chatServer) handleSignIn(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Token string `json:"token"`
-	}
-	if !c.read(w, r, &req) {
-		return
-	}
-	sum := sha256.Sum256([]byte(strings.TrimSpace(req.Token)))
-	if subtle.ConstantTimeCompare(sum[:], c.s.tokenSum[:]) != 1 {
-		writeError(w, http.StatusUnauthorized, "That is not the token this server was started with.")
-		return
-	}
-	b := make([]byte, 32)
-	rand.Read(b)
-	id := base64.RawURLEncoding.EncodeToString(b)
-	now := time.Now()
-	c.mu.Lock()
-	for k, end := range c.signIns {
-		if now.After(end) {
-			delete(c.signIns, k)
-		}
-	}
-	c.signIns[signInKey(id)] = now.Add(chatSignInLife)
-	c.mu.Unlock()
-	c.setCookie(w, r, id, int(chatSignInLife.Seconds()))
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
-}
-
-func (c *chatServer) handleSignOut(w http.ResponseWriter, r *http.Request) {
-	if ck, err := r.Cookie(cookieName(r)); err == nil {
-		c.mu.Lock()
-		delete(c.signIns, signInKey(ck.Value))
-		c.mu.Unlock()
-	}
-	c.setCookie(w, r, "", -1)
-	c.notify()
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
-}
-
-func (c *chatServer) setCookie(w http.ResponseWriter, r *http.Request, v string, age int) {
-	own, _ := c.origins.own(r)
-	http.SetCookie(w, &http.Cookie{Name: cookieName(r), Value: v, Path: "/chat/api/", MaxAge: age,
-		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: strings.HasPrefix(own, "https://")})
-}
-
 // ---- what the page can choose
 
 type chatChoice struct {
@@ -302,7 +231,7 @@ type chatChoice struct {
 	Runs *runsView `json:"runs,omitempty"`
 }
 
-func (c *chatServer) handleState(w http.ResponseWriter, _ *http.Request) {
+func (c *chatServer) handleState(w http.ResponseWriter, r *http.Request) {
 	cfg, err := loadConfig(c.s.home)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "%v", err)
@@ -326,7 +255,7 @@ func (c *chatServer) handleState(w http.ResponseWriter, _ *http.Request) {
 		out = append(out, chatChoice{Kind: "profile", Name: n, Does: p.Does, Label: t.label, Warn: t.warn, Default: cfg.Defaults.Text == n, Runs: t.runs.view(),
 			Description: firstNonEmpty(p.Description, strings.Trim(p.Provider+", "+p.Model, ", "))})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "folder": c.folder, "version": Version, "choices": out, "image": cfg.Defaults.Image})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "folder": c.folder, "version": Version, "choices": out, "image": cfg.Defaults.Image, "local": c.open(r)})
 }
 
 // ---- conversations

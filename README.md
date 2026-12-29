@@ -159,7 +159,7 @@ These are the defaults:
 - Writes stay inside the workdir, symlinks resolved.
 - Every call writes one JSONL record to `$ASKX_HOME/audit/`. Prompt and answer are recorded only with `audit.content: true`. `askx audit` shows the last run as a tree, with what each call spent.
 - A key is never printed or stored, and secrets in recorded commands are redacted.
-- `askx serve` listens on a loopback address and always needs a bearer token.
+- `askx serve` listens on a loopback address and needs a bearer token. Only the chat page opens without one, and only at `localhost` on the same computer.
 
 **This is not a sandbox.** The deny list catches obvious accidents, and `bash` can still change anything the user can. Use `--tools none` or a container for untrusted work. An ACP agent runs its own session in bypass, and the audit record says `bypass (acp)`.
 
@@ -174,9 +174,15 @@ ASKX_SERVE_TOKEN=$(openssl rand -hex 24) askx serve    # 127.0.0.1:7711, until S
 ### Chat page
 
 ```sh
-export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)
 askx config set chat.enabled true    # once: the page is off by default
-askx serve --chat                    # then open http://127.0.0.1:7711/chat/ and sign in with the token
+askx serve --chat                    # then open http://localhost:7711/chat/
+```
+
+On the same computer, `localhost` and `127.0.0.1` need no sign-in. Any other address does, this computer's own IP included. To open the page from another device:
+
+```sh
+export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)    # the token to sign in with
+askx serve --chat --addr 0.0.0.0:7711              # prints the address to open; plain HTTP, so only on a network you trust
 ```
 
 New, and not in 0.7.2: it comes with the next release. Talk to your agents and profiles from a browser: streamed answers and steps, the files a run made, another agent for the next message, conversations you can reopen, stop, and approve or decline when `approve: ask` is set. A run goes on when the page is closed. It works in the folder the server was started in and is off without the setting and `--chat`. See [the spec](docs/SPEC.md).

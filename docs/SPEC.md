@@ -829,7 +829,7 @@ Decisions taken while building, each the safer reading of the text above:
 | A model that clears the variables | `env -i askx ...` or `unset ASKX_RUN_ID` in its own shell starts a run at the top with a budget of its own. `bash` is not a sandbox (section 9), the deny list does not try to catch this, and the keys the model would need are in its environment already. The contract holds for calls made as written; use `--tools none` or a container for work that must not be able to. |
 | What the skill's list of agents holds | The agents that win by name and have no problem, at most 30, one line each, the description cut at 200 characters with control characters removed. A project agent's description reaches the model, as any file of the repository the model reads does. |
 | A run with no `tools` | It gets no skill: there is no shell, so it cannot compose. A run that has tools sends the skill line after the system prompt, so the system prompt as a test sees it is the prompt, then ToolNexus's skill list. |
-| The token of `askx serve` | Always required, on a loopback address too. 16.12 said none was needed on loopback with no `--token-env`, while sections 11 and 19 say that a loopback server has a token; the reading that gives less access wins. With none set it is exit 3 naming the variable. It is read from the variable `--token-env` names (default `ASKX_SERVE_TOKEN`), removed from the server's own environment at once, so nothing a call starts can read it with `env`, and printed nowhere. |
+| The token of `askx serve` | Required, on a loopback address too, except by the chat page on this machine (16.12). 16.12 said none was needed on loopback with no `--token-env`, while sections 11 and 19 say that a loopback server has a token; the reading that gives less access wins. With none set it is exit 3 naming the variable. It is read from the variable `--token-env` names (default `ASKX_SERVE_TOKEN`), removed from the server's own environment at once, so nothing a call starts can read it with `env`, and printed nowhere. |
 | The address of `askx serve` | A loopback address by default. Another address, a bare `:7711` included, is served, and the banner on stderr says that this is plain HTTP, that the token is the only protection and that TLS belongs in front of it. Nothing is printed on stdout while it runs. A usage error and a failure to start are JSON on stdout like any other command's (exit 2, 3 or 5). SIGINT or SIGTERM stops it: it takes no more requests, waits up to 10 seconds for the calls that are running, cancels what is left, closes every warm process and exits 0. |
 | What a request to `askx serve` may name | A prompt, an agent or a profile, files, a schema, a `tools` mode, a budget and a session, and nothing else: a field the server does not know is HTTP 400, so a misspelt `budget` is not a call with none. There is no field for the approval mode, the deny list, the working directory, a model, a key or a command. `tools` and `budget` may only lower what the call would have had from its agent, its profile and the config: one that would raise it is exit 3 saying what it would raise. A `schema` is the JSON Schema itself (an object, or a string holding one), never a path, because a path would make the server read a file for whoever asks. A body is at most 1 MiB: files are named, not sent. |
 | Which files a request to `askx serve` may name | Those inside the working directory the server was started in, symlinks resolved; a `pick` or `rank` item that is a file stands for its text (as on the command line), so it is held to the same. A path outside is exit 6 with an audit record, as a denied call is. `-`, an empty name, a name with a NUL byte or with a `$` is exit 2: the server has no stdin and no shell. Less reach over convenience. |
@@ -1447,7 +1447,7 @@ not a price, so the next step applies. A failure is not cached.
 ### 16.12 `askx serve`
 
 ```
-askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN] [--chat [--origin URL]...]
+askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN] [--chat [--origin URL]... [--sign-in]]
 POST /v1/ask      body: {"prompt","agent","profile","files","schema","tools","budget","session","stream"}
                   reply: the object in 16.8; with "stream":true, NDJSON
 POST /v1/decide   body: {"prompt","files","pick","rank","filter"}
@@ -1456,7 +1456,8 @@ GET  /v1/agents   reply: {"status":"ok","agents":[{"name","does","description"}]
 POST /mcp         MCP server; one tool per agent, named askx_<agent>
 ```
 
-A bearer token is always required, on a loopback address too. It is the value of the variable
+A bearer token is required, on a loopback address too; the chat page on this machine is the one
+exception (below). It is the value of the variable
 `--token-env` names; with none set, `askx serve` is exit 3 and says which variable. A request
 without `Authorization: Bearer TOKEN` (the scheme in any case) is 401 with
 `WWW-Authenticate: Bearer realm="askx"`, whatever route it asks for. The server removes the
@@ -1497,14 +1498,22 @@ offered.
 in `askx.yaml` as well as the flag, else exit 3 with the command that turns it on. The setting alone
 serves no page, and it is read when the server starts. Without the page nothing under `/chat` exists.
 
-- **Sign-in.** The page's files are public; every route under `/chat/api/` but the sign-in needs one.
-  The token is exchanged for a random ID in a cookie (HttpOnly, SameSite=Strict, path
-  `/chat/api/`, Secure over https), kept by the server as a hash in memory for 30 days, until sign
-  out or until the server stops. The bearer token does not open these routes and the cookie opens
-  no other. A token shorter than 20 characters is exit 3.
-- **Addresses.** Host must be a loopback name or an `--origin`, and a POST must have the matching
-  Origin and `application/json`; else 403 or 415. `--origin` must be https unless it is loopback.
-  `--chat` on an address that is not loopback needs one (exit 2).
+- **Sign-in.** The page's files are public. A request from this machine needs no sign-in: the
+  connection and the Host are both loopback and no proxy header (`Forwarded`, `X-Forwarded-*`,
+  `X-Real-Ip`, `Via`, `Cf-*`, `Tailscale-*`) is there. Every other request to `/chat/api/` does, this
+  machine by its network address or a name included, and `--sign-in` asks here too, for a machine
+  that other people also use or a tunnel that hides itself.
+- **JWT.** The token is exchanged for a JWT (HS256, 30 days) in a cookie (HttpOnly, SameSite=Strict,
+  path `/chat/api/`, Secure over https). Its key is derived from the token, so it outlives a restart
+  with the same token and another token ends it. A sign-out is kept in `chats/.signed-out.json`. The
+  bearer token does not open these routes and the JWT opens no other. An address may try 5 times a
+  minute (429). A token shorter than 20 characters is exit 3.
+- **Without a token** `--chat` runs only on a loopback address, with no `--origin` or `--sign-in` (else
+  exit 3), and `/v1` and `/mcp` answer 401 to everything.
+- **Addresses.** Host must be a loopback name, an `--origin` or, when the server listens on more than
+  this machine, the number of a private IP address (a number cannot be rebound). A POST must have the
+  matching Origin and `application/json`; else 403 or 415. `--origin` must be https unless it is
+  loopback. Over a private IP address the page is plain HTTP, and the banner says so.
 - **Runs** belong to the server and go on when the page closes; a page that returns gets what
   changed. One run at a time in a conversation. Stopping the server stops its runs, and they are
   marked as interrupted. A run is the call of `/v1/ask` with the same policy, budget and audit.

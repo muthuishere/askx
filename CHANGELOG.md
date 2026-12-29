@@ -7,7 +7,7 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 ## Unreleased
 
 **New**
-- **A chat page (early).** Talk to your agents from a browser: `askx config set chat.enabled true`, then `askx serve --chat`. It is off until you turn it on. It takes no attachments yet, and has not been tried in Safari or on a phone.
+- **A chat page (early).** Talk to your agents from a browser: `askx config set chat.enabled true`, then `askx serve --chat`. It is off until you turn it on. At `localhost` it needs no sign-in; any other address asks for the token, and `--addr 0.0.0.0:7711` opens it to your own network. It takes no attachments yet, and has not been tried in Safari or on a phone.
 - **`tools: own`** for a `provider: cli` profile or its agent: the program uses its own tools, such as its web search. Askx's approval and deny list do not reach what the program does.
 - `files` in a result also lists what a run's commands made, and `files_unsure` lists what something else may have made.
 - `askx doctor` reports an MCP file that a call would refuse.
