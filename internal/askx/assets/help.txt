@@ -368,6 +368,7 @@ SERVE
   belong to the server, so one goes on when the page is closed. With approve: ask, a run that needs
   an approval waits and the page asks. The folder is the one the server was started in.
   The page shows the files a run made. Its settings page makes agents and sets the default one.
+  When an answer is ready, or needs yours, and no page is in front, a notification says so.
   Conversations are kept in $ASKX_HOME/chats/, prompts and answers included, until you delete them.
   --origin https://NAME (repeatable) is an https address the page is also opened at, through a proxy
   of yours that ends TLS. Any other address is refused. Without --chat there is no page.

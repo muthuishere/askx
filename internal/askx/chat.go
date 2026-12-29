@@ -60,6 +60,7 @@ type chatServer struct {
 	tries     map[string]chatTry // sign-ins tried, by address
 	convs     map[string]*chatConv
 	subs      map[chan struct{}]bool
+	front     map[string]bool // the open event streams, by the name the page gave them: is that page in front of the person
 }
 
 type shellFile struct {
@@ -87,7 +88,7 @@ func newChat(s *server, origins originList) (*chatServer, error) {
 	case <-time.After(time.Second):
 		return nil, fmt.Errorf("another askx serve --chat uses the conversations in %s: stop it, or set ASKX_HOME", chatsDir(s.home))
 	}
-	c := &chatServer{s: s, origins: origins, lock: lock, jwtKey: s.jwtKey, signedOut: loadSignedOut(s.home), tries: map[string]chatTry{}, convs: map[string]*chatConv{}, subs: map[chan struct{}]bool{}}
+	c := &chatServer{s: s, origins: origins, lock: lock, jwtKey: s.jwtKey, signedOut: loadSignedOut(s.home), tries: map[string]chatTry{}, convs: map[string]*chatConv{}, subs: map[chan struct{}]bool{}, front: map[string]bool{}}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.folder, _ = os.Getwd()
 	if h := userHome(s.env); h != "" {
@@ -156,6 +157,7 @@ func (c *chatServer) handler() http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /chat/api/state", c.handleState)
 	api.HandleFunc("GET /chat/api/events", c.handleEvents)
+	api.HandleFunc("POST /chat/api/front", c.handleFront)
 	api.HandleFunc("GET /chat/api/chats/{id}/files/{name}", c.handleFile)
 	api.HandleFunc("POST /chat/api/signout", c.handleSignOut)
 	api.HandleFunc("GET /chat/api/settings", c.handleSettings)
@@ -479,6 +481,36 @@ func (c *chatServer) notify() {
 	}
 }
 
+// handleFront is how a page says that it came to the front or left it. A page that is gone says
+// nothing, so what it said ends with its event stream.
+func (c *chatServer) handleFront(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Stream string `json:"stream"`
+		Front  bool   `json:"front"`
+	}
+	if !c.read(w, r, &req) {
+		return
+	}
+	c.mu.Lock()
+	if _, ok := c.front[req.Stream]; ok {
+		c.front[req.Stream] = req.Front
+	}
+	c.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+}
+
+// watched says whether a page is in front of the person, who then needs no notification.
+func (c *chatServer) watched() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, front := range c.front {
+		if front {
+			return true
+		}
+	}
+	return false
+}
+
 // handleEvents is the one stream a page follows (server-sent events): the list of conversations, and
 // the conversation it shows. Every change to a conversation has a number, which is the ID of the
 // event. A page that comes back says the last number it saw and is sent the turns that changed since.
@@ -491,12 +523,17 @@ func (c *chatServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	v := c.conv(r.URL.Query().Get("chat"))
 	after, _ := strconv.ParseInt(firstNonEmpty(r.Header.Get("Last-Event-ID"), r.URL.Query().Get("after")), 10, 64)
 	ch := make(chan struct{}, 1)
+	stream := r.URL.Query().Get("stream")
 	c.mu.Lock()
 	c.subs[ch] = true
+	if stream != "" {
+		c.front[stream] = r.URL.Query().Get("front") == "1"
+	}
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
 		delete(c.subs, ch)
+		delete(c.front, stream)
 		c.mu.Unlock()
 	}()
 	w.Header().Set("Content-Type", "text/event-stream")

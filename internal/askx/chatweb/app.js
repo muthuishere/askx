@@ -48,14 +48,24 @@ async function api(path, body) {
   return j;
 }
 
-let es = null, heard = 0, retry = 0;
+let es = null, heard = 0, retry = 0, stream = '', front = false;
+// the server posts a notification when an answer is ready and no page is in front of the person
+const inFront = () => !document.hidden && document.hasFocus();
+function sayFront() {
+  if (!es || es.readyState !== EventSource.OPEN || front === inFront()) return;
+  front = inFront();
+  api('front', {stream, front}).catch(() => {});
+}
+for (const x of ['focus', 'blur']) addEventListener(x, sayFront);
+document.addEventListener('visibilitychange', sayFront);
 function follow() {
   if (es) es.close();
   clearTimeout(retry);
-  const id = S.id, mine = es = new EventSource('/chat/api/events' + (id ? '?chat=' + id + '&after=' + S.seq : ''));
+  stream = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join(''); front = inFront();
+  const id = S.id, mine = es = new EventSource('/chat/api/events?stream=' + stream + '&front=' + (front ? 1 : 0) + (id ? '&chat=' + id + '&after=' + S.seq : ''));
   const alive = () => { heard = Date.now(); if (S.offline) { S.offline = false; controls() } };
   heard = Date.now();
-  es.onopen = alive;
+  es.onopen = () => { alive(); if (mine === es) sayFront() };
   es.addEventListener('ping', alive);
   es.addEventListener('list', e => { if (mine !== es) return; alive(); S.rows = JSON.parse(e.data); drawList(); if (S.id && !S.rows.some(r => r.id === S.id)) go('') });
   es.addEventListener('chat', e => { if (mine !== es || S.id !== id) return; alive(); take(JSON.parse(e.data)) });

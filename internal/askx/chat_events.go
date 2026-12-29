@@ -308,14 +308,20 @@ func (e *eventRunner) fire(r eventRule, detail string, now time.Time) bool {
 	return true
 }
 
-// tellAbout is the notification for a run that began by itself: that it waits, is done or has failed.
+// tellAbout is the notification for a run that nobody watched: that it waits, is done or has failed.
 // The caller holds v.mu.
 func tellAbout(rec *chatRecord, t *chatTurn) (title, body string) {
 	switch t.State {
 	case turnWaiting:
 		return rec.Agent + " needs your answer", requestLine(t.Request)
 	case turnDone:
-		return rec.Agent + ": " + rec.Event, withoutActions(t.leg().Text)
+		body = withoutActions(t.leg().Text)
+		if n := len(t.leg().Files); body == "" && n == 1 {
+			body = "Made a file."
+		} else if body == "" && n > 1 {
+			body = fmt.Sprintf("Made %d files.", n)
+		}
+		return rec.Agent + ": " + firstNonEmpty(rec.Event, rec.Title), body
 	case turnStopped, turnInterrupted:
 		return "", ""
 	}

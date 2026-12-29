@@ -118,6 +118,52 @@ func TestApproveEvery_AChangeInTheFolderIsAskedAboutAndRefusedWhereNobodyAnswers
 	}
 }
 
+func TestChat_AnAnswerNobodyWatchedIsTold(t *testing.T) {
+	e := newEnv(t)
+	e.mock("m", testkit.OpenAI, say("one"), say("two"), say("three"), say("four"))
+	e.useDefault("text", "m")
+	p := e.chat().signIn()
+	told := make(chan string, 8)
+	p.c.tell = func(title, body, id string) error { told <- title + " | " + body + " | " + id; return nil }
+	expect := func(text, answer string, want bool) {
+		t.Helper()
+		id := p.start("profile", "m", text)
+		p.until(id, turnDone)
+		select {
+		case s := <-told:
+			if !want || s != "m: "+text+" | "+answer+" | "+id {
+				t.Errorf("%s: %q", text, s)
+			}
+		case <-time.After(300 * time.Millisecond):
+			if want {
+				t.Errorf("%s: nothing was told", text)
+			}
+		}
+	}
+	expect("no page", "one", true)
+	open, leave, gone := make(chan bool), make(chan bool), make(chan bool)
+	go func() {
+		p.follow("?stream=a&front=1", "", func(sse) bool {
+			close(open)
+			<-leave
+			return true
+		})
+		close(gone)
+	}()
+	<-open
+	expect("in front", "two", false)
+	p.must("front", map[string]any{"stream": "a", "front": false})
+	expect("behind", "three", true)
+	p.must("front", map[string]any{"stream": "a", "front": true})
+	close(leave)
+	<-gone
+	for i := 0; p.c.watched() && i < 100; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	p.must("front", map[string]any{"stream": "a", "front": true}) // too late: its stream is gone
+	expect("closed", "four", true)
+}
+
 func TestChat_AnAgentThatStartsByItselfAsksAndTells(t *testing.T) {
 	e := newEnv(t)
 	dir := t.TempDir()

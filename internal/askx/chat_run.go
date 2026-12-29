@@ -795,7 +795,7 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 		fmt.Fprintln(c.s.stderr, "askx: chat: the conversation could not be saved:", err)
 	}
 	c.notify()
-	if v.rec.Event != "" && c.tell != nil {
+	if c.tell != nil && (v.rec.Event != "" || !c.watched()) {
 		if title, body := tellAbout(v.rec, t); title != "" {
 			go c.tell(title, body, v.rec.ID)
 		}

@@ -1554,7 +1554,9 @@ serves no page, and it is read when the server starts. Without the page nothing 
   is not started; a machine event has a pause of 30 minutes and an agent at most 24 a day. A
   notification says that it waits, is done or failed, and a click opens the conversation: on macOS
   through a small app askx makes in `$ASKX_HOME/notify`, on Linux through `notify-send --action`, on
-  Windows through the icon in the notification area, for a minute. `/settings/notify` posts a test. Agent files and the setting are read again
+  Windows through the icon in the notification area, for a minute. A conversation that a person began
+  tells the same way, unless a page is in front of them: the page says so on its event stream
+  (`stream`, `front`) and with `POST /chat/api/front`, and what it said ends with that stream. `/settings/notify` posts a test. Agent files and the setting are read again
   every 15 seconds, and `POST /chat/api/settings/events` sets it.
 - **Buttons.** An answer may end with a fenced `buttons` block, one `LABEL | COMMAND` a line, at most
   8. `POST …/{id}/do {turn, action}` presses one of the last answer; the server reads the command from

@@ -200,6 +200,8 @@ askx config set chat.events true    # off by default
 
 It opens a conversation and posts a notification; click it to open that conversation. `askx-ops` ends with buttons for what it suggests, such as closing an idle agent. Each button shows its command and runs only that, once. Everything else it wants to change is asked about first. A command that only shows something, such as `df -h`, needs no answer. Other events are `startup`, `every 2h`, `cron`, `battery below 20%`, `network offline`, `screen unlocked`, `idle 10m` and `wake`. The machine events and notifications come from [aos](https://github.com/muthuishere/aos).
 
+When an answer is ready, or an agent needs yours, and the page is not in front of you, a notification on the computer Askx runs on says so.
+
 The markdown renderer of the page is copied from [Klark](https://github.com/muthuishere/klark) under Apache-2.0; its licence is in [internal/askx/chatmd/LICENSE](internal/askx/chatmd/LICENSE). The logos on the page belong to their owners and do not mean endorsement; their sources are in [internal/askx/chat_logos.md](internal/askx/chat_logos.md).
 
 ## Go library

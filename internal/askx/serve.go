@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -164,13 +165,14 @@ func serveCmd(args []string, o IO) int {
 	if opts.chat {
 		s.chat.banner(o.Stderr, ln.Addr().String())
 		page := pageURL(ln.Addr().String())
+		var last atomic.Value // a computer that cannot show any says so once, not after every answer
 		s.chat.tell = func(title, body, id string) error {
 			url := page
 			if id != "" {
 				url += "#" + id
 			}
 			err := notifyOpen(h, title, body, url)
-			if err != nil {
+			if err != nil && last.Swap(err.Error()) != any(err.Error()) {
 				fmt.Fprintln(o.Stderr, "askx: chat: the notification has a problem:", err)
 			}
 			return err
