@@ -149,3 +149,4 @@ p.by{margin:0 0 8px;font-size:15px;font-weight:600}#slash span.by{margin-top:2px
 .set form{display:grid;gap:18px}.fld{display:grid;gap:6px}.fld label{font-weight:600}.set form .how{margin:-10px 0 0}.chk{display:flex;align-items:center;gap:10px;min-height:44px}.chk input{width:20px;height:20px;flex:none}.btn.del{margin-left:auto;color:var(--bad)}.set .err{margin:0}
 @media(max-width:860px){.set{padding:20px 16px 32px}}
 #keys .cmds{grid-template-columns:minmax(120px,auto) minmax(0,1fr)}
+.set>.btn{justify-self:start}

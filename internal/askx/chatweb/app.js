@@ -292,7 +292,7 @@ function drawFirst() {
   const cs = S.state.choices, p = S.pick, key = c => c.kind + ' ' + c.name, use = x => { S.pick = x; drawFirst(); $('#msg').focus() };
   const recent = S.rows.map(r => cs.find(c => c.name === r.agent)), others = [...new Map([cs.find(c => c.default), ...recent, ...cs.filter(c => c.kind === 'agent')].filter(c => c && p && key(c) !== key(p)).map(c => [key(c), c])).values()].slice(0, 5);
   $('.scroll').replaceChildren(el('div', {class: 'first'}, !p ? [el('h1', {}, 'Askx is not set up yet'), el('p', {}, 'Run askx init in a terminal, then reload this page.')] : [
-    el('h1', {}, 'Ask ' + p.name), el('p', {}, p.description || (p.runs ? 'Runs on ' + p.runs.name : '')), el('p', {class: 'how' + (p.warn ? ' warn' : '')}, p.label),
+    el('h1', {}, 'Ask ' + p.name), el('p', {}, p.description && p.description !== p.name ? p.description : p.runs ? 'Runs on ' + p.runs.name : ''), el('p', {class: 'how' + (p.warn ? ' warn' : '')}, p.label),
     el('h2', {}, 'Or ask'), el('div', {class: 'chips'}, others.map(c => el('button', {class: 'chip by', type: 'button', title: c.description, onclick: () => use(c)}, c.runs ? logo(c.runs) : null, el('span', {class: 'nm'}, c.name))),
       el('button', {class: 'chip more', type: 'button', onclick: openPick}, 'All agents'), el('button', {class: 'chip more', type: 'button', onclick: () => go('settings/new')}, 'New agent'))], notesBox()));
   controls();
