@@ -1122,6 +1122,7 @@ the user to run `askx init`. Do not migrate.
 | `audit.content` | bool | `false` | |
 | `audit.keep_days` | int | `30` | `0` keeps everything: no audit file, ledger or media directory is ever deleted. A negative number is exit 3 |
 | `chat.enabled` | bool | `false` | whether `askx serve --chat` may serve the chat page; without it `--chat` is exit 3 |
+| `chat.agent` | string | `defaults.text` | who a new conversation on the chat page starts with: `@AGENT` or a profile; one that is gone counts as not set |
 | `price_hook` | path | none | absolute, or starting with `~/`; run as given (16.11) |
 | `price_ttl` | duration | `24h` | |
 | `default_price` | `{in, out}` | `{0, 0}` | USD per 1M tokens; zero prices nothing (section 8) |
@@ -1517,10 +1518,14 @@ serves no page, and it is read when the server starts. Without the page nothing 
 - **Runs** belong to the server and go on when the page closes; a page that returns gets what
   changed. One run at a time in a conversation. Stopping the server stops its runs, and they are
   marked as interrupted. A run is the call of `/v1/ask` with the same policy, budget and audit.
-- **Agents.** Each message may name who answers it. An agent with a memory goes on with the
-  conversation from there, and what it stored is put in the form its API takes. A council and an
-  image or video agent keep no memory: they answer that one message, and nobody after them sees it.
-  Decision agents are not offered.
+- **Agents.** A conversation has one agent or profile, the one it began with; another one is another
+  conversation, and a message that names one is 400. A council and an image or video agent keep no
+  memory: each message stands alone. Decision agents are not offered.
+- **Settings.** `GET /chat/api/settings` lists the agents and profiles. `POST /chat/api/settings/default`
+  sets `chat.agent`, `/agent` writes a global agent and `/remove` moves its file to `agents/removed/`.
+  The page cannot loosen anything: a new agent has no tools or those of its profile, a mode is never
+  taken by name, and `approve`, budgets, profiles and project agents are not changed here. What the
+  form does not show stays as it is in the file.
 - **Branching** copies the turns up to an answer, their files and the askx session up to there into
   a new conversation, which whoever gave that answer goes on with.
 - **What an agent runs on.** Next to an agent the page shows the product and, where the owner of the mark

@@ -55,7 +55,8 @@ type AuditSettings struct {
 // ChatSettings is the chat block of the config. The page of askx serve --chat is new, so it is off
 // until a person turns it on here.
 type ChatSettings struct {
-	Enabled *bool `yaml:"enabled,omitempty"`
+	Enabled *bool  `yaml:"enabled,omitempty"`
+	Agent   string `yaml:"agent,omitempty"` // who a new conversation starts with: @AGENT or a profile
 }
 
 // Price is a USD rate: per 1M tokens (in, out, cached) or per image or second (unit).
@@ -658,7 +659,7 @@ func (c *Config) effective() *Config {
 	ac, kd := c.auditContent(), c.auditKeepDays()
 	e.Audit = AuditSettings{Content: &ac, KeepDays: &kd}
 	ce := c.chatEnabled()
-	e.Chat = ChatSettings{Enabled: &ce}
+	e.Chat = ChatSettings{Enabled: &ce, Agent: c.Chat.Agent}
 	e.PriceTTL = firstNonEmpty(c.PriceTTL, shortDuration(defaultPriceTTL))
 	zero := 0.0
 	if c.DefaultPrice == nil {

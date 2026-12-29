@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +50,8 @@ type chatServer struct {
 	cancel  context.CancelFunc
 	runs    sync.WaitGroup
 	lock    *os.File
+
+	settings sync.Mutex // one change of the settings at a time
 
 	mu        sync.Mutex
 	closing   bool
@@ -154,6 +157,8 @@ func (c *chatServer) handler() http.Handler {
 	api.HandleFunc("GET /chat/api/events", c.handleEvents)
 	api.HandleFunc("GET /chat/api/chats/{id}/files/{name}", c.handleFile)
 	api.HandleFunc("POST /chat/api/signout", c.handleSignOut)
+	api.HandleFunc("GET /chat/api/settings", c.handleSettings)
+	api.HandleFunc("POST /chat/api/settings/{do}", c.handleSettingsDo)
 	api.HandleFunc("POST /chat/api/chats", c.handleCreate)
 	api.HandleFunc("POST /chat/api/chats/{id}/{do}", c.handleDo)
 
@@ -252,8 +257,14 @@ func (c *chatServer) handleState(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		t := c.s.chatTarget(cfg, nil, n)
-		out = append(out, chatChoice{Kind: "profile", Name: n, Does: p.Does, Label: t.label, Warn: t.warn, Default: cfg.Defaults.Text == n, Runs: t.runs.view(),
+		out = append(out, chatChoice{Kind: "profile", Name: n, Does: p.Does, Label: t.label, Warn: t.warn, Runs: t.runs.view(),
 			Description: firstNonEmpty(p.Description, strings.Trim(p.Provider+", "+p.Model, ", "))})
+	}
+	at := func(kind, name string) int {
+		return slices.IndexFunc(out, func(x chatChoice) bool { return x.Kind == kind && x.Name == name })
+	}
+	if i := at(cfg.chatDefault(func(kind, name string) bool { return at(kind, name) >= 0 })); i >= 0 {
+		out[i].Default = true
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "folder": c.folder, "version": Version, "choices": out, "image": cfg.Defaults.Image, "local": c.open(r)})
 }
@@ -322,7 +333,7 @@ func (c *chatServer) handleCreate(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	c.convs[v.rec.ID] = v
 	c.mu.Unlock()
-	if err := c.send(v, req.Text, req.Image, "", ""); err != nil {
+	if err := c.send(v, req.Text, req.Image); err != nil {
 		c.mu.Lock()
 		delete(c.convs, v.rec.ID)
 		c.mu.Unlock()
@@ -345,14 +356,12 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Text  string `json:"text"`
 			Image bool   `json:"image"`
-			Kind  string `json:"kind"`
-			Name  string `json:"name"` // who answers from here; empty is the agent of the conversation
 		}
 		if !c.read(w, r, &req) {
 			return
 		}
 		if err = c.checkMessage(req.Text, req.Image); err == nil {
-			err = c.send(v, req.Text, req.Image, req.Kind, req.Name)
+			err = c.send(v, req.Text, req.Image)
 		}
 	case "answer":
 		var req struct {

@@ -302,89 +302,41 @@ func TestChat_FilesMadeByACommand(t *testing.T) {
 	}
 }
 
-// ---- another agent in the same conversation
+// ---- one agent in a conversation
 
-func TestChat_AnotherAgentGoesOnInTheSameConversation(t *testing.T) {
-	for _, w := range []struct{ a, b testkit.Wire }{{testkit.OpenAI, testkit.Anthropic}, {testkit.Anthropic, testkit.OpenAI}, {testkit.OpenAI, testkit.OpenAI}} {
-		t.Run(string(w.a)+" to "+string(w.b), func(t *testing.T) {
-			e := newEnv(t)
-			e.writeFile("a.txt", "TOOL-RESULT")
-			read := call("read", map[string]any{"path": "a.txt"})
-			read.Text = "LOOKING"
-			a := e.mock("one", w.a, read, say("A-ONE"), say("A-THREE"))
-			b := e.mock("two", w.b, call("read", map[string]any{"path": "a.txt"}), say("A-TWO"))
-			p := e.chat().signIn()
-			id := p.start("profile", "one", "Q-ONE")
-			p.until(id, turnDone)
-			p.must("chats/"+id+"/send", map[string]any{"text": "Q-TWO", "kind": "profile", "name": "two"})
-			v := p.until(id, turnDone)
-			if v.Agent != "two" || v.Title != "Q-ONE" || len(v.Turns) != 2 || v.Turns[0].By != "one" || v.Turns[1].By != "two" || v.end().Forgotten {
-				t.Fatalf("%+v", v)
-			}
-			msgs := b.Requests()[0].Messages()
-			s := bodyOf(b.Requests()[0])
-			for _, x := range []string{"Q-ONE", "LOOKING", "TOOL-RESULT", "A-ONE", "Q-TWO"} {
-				if !strings.Contains(s, x) {
-					t.Errorf("%s is not remembered: %s", x, s)
-				}
-			}
-			for _, x := range msgs {
-				m := x.(map[string]any)
-				role := m["role"]
-				if w.b == testkit.Anthropic && (role == "system" || role == "tool" || m["tool_calls"] != nil) || w.b == testkit.OpenAI && (hasBlock(m, "tool_use") || hasBlock(m, "tool_result")) {
-					t.Errorf("a message the API does not take: %v", m)
-				}
-			}
-			p.must("chats/"+id+"/send", map[string]any{"text": "Q-THREE", "kind": "profile", "name": "one"})
-			if v = p.until(id, turnDone); v.end().By != "one" || v.Agent != "one" {
-				t.Errorf("%+v", v)
-			}
-			if s = bodyOf(a.Last()); !strings.Contains(s, "A-TWO") || strings.Count(s, "TOOL-RESULT") < 2 {
-				t.Errorf("back at the first: %s", s)
-			}
-			for _, want := range []int{2, 1, 0} { // each undo takes one message out of the memory
-				p.must("chats/"+id+"/undo", map[string]any{})
-				msgs, _, _ := SessionMessages(e.home, "chat-"+id)
-				n := 0
-				for _, m := range msgs {
-					if strings.HasPrefix(m.Text, "Q-") {
-						n++
-					}
-				}
-				if n != want {
-					t.Errorf("%d messages are remembered, want %d: %+v", n, want, msgs)
-				}
-			}
-		})
+func TestChat_AConversationKeepsItsAgent(t *testing.T) {
+	e := newEnv(t)
+	e.mock("one", testkit.OpenAI, say("A-ONE"), say("A-TWO"))
+	two := e.mock("two", testkit.OpenAI, say("NO"))
+	p := e.chat().signIn()
+	id := p.start("profile", "one", "Q-ONE")
+	p.until(id, turnDone)
+	if a := p.do("POST", "/chat/api/chats/"+id+"/send", map[string]any{"text": "x", "kind": "profile", "name": "two"}, nil); a.status != 400 || two.Hits() != 0 {
+		t.Errorf("another agent in the conversation: %d %s", a.status, a.body)
+	}
+	p.must("chats/"+id+"/send", map[string]any{"text": "Q-TWO"})
+	if v := p.until(id, turnDone); v.Agent != "one" || len(v.Turns) != 2 || v.end().By != "one" {
+		t.Errorf("%+v", v)
 	}
 }
 
-func TestChat_AnAgentWithNoMemoryAnswersOnce(t *testing.T) {
+func TestChat_AnAgentWithNoMemoryAnswersEachMessageAlone(t *testing.T) {
 	e := newEnv(t)
-	m := e.mock("m", testkit.OpenAI, say("A-ONE"), say("A-THREE"))
-	e.mockFunc("c", testkit.OpenAI, func(testkit.Request) testkit.Turn { return say("COUNCIL") })
+	m := e.mockFunc("c", testkit.OpenAI, func(testkit.Request) testkit.Turn { return say("COUNCIL") })
 	e.globalAgent("panel", "---\ndoes: text\ndescription: d\nprofile: c\nask: [c, c]\n---\n")
 	p := e.chat().signIn()
-	id := p.start("profile", "m", "Q-ONE")
+	id := p.start("agent", "panel", "Q-ONE")
 	p.until(id, turnDone)
-	p.must("chats/"+id+"/send", map[string]any{"text": "Q-TWO", "kind": "agent", "name": "panel"})
+	p.must("chats/"+id+"/send", map[string]any{"text": "Q-TWO"})
 	v := p.until(id, turnDone)
-	if tv := v.end(); v.Agent != "m" || tv.By != "panel" || !tv.Alone || !tv.Forgotten {
+	if tv := v.end(); v.Agent != "panel" || tv.By != "panel" || !tv.Alone || !tv.Forgotten {
 		t.Fatalf("%+v", v)
 	}
-	p.must("chats/"+id+"/send", map[string]any{"text": "Q-THREE"})
-	if v = p.until(id, turnDone); v.end().By != "m" {
-		t.Errorf("%+v", v.end())
+	if s := bodyOf(m.Last()); strings.Contains(s, "Q-ONE") {
+		t.Errorf("it saw the message before: %s", s)
 	}
-	if s := bodyOf(m.Last()); strings.Contains(s, "COUNCIL") || !strings.Contains(s, "A-ONE") {
-		t.Errorf("%s", s)
-	}
-	b := p.must("chats/"+id+"/branch", map[string]any{"turn": 1})["id"].(string) // the message after it was not remembered
-	if n := sessionTurns(e.home, "chat-"+b); n != 1 {
-		t.Errorf("the branch remembers %d messages", n)
-	}
-	if a := p.do("POST", "/chat/api/chats/"+id+"/send", map[string]any{"text": "x", "kind": "agent", "name": "nobody"}, nil); a.status != 409 || p.until(id, turnDone).Agent != "m" {
-		t.Errorf("%d", a.status)
+	if a := p.do("POST", "/chat/api/chats/"+id+"/branch", map[string]any{"turn": 1}, nil); a.status != 409 {
+		t.Errorf("a branch of what nobody remembers: %d", a.status)
 	}
 }
 
@@ -441,16 +393,8 @@ func TestChat_AnImageOrVideoAgentMakesAFileOfEachMessage(t *testing.T) {
 		t.Errorf("it remembers nothing: %d", a.status)
 	}
 
-	// in a conversation with someone else it makes one, and the conversation goes on
-	id = p.start("profile", "m", "Q-ONE")
-	p.until(id, turnDone)
-	p.must("chats/"+id+"/send", map[string]any{"text": "a clip", "kind": "profile", "name": "clip"})
-	v := p.until(id, turnDone)
-	if tv = v.end(); v.Agent != "m" || tv.By != "clip" || tv.Makes != "video" || tv.Legs[0].Files[0].Kind != fileVideo || !tv.Forgotten {
-		t.Fatalf("%+v", v)
-	}
-	p.must("chats/"+id+"/send", map[string]any{"text": "Q-LAST"})
-	if v = p.until(id, turnDone); v.end().By != "m" || v.end().Forgotten || len(v.Turns) != 3 {
+	p.must("chats/"+id+"/send", map[string]any{"text": "A blue one"}) // each message makes one
+	if v := p.until(id, turnDone); len(v.Turns) != 2 || v.end().Makes != "image" || len(v.end().Legs[0].Files) != 1 {
 		t.Errorf("%+v", v)
 	}
 	if a := p.do("POST", "/chat/api/chats", map[string]any{"kind": "agent", "name": "judge", "text": "x"}, nil); a.status != 400 {

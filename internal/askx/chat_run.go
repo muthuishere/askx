@@ -196,10 +196,9 @@ func (s *server) chatTargetFor(kind, name string) (chatTarget, error) {
 	return s.chatTarget(cfg, nil, name), nil
 }
 
-// send adds a message to a conversation and starts its run. who is the agent or profile that answers
-// it, empty for the one of the conversation. One with a memory goes on with the conversation from
-// here; a council has none, so it answers this message alone.
-func (c *chatServer) send(v *chatConv, text string, image bool, kind, who string) error {
+// send adds a message to a conversation and starts its run. A conversation has one agent or profile,
+// the one it began with: talking to another is a new conversation.
+func (c *chatServer) send(v *chatConv, text string, image bool) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if t := v.rec.last(); t != nil {
@@ -210,16 +209,14 @@ func (c *chatServer) send(v *chatConv, text string, image bool, kind, who string
 			return errChatWaiting
 		}
 	}
-	if who == "" {
-		kind, who = v.rec.Kind, v.rec.Agent
-	}
+	kind, who := v.rec.Kind, v.rec.Agent
 	tg, err := c.s.chatTargetFor(kind, who)
 	if err != nil {
 		return err
 	}
-	wasKind, was, wasRuns := v.rec.Kind, v.rec.Agent, v.rec.Runs
-	if !tg.alone() && !image {
-		v.rec.Kind, v.rec.Agent, v.rec.Runs = kind, who, tg.runs
+	wasRuns := v.rec.Runs
+	if !image {
+		v.rec.Runs = tg.runs
 	}
 	v.rec.NextID++
 	t := &chatTurn{By: who, Kind: kind, Alone: tg.alone(), Makes: tg.makes, Runs: tg.runs, From: sessionTurns(c.s.home, v.rec.session()), ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Image: image, State: turnWorking, Legs: []chatLeg{{}}}
@@ -235,7 +232,7 @@ func (c *chatServer) send(v *chatConv, text string, image bool, kind, who string
 	})
 	if err != nil {
 		v.rec.Turns = v.rec.Turns[:len(v.rec.Turns)-1]
-		v.rec.Kind, v.rec.Agent, v.rec.Runs = wasKind, was, wasRuns
+		v.rec.Runs = wasRuns
 	}
 	return err
 }

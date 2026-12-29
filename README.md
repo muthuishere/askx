@@ -185,7 +185,7 @@ export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)    # the token to sign in with
 askx serve --chat --addr 0.0.0.0:7711              # prints the address to open; plain HTTP, so only on a network you trust
 ```
 
-New, and not in 0.7.2: it comes with the next release. Talk to your agents and profiles from a browser: streamed answers and steps, the files a run made, another agent for the next message, conversations you can reopen, stop, and approve or decline when `approve: ask` is set. A run goes on when the page is closed. It works in the folder the server was started in and is off without the setting and `--chat`. See [the spec](docs/SPEC.md).
+New, and not in 0.7.2: it comes with the next release. Talk to your agents and profiles from a browser: streamed answers and steps, the files a run made, keyboard shortcuts, conversations you can reopen, a settings page where you make an agent and choose the default one, stop, and approve or decline when `approve: ask` is set. A run goes on when the page is closed. It works in the folder the server was started in and is off without the setting and `--chat`. See [the spec](docs/SPEC.md).
 
 The markdown renderer of the page is copied from [Klark](https://github.com/muthuishere/klark) under Apache-2.0; its licence is in [internal/askx/chatmd/LICENSE](internal/askx/chatmd/LICENSE). The logos on the page belong to their owners and do not mean endorsement; their sources are in [internal/askx/chat_logos.md](internal/askx/chat_logos.md).
 
