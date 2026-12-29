@@ -163,11 +163,30 @@ AGENTS
   the call (exit 3); a broken project agent never falls back to the global one of that name.
   askx agent list shows every file found and which one wins. agent add NAME takes --does
   --description --profile --model --tools --schema (file or JSON) --budget (repeatable) --ask
-  --rounds --body (- reads stdin) and writes a global agent. Four come ready-made and need only
-  their name: askx agent add review | debug | plan | council. Each is a file you can edit. Remove a project agent by deleting its file.
+  --rounds --body (- reads stdin) --approve --when and writes a global agent. Five come ready-made and need only
+  their name: askx agent add review | debug | plan | council | askx-ops. Each is a file you can edit. Remove a project agent by deleting its file.
   agent export [--dir D] and install write askx-NAME definitions for Claude Code, Codex and
   OpenCode that run askx @NAME. Without --dir they go to each installed host and cover the
   global agents; with --dir they cover the agents visible from here, and the path picks the format.
+
+AGENTS THAT START BY THEMSELVES
+  approve: every in an agent file asks before each change, also inside the folder: every command that
+  is not on a short list that only shows something, every write, every MCP tool. Where nobody can
+  answer, the call is refused (exit 5). It works with tools askx runs, so not on an ACP profile or
+  with tools: own (exit 3), and such an agent is not copied into your coding agents.
+  when: starts one of your own text agents (never a project's) while askx serve --chat runs. It is a
+  line or a list, and brings approve: every with it:
+    startup   every 2h (5m or more)   daily 09:00   weekdays 18:30   mondays 09:00   cron 0 9 * * 1-5
+    memory below 10GB (or 15%)   battery below 20%   network online|offline   screen locked|unlocked
+    idle 10m   wake
+  It is off until askx config set chat.events true, or the switch on the settings page. Each start
+  opens a conversation and posts a notification when it needs an answer or is done. A click on it opens
+  the conversation (on Linux with libnotify 0.8 or later, on Windows for a minute). An answer can end
+  with buttons (a ```buttons block, LABEL | COMMAND a line): one runs the command it shows, once. While the last
+  one still works or waits, no other begins; the same machine event waits 30 minutes, and an agent
+  starts at most 24 times a day by them. startup is the start of the server.
+  askx init adds askx-ops, which looks after the computer: what uses memory, what is slow. It starts
+  by itself only if you say so: add when: memory below 10GB to it.
 
 COUNCIL
   Several models answer, read each other and one settles it:
@@ -293,7 +312,7 @@ CONFIG
   its default; config set KEY VALUE changes one (dotted keys: budget.tokens, defaults.text).
     budget: {tokens: 1m, usd: none}   approve: deny   approve_ttl: 1h   tools: standard   depth: 3
     deny_list: on   guard: off   audit: {content: false, keep_days: 30}   price_ttl: 24h
-    chat: {enabled: false}
+    chat: {enabled: false, events: false}
   Unknown keys are an error (exit 3) that names the key. Precedence: flag, agent, profile, global.
 
 AUDIT

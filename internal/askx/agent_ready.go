@@ -3,6 +3,7 @@ package askx
 import (
 	"embed"
 	"errors"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -84,4 +85,28 @@ func pickMembers(cfg *Config) ([]string, error) {
 	}
 	picked = append(picked, rest...)
 	return picked[:min(want, len(picked))], nil
+}
+
+// opsAgent is the ready-made agent that every home gets: it looks after the machine and askx.
+const opsAgent = "askx-ops"
+
+// addOps gives the home askx-ops. One that is there stays as the person made it, and one they removed
+// on the page is not brought back.
+func addOps(home string) (bool, error) {
+	dir := globalAgentDir(home)
+	path := filepath.Join(dir, opsAgent+".md")
+	if _, err := os.Lstat(path); err == nil {
+		return false, nil
+	}
+	if gone, _ := filepath.Glob(filepath.Join(dir, "removed", opsAgent+"-*.md")); len(gone) > 0 {
+		return false, nil
+	}
+	b, err := readyFS.ReadFile("assets/agents/" + opsAgent + ".md")
+	if err != nil {
+		return false, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false, err
+	}
+	return true, writeAtomic(path, b, 0o644)
 }

@@ -51,7 +51,8 @@ type chatServer struct {
 	runs    sync.WaitGroup
 	lock    *os.File
 
-	settings sync.Mutex // one change of the settings at a time
+	settings sync.Mutex                         // one change of the settings at a time
+	tell     func(title, body, id string) error // posts a notification that opens a conversation; nil in tests
 
 	mu        sync.Mutex
 	closing   bool
@@ -328,19 +329,32 @@ func (c *chatServer) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	now := time.Now().UTC()
-	v := &chatConv{rec: &chatRecord{Version: 1, ID: newID(), Title: chatTitle(req.Text), Kind: req.Kind, Agent: req.Name, Created: now, Updated: now}}
-	c.mu.Lock()
-	c.convs[v.rec.ID] = v
-	c.mu.Unlock()
-	if err := c.send(v, req.Text, req.Image); err != nil {
-		c.mu.Lock()
-		delete(c.convs, v.rec.ID)
-		c.mu.Unlock()
+	id, err := c.create(req.Kind, req.Name, req.Text, req.Image, "")
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "%v", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": v.rec.ID})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": id})
+}
+
+// create begins a conversation with its first message. event is what began it, when nobody did.
+func (c *chatServer) create(kind, name, text string, image bool, event string) (string, error) {
+	now := time.Now().UTC()
+	title := chatTitle(text)
+	if event != "" {
+		title = chatTitle(event)
+	}
+	v := &chatConv{rec: &chatRecord{Version: 1, ID: newID(), Title: title, Kind: kind, Agent: name, Event: event, Created: now, Updated: now}}
+	c.mu.Lock()
+	c.convs[v.rec.ID] = v
+	c.mu.Unlock()
+	if err := c.send(v, text, image); err != nil {
+		c.mu.Lock()
+		delete(c.convs, v.rec.ID)
+		c.mu.Unlock()
+		return "", err
+	}
+	return v.rec.ID, nil
 }
 
 // handleDo is everything that is done to a conversation: send, stop, answer, undo, rename, branch.
@@ -363,6 +377,15 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 		if err = c.checkMessage(req.Text, req.Image); err == nil {
 			err = c.send(v, req.Text, req.Image)
 		}
+	case "do": // one of the buttons under the last answer
+		var req struct {
+			Turn   int `json:"turn"`
+			Action int `json:"action"`
+		}
+		if !c.read(w, r, &req) {
+			return
+		}
+		err = c.press(v, req.Turn, req.Action)
 	case "answer":
 		var req struct {
 			Request string `json:"request"`
@@ -532,6 +555,7 @@ type chatRow struct {
 	Runs    *runsView `json:"runs,omitempty"`
 	Updated time.Time `json:"updated"`
 	State   string    `json:"state"`
+	Event   bool      `json:"event,omitempty"` // it began by itself
 }
 
 // rows is the list of conversations, the newest first.
@@ -545,7 +569,7 @@ func (c *chatServer) rows() []chatRow {
 	rows := make([]chatRow, 0, len(convs))
 	for _, v := range convs {
 		v.mu.Lock()
-		row := chatRow{ID: v.rec.ID, Title: v.rec.Title, Agent: v.rec.Agent, Updated: v.rec.Updated, Runs: v.rec.Runs.view()}
+		row := chatRow{ID: v.rec.ID, Title: v.rec.Title, Agent: v.rec.Agent, Updated: v.rec.Updated, Runs: v.rec.Runs.view(), Event: v.rec.Event != ""}
 		if t := v.rec.last(); t != nil {
 			row.State = t.State
 		}
@@ -605,12 +629,13 @@ type turnView struct {
 }
 
 type legView struct {
-	Note  string           `json:"note,omitempty"`
-	Steps []chatStep       `json:"steps,omitempty"`
-	Body  []chatmd.Segment `json:"body,omitempty"`
-	Text  string           `json:"text,omitempty"` // the markdown itself, to copy
-	Files []fileView       `json:"files,omitempty"`
-	More  int              `json:"more,omitempty"`
+	Note    string           `json:"note,omitempty"`
+	Steps   []chatStep       `json:"steps,omitempty"`
+	Body    []chatmd.Segment `json:"body,omitempty"`
+	Text    string           `json:"text,omitempty"`    // the markdown itself, to copy
+	Actions []chatAction     `json:"actions,omitempty"` // the buttons under it
+	Files   []fileView       `json:"files,omitempty"`
+	More    int              `json:"more,omitempty"`
 }
 
 type askView struct {
@@ -659,7 +684,8 @@ func (t *chatTurn) view(h, id string) turnView {
 		Changed: t.Changed, Profile: t.Profile, Runs: t.Runs.view(), By: t.By, Kind: t.Kind, Alone: t.Alone, Makes: t.Makes, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
 		Forgotten: !t.Remembered && t.State != turnWorking && t.State != turnWaiting}
 	for _, l := range t.Legs {
-		lv := legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(l.Text), Text: l.Text, More: l.More}
+		text, acts := chatActions(l.Text)
+		lv := legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(text), Text: text, Actions: acts, More: l.More}
 		for i := range l.Files {
 			lv.Files = append(lv.Files, l.Files[i].view(h, id))
 		}

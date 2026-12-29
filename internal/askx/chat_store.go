@@ -48,6 +48,7 @@ type chatTurn struct {
 	Seq   int64     `json:"seq"` // the conversation's count when the turn last changed
 	At    time.Time `json:"at"`
 	Text  string    `json:"text"`
+	Allow string    `json:"allow,omitempty"` // the command that its button approved
 	Image bool      `json:"image,omitempty"` // /image, a direct image call
 	State string    `json:"state"`
 	Legs  []chatLeg `json:"legs"`
@@ -87,6 +88,7 @@ type chatRecord struct {
 	Kind    string      `json:"kind"` // agent | profile: who answers the next message
 	Agent   string      `json:"agent"`
 	Runs    runsOn      `json:"runs"`
+	Event   string      `json:"event,omitempty"` // what began it, when nobody did
 	Created time.Time   `json:"created"`
 	Updated time.Time   `json:"updated"`
 	Seq     int64       `json:"seq"`   // grows with every change

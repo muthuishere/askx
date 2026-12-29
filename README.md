@@ -110,7 +110,7 @@ askx @reviewer -f change.patch --json
 
 An agent with a schema is a typed function: the same shape in `data` every time. A project agent can only name a profile that is already in `askx.yaml`, so a repository cannot bring its own provider, key, hook or policy. `askx init` also gives your agents to Claude Code, Codex and OpenCode, as definitions that run `askx @NAME`.
 
-Four agents come ready-made and need only their name: `askx agent add review`, `debug`, `plan` or `council`.
+Five agents come ready-made and need only their name: `askx agent add review`, `debug`, `plan`, `council` or `askx-ops`.
 
 **A council** is several models or agents that answer the same question, take turns replying to each other, and have one model settle it:
 
@@ -186,6 +186,19 @@ askx serve --chat --addr 0.0.0.0:7711              # prints the address to open;
 ```
 
 New, and not in 0.7.2: it comes with the next release. Talk to your agents and profiles from a browser: streamed answers and steps, the files a run made, keyboard shortcuts, conversations you can reopen, a settings page where you make an agent and choose the default one, stop, and approve or decline when `approve: ask` is set. A run goes on when the page is closed. It works in the folder the server was started in and is off without the setting and `--chat`. See [the spec](docs/SPEC.md).
+
+**Agents that start by themselves** (also new). `askx-ops` looks after your computer: what uses memory, what is slow. Give it, or any agent of your own, a `when`, and it starts while the chat server runs:
+
+```yaml
+# in ~/.config/askx/agents/askx-ops.md, or on the settings page
+when: [memory below 10GB, weekdays 09:00]
+```
+
+```sh
+askx config set chat.events true    # off by default
+```
+
+It opens a conversation and posts a notification; click it to open that conversation. `askx-ops` ends with buttons for what it suggests, such as closing an idle agent. Each button shows its command and runs only that, once. Everything else it wants to change is asked about first. A command that only shows something, such as `df -h`, needs no answer. Other events are `startup`, `every 2h`, `cron`, `battery below 20%`, `network offline`, `screen unlocked`, `idle 10m` and `wake`. The machine events and notifications come from [aos](https://github.com/muthuishere/aos).
 
 The markdown renderer of the page is copied from [Klark](https://github.com/muthuishere/klark) under Apache-2.0; its licence is in [internal/askx/chatmd/LICENSE](internal/askx/chatmd/LICENSE). The logos on the page belong to their owners and do not mean endorsement; their sources are in [internal/askx/chat_logos.md](internal/askx/chat_logos.md).
 

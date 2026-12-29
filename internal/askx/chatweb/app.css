@@ -150,3 +150,4 @@ p.by{margin:0 0 8px;font-size:15px;font-weight:600}#slash span.by{margin-top:2px
 @media(max-width:860px){.set{padding:20px 16px 32px}}
 #keys .cmds{grid-template-columns:minmax(120px,auto) minmax(0,1fr)}
 .set>.btn{justify-self:start}
+.do{display:grid;gap:8px;margin:14px 0 4px}.do .btn{display:grid;gap:2px;justify-items:start;text-align:left;height:auto;padding:10px 14px;white-space:normal}.do code{font:13px var(--mono);color:var(--muted);overflow-wrap:anywhere}

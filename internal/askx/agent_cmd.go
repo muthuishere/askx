@@ -104,6 +104,12 @@ func (a *Agent) view(cfg *Config) map[string]any {
 	if a.Tools != "" {
 		m["tools"] = a.Tools
 	}
+	if a.Approve != "" {
+		m["approve"] = a.Approve
+	}
+	if len(a.When) > 0 {
+		m["when"] = a.When
+	}
 	if len(a.Ask) > 0 {
 		m["ask"], m["rounds"] = a.Ask, max(a.Rounds, 1)
 	}
@@ -146,6 +152,7 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	var a Agent
 	var budgets multi
 	var ask listFlag
+	var when multi
 	var rounds int
 	var schema, body string
 	fs := flag.NewFlagSet("agent add", flag.ContinueOnError)
@@ -159,6 +166,8 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	fs.Var(&ask, "ask", "a council: profiles and @agents that answer first (comma separated, text only)")
 	fs.IntVar(&rounds, "rounds", 0, "how often the council answers")
 	fs.Var(&budgets, "budget", "tokens (200k) or USD ($0.50); repeatable")
+	fs.StringVar(&a.Approve, "approve", "", "every: ask before each change (text only)")
+	fs.Var(&when, "when", "an event that starts it by itself, such as \"memory below 10GB\" or \"daily 09:00\"; repeatable (text only)")
 	fs.StringVar(&body, "body", "", "the instructions; - reads them from stdin")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
@@ -174,6 +183,7 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	if ready := readyAgent(a.Name); ready != nil && a.Does == "" {
 		a.Does, a.Description = ready.Does, firstNonEmpty(a.Description, ready.Description)
 		a.Tools, body = firstNonEmpty(a.Tools, ready.Tools), firstNonEmpty(body, ready.Body)
+		a.Approve = firstNonEmpty(a.Approve, ready.Approve)
 		if len(ready.Ask) > 0 {
 			if rounds == 0 {
 				rounds = ready.Rounds
@@ -188,7 +198,7 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	if a.Does == "" || strings.TrimSpace(a.Description) == "" {
 		return fail(o, ExitUsage, "%s", usage+strings.Join(readyNames(), " | "))
 	}
-	a.Ask, a.Rounds = ask.items, rounds
+	a.Ask, a.Rounds, a.When = ask.items, rounds, when
 	for _, b := range budgets {
 		if a.Budget == nil {
 			a.Budget = &BudgetLimits{}

@@ -248,6 +248,9 @@ function answerNode(t, open, isLast) {
   if (t.state === 'working') d.append(el('p', {class: 'work'}, t.stopping ? 'Stopping' : t.makes ? 'Making the ' + t.makes + (t.makes === 'video' ? '. This can take minutes. You can close the page; it goes on.' : '') : t.legs[t.legs.length - 1].body ? 'Writing' : 'Working'));
   if (TITLES[t.state]) d.append(badBox(t, isLast));
   else if (t.state === 'done' && changed.length) d.append(el('p', {class: 'meta'}, 'Changed: ' + changed.join(', ')));
+  const acts = isLast && t.state === 'done' && t.legs[t.legs.length - 1].actions;
+  if (acts) d.append(el('div', {class: 'do'}, acts.map((a, i) => el('button', {class: 'btn', type: 'button', onclick: async e => { const b = e.currentTarget; b.disabled = true; if (!await act('do', {turn: t.id, action: i})) b.disabled = false }}, el('b', {}, a.label), a.command ? el('code', {}, a.command) : null)),
+    acts.some(a => a.command) ? el('p', {class: 'note1'}, 'A button runs the command it shows, without asking again.') : null));
   if (t.state !== 'working' && t.state !== 'waiting' && meta(t)) d.append(el('p', {class: 'meta'}, meta(t)));
   const done = t.state === 'done' && !t.forgotten;
   if (t.state !== 'working' && t.state !== 'waiting') d.append(el('div', {class: 'tools'}, answerText(t) ? copyButton(answerText(t)) : null,
@@ -275,7 +278,7 @@ function drawList() {
   for (const [name, x] of [['Today', rows.filter(r => new Date(r.updated).toDateString() === today)], ['Earlier', rows.filter(r => new Date(r.updated).toDateString() !== today)]]) {
     if (x.length) box.append(el('h2', {}, name), ...x.map(c => {
       const s = NAMES[c.state];
-      return el('button', {class: 'row', type: 'button', 'data-id': c.id, 'aria-current': String(c.id === S.id), onclick: () => go(c.id)},
+      return el('button', {class: 'row', type: 'button', 'data-id': c.id, title: c.event ? 'Began by itself' : null, 'aria-current': String(c.id === S.id), onclick: () => go(c.id)},
         el('span', {class: 't'}, c.title), el('span', {class: 'w'}, when(c.updated)), el('span', {class: 'a by'}, named(c.runs, c.agent)), s ? el('span', {class: 'st ' + s[0]}, s[1]) : el('span'));
     }));
   }
@@ -534,19 +537,31 @@ function allSettings(box, s) {
     el('section', {}, el('div', {class: 'sh'}, el('h2', {}, 'Your agents'), el('button', {class: 'btn main-a', type: 'button', onclick: () => go('settings/new')}, 'New agent')),
       s.agents.length ? s.agents.map(a => el('div', {class: 'ag'}, el('div', {}, el('b', {class: 'by'}, named(a.runs, a.name)), el('span', {}, a.description), a.problem ? el('span', {class: 'err'}, a.problem) : null),
         a.project ? el('span', {class: 'note1'}, 'From this project') : el('button', {class: 'btn', type: 'button', 'aria-label': 'Edit ' + a.name, onclick: () => go('settings/' + a.name)}, 'Edit'))) : el('p', {class: 'note1'}, 'None yet. An agent is a name, some instructions and what it runs on.')),
+    el('section', {}, el('h2', {}, 'Agents that start by themselves'), byItself(s)),
     el('section', {}, el('h2', {}, 'This page'), el('div', {class: 'acts'}, B.theme, B.kb, B.out)),
     el('section', {}, el('h2', {}, 'Set in the terminal'), el('p', {class: 'note1'}, {deny: 'An agent that wants to use a file outside its folder is refused. To be asked instead: ', ask: 'You are asked before an agent uses a file outside its folder. To refuse always: ', bypass: 'Agents may use files outside their folder without asking. To be asked: '}[s.approve], el('code', {}, 'askx config set approve ' + (s.approve === 'ask' ? 'deny' : 'ask'))),
       el('p', {class: 'note1'}, 'Models and keys: ', el('code', {}, 'askx profile list'), ' and ', el('code', {}, 'askx init'), '. Agents work in ' + S.state.folder + '.')));
+}
+function byItself(s) {
+  const own = s.agents.filter(a => a.when && a.when.length), said = el('p', {class: 'note1', role: 'status'}, s.events && !own.length ? 'No agent has a start yet: edit one and say when.' : '');
+  const on = el('input', {type: 'checkbox', checked: s.events, onchange: async () => {
+    try { await api('settings/events', {on: on.checked}); said.className = 'note1'; said.textContent = on.checked ? 'On, while this page’s server runs.' : 'Off.' } catch (f) { on.checked = !on.checked; said.className = 'err'; said.textContent = f.message }
+  }});
+  return [el('p', {class: 'note1'}, 'An agent can start when memory runs low, at a time, or when Askx starts. It opens a conversation here, tells you with a notification, and asks before every change.'),
+    el('label', {class: 'chk'}, on, el('span', {}, 'Let agents start by themselves')), own.map(a => el('p', {class: 'note1'}, el('b', {}, a.name), ': ' + a.when.join(', '))),
+    el('div', {class: 'acts'}, el('button', {class: 'btn', type: 'button', onclick: async () => {
+      try { await api('settings/notify', {}); said.className = 'note1'; said.textContent = 'Sent to the computer Askx runs on. If it did not appear, allow notifications for Askx in the system settings.' } catch (f) { said.className = 'err'; said.textContent = f.message }
+    }}, 'Send a test notification')), said];
 }
 function agentForm(box, s, a, fresh) {
   if (!fresh && (!a || a.project)) { box.append(el('p', {class: 'none'}, a ? 'This agent is part of the project. Change its file there.' : 'There is no agent with this name.'), el('button', {class: 'btn', type: 'button', onclick: () => go('settings')}, 'All settings')); return }
   a = a || {name: '', does: 'text', description: '', body: '', profile: '', tools: false};
   const ps = s.profiles.filter(p => p.does === a.does), std = ps.find(p => p.default), text = a.does === 'text';
   const name = el('input', {id: 'fn', value: a.name, maxlength: '60', placeholder: 'Recipe helper', autocomplete: 'off', required: true}), body = el('textarea', {id: 'fb', rows: '8', placeholder: 'You help me cook with what I have at home. Ask what is in the fridge, then give one simple recipe.'}, a.body);
-  const desc = el('input', {id: 'fd', value: a.description, maxlength: '200', placeholder: 'Left empty: the first line above'}), tools = el('input', {type: 'checkbox', id: 'ft', checked: a.tools}), how = el('p', {class: 'how'});
+  const desc = el('input', {id: 'fd', value: a.description, maxlength: '200', placeholder: 'Left empty: the first line above'}), tools = el('input', {type: 'checkbox', id: 'ft', checked: a.tools}), starts = el('textarea', {id: 'fw', rows: '2', placeholder: 'memory below 10GB'}, (a.when || []).join('\n')), how = el('p', {class: 'how'});
   const prof = el('select', {id: 'fp'}, el('option', {value: ''}, 'Default' + (std ? ' (' + std.name + ')' : '')), ps.map(p => el('option', {value: p.name, selected: p.name === a.profile}, p.name + (p.runs ? ' · ' + p.runs.name : ''))));
-  const say = () => { const p = ps.find(x => x.name === prof.value) || std, on = tools.checked || !text; how.textContent = p ? on ? p.label : p.label_none : ''; how.classList.toggle('warn', !!p && (on ? p.warn : p.warn_none)) };
-  prof.onchange = tools.onchange = say; say();
+  const say = () => { const p = ps.find(x => x.name === prof.value) || std, on = tools.checked || !text; const asks = p && on && text && !p.own && (a.approve || starts.value.trim()); how.textContent = asks ? 'Asks before every change' : p ? on ? p.label : p.label_none : ''; how.classList.toggle('warn', !!p && !asks && (on ? p.warn : p.warn_none)) };
+  prof.onchange = tools.onchange = starts.oninput = say; say();
   const err = el('p', {class: 'err', role: 'alert', hidden: true}), save = el('button', {class: 'btn main-a'}, fresh ? 'Create and try it' : 'Save');
   const fail = f => { err.textContent = f.message; err.hidden = false; save.disabled = false };
   const del = fresh ? null : el('button', {class: 'btn del', type: 'button', onclick: async () => {
@@ -557,12 +572,13 @@ function agentForm(box, s, a, fresh) {
   box.append(el('form', {onsubmit: async e => {
     e.preventDefault(); err.hidden = true; save.disabled = true;
     try {
-      const r = await api('settings/agent', {new: fresh, name: fresh ? name.value : a.name, description: desc.value, body: body.value, profile: prof.value, tools: tools.checked});
+      const r = await api('settings/agent', {new: fresh, name: fresh ? name.value : a.name, description: desc.value, body: body.value, profile: prof.value, tools: tools.checked, ...(text ? {when: starts.value.split('\n')} : {})});
       S.state = await api('state');
       if (fresh) { S.pick = choice('agent', r.name); go(''); if (wide()) $('#msg').focus() } else go('settings');
     } catch (f) { fail(f) }
   }}, fresh ? field('fn', 'Name', name) : null, field('fb', 'What should it do?', body), field('fp', 'Runs on', prof),
     text ? el('label', {class: 'chk'}, tools, el('span', {}, 'It may use files and run commands in the folder')) : null, how,
+    text && !a.council ? field('fw', 'Start by itself', starts, 'One per line, or empty. For example: memory below 10GB, battery below 20%, daily 09:00, weekdays 18:30, every 2h, startup, wake, network online. It then asks before every change.') : null,
     field('fd', 'Short description', desc, 'Your coding agents read this to decide when to use it.'),
     a.council ? el('p', {class: 'note1'}, 'This agent asks several models first. Change which ones in its file.') : null,
     err, el('div', {class: 'acts'}, save, el('button', {class: 'btn', type: 'button', onclick: () => go('settings')}, 'Cancel'), del)));

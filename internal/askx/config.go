@@ -56,7 +56,8 @@ type AuditSettings struct {
 // until a person turns it on here.
 type ChatSettings struct {
 	Enabled *bool  `yaml:"enabled,omitempty"`
-	Agent   string `yaml:"agent,omitempty"` // who a new conversation starts with: @AGENT or a profile
+	Agent   string `yaml:"agent,omitempty"`  // who a new conversation starts with: @AGENT or a profile
+	Events  *bool  `yaml:"events,omitempty"` // whether agents with when start by themselves
 }
 
 // Price is a USD rate: per 1M tokens (in, out, cached) or per image or second (unit).
@@ -136,6 +137,10 @@ const (
 	ApproveBypass = "bypass"
 )
 
+// ApproveEvery is what an agent file may set: every change is put to someone, inside the folder too. It
+// is not a mode of a call or of the config, and it can only tighten what those allow.
+const ApproveEvery = "every"
+
 var approveModes = []string{ApproveDeny, ApproveAsk, ApproveBypass}
 
 func oneOf(s string, set []string) bool {
@@ -154,6 +159,7 @@ func (c *Config) denyListOn() bool    { return c.DenyList != "off" }
 func (c *Config) auditContent() bool  { return c.Audit.Content != nil && *c.Audit.Content }
 func (c *Config) maxDepth() int       { return intOr(c.Depth, defaultDepth) }
 func (c *Config) chatEnabled() bool   { return c.Chat.Enabled != nil && *c.Chat.Enabled }
+func (c *Config) chatEvents() bool    { return c.Chat.Events != nil && *c.Chat.Events }
 func (c *Config) auditKeepDays() int  { return intOr(c.Audit.KeepDays, defaultKeepDays) }
 func (c *Config) yesBand() float64    { return floatOr(c.Decide.Yes, defaultYesBand) }
 func (c *Config) noBand() float64     { return floatOr(c.Decide.No, defaultNoBand) }
@@ -658,8 +664,8 @@ func (c *Config) effective() *Config {
 	e.DenyList = firstNonEmpty(c.DenyList, "on")
 	ac, kd := c.auditContent(), c.auditKeepDays()
 	e.Audit = AuditSettings{Content: &ac, KeepDays: &kd}
-	ce := c.chatEnabled()
-	e.Chat = ChatSettings{Enabled: &ce, Agent: c.Chat.Agent}
+	ce, ev := c.chatEnabled(), c.chatEvents()
+	e.Chat = ChatSettings{Enabled: &ce, Agent: c.Chat.Agent, Events: &ev}
 	e.PriceTTL = firstNonEmpty(c.PriceTTL, shortDuration(defaultPriceTTL))
 	zero := 0.0
 	if c.DefaultPrice == nil {

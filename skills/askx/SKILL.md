@@ -98,8 +98,8 @@ and add it when they agree:
       --tools none --body "You check SQL migrations. Name each statement that can lose data. If none can, say so."
     askx @sql-check "is this safe?" -f 004_drop.sql        # try it before you say it works
 
-Four come ready-made and need only their name: `askx agent add review`, `debug`, `plan` and
-`council`. `council` picks up to three of the person's profiles; name others with `--ask`. Tell the
+Five come ready-made and need only their name: `askx agent add review`, `debug`, `plan`, `council`
+and `askx-ops`, which looks after the computer and asks before every change. `council` picks up to three of the person's profiles; name others with `--ask`. Tell the
 person whom it will ask, because each may cost money.
 
 - `--does` is `text`, `image`, `video` or `decision`. The description is one line and says when to

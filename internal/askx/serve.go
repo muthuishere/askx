@@ -163,6 +163,19 @@ func serveCmd(args []string, o IO) int {
 	}
 	if opts.chat {
 		s.chat.banner(o.Stderr, ln.Addr().String())
+		page := pageURL(ln.Addr().String())
+		s.chat.tell = func(title, body, id string) error {
+			url := page
+			if id != "" {
+				url += "#" + id
+			}
+			err := notifyOpen(h, title, body, url)
+			if err != nil {
+				fmt.Fprintln(o.Stderr, "askx: chat: the notification has a problem:", err)
+			}
+			return err
+		}
+		go s.chat.runEvents()
 	}
 	if !isLoopbackAddr(opts.addr) {
 		fmt.Fprintf(o.Stderr, "askx serve: %s is not a loopback address and this is plain HTTP: the token is the only protection, so put TLS in front of it\n", opts.addr)
@@ -295,6 +308,8 @@ type askRequest struct {
 	Budget  json.RawMessage `json:"budget"`
 	Session string          `json:"session"`
 	Stream  bool            `json:"stream"`
+
+	allow string // set by the chat page; not part of the body
 }
 
 // decideRequest is the body of POST /v1/decide (16.12).
@@ -423,6 +438,7 @@ func (s *server) ask(ctx context.Context, req askRequest, onEvent func(StreamEve
 		return early
 	}
 	o.prompt, o.agent, o.profile, o.tools, o.session = req.Prompt, req.Agent, req.Profile, req.Tools, req.Session
+	o.allow = req.allow
 	if len(req.Schema) > 0 && string(bytes.TrimSpace(req.Schema)) != "null" {
 		spec, err := schemaText(req.Schema)
 		if err != nil {

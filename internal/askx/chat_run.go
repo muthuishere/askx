@@ -101,6 +101,11 @@ func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 	}
 	tools = firstNonEmpty(tools, first.Tools, cfg.toolsMode())
 	switch {
+	case a.asksEvery() && !acp && !own:
+		t.label = "Asks before every change"
+		if tools == ToolsNone {
+			t.label = "No tools"
+		}
 	case acp:
 		t.label, t.warn = "Runs without asking", true
 	case own:
@@ -201,6 +206,26 @@ func (s *server) chatTargetFor(kind, name string) (chatTarget, error) {
 func (c *chatServer) send(v *chatConv, text string, image bool) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	return c.sendLocked(v, text, image, "")
+}
+
+// press does what a button under the last answer says. The page names the button, never the command.
+func (c *chatServer) press(v *chatConv, turn, action int) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	t := v.rec.last()
+	if t == nil || t.ID != turn || t.State != turnDone {
+		return errors.New("this button is not of the last answer any more")
+	}
+	_, acts := chatActions(t.leg().Text)
+	if action < 0 || action >= len(acts) {
+		return errors.New("there is no such button")
+	}
+	return c.sendLocked(v, acts[action].message(), false, acts[action].Command)
+}
+
+// sendLocked adds a message and starts its run. allow is a command that was approved with it.
+func (c *chatServer) sendLocked(v *chatConv, text string, image bool, allow string) error {
 	if t := v.rec.last(); t != nil {
 		switch t.State {
 		case turnWorking:
@@ -219,7 +244,7 @@ func (c *chatServer) send(v *chatConv, text string, image bool) error {
 		v.rec.Runs = tg.runs
 	}
 	v.rec.NextID++
-	t := &chatTurn{By: who, Kind: kind, Alone: tg.alone(), Makes: tg.makes, Runs: tg.runs, From: sessionTurns(c.s.home, v.rec.session()), ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Image: image, State: turnWorking, Legs: []chatLeg{{}}}
+	t := &chatTurn{By: who, Kind: kind, Alone: tg.alone(), Makes: tg.makes, Runs: tg.runs, From: sessionTurns(c.s.home, v.rec.session()), ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Allow: allow, Image: image, State: turnWorking, Legs: []chatLeg{{}}}
 	if image {
 		t.Makes, t.Runs = DoesImage, runsOn{} // the image profile answers, not the agent: known when it has
 	}
@@ -280,7 +305,7 @@ func (c *chatServer) runText(ctx context.Context, v *chatConv, t *chatTurn) *Res
 	if err != nil {
 		return earlyResult(DoesText, ExitConfig, "%v", err)
 	}
-	req := askRequest{Prompt: t.Text}
+	req := askRequest{Prompt: t.Text, allow: t.Allow}
 	if kind == "agent" {
 		req.Agent = name
 	} else {
@@ -709,6 +734,11 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 		fmt.Fprintln(c.s.stderr, "askx: chat: the conversation could not be saved:", err)
 	}
 	c.notify()
+	if v.rec.Event != "" && c.tell != nil {
+		if title, body := tellAbout(v.rec, t); title != "" {
+			go c.tell(title, body, v.rec.ID)
+		}
+	}
 }
 
 // stepName is what the page calls a tool.

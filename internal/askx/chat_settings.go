@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +38,7 @@ type chatAgentView struct {
 	Body        string    `json:"body"`
 	Profile     string    `json:"profile"`
 	Tools       bool      `json:"tools"`
+	When        []string  `json:"when"`
 	Council     bool      `json:"council"`
 	Project     bool      `json:"project"` // part of a repository: it is changed there
 	Problem     string    `json:"problem"`
@@ -72,6 +74,7 @@ func (c *chatServer) handleSettings(w http.ResponseWriter, _ *http.Request) {
 		}
 		if a := e.Agent; a != nil {
 			v.Does, v.Description, v.Body, v.Profile, v.Tools, v.Council = a.Does, a.Description, a.Body, a.Profile, a.Tools != ToolsNone, len(a.Ask) > 0
+			v.When = a.When
 			v.Runs = c.s.chatTarget(cfg, a, "").runs.view()
 		}
 		agents = append(agents, v)
@@ -82,7 +85,7 @@ func (c *chatServer) handleSettings(w http.ResponseWriter, _ *http.Request) {
 		none := c.s.chatTarget(cfg, &Agent{Does: p.Does, Profile: n, Tools: ToolsNone}, "")
 		profiles = append(profiles, chatProfileView{Name: n, Does: p.Does, Runs: with.runs.view(), Label: with.label, Warn: with.warn, LabelNone: none.label, WarnNone: none.warn, Default: cfg.profileFor(p.Does) == n})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "agents": agents, "profiles": profiles, "approve": cfg.approveMode()})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "agents": agents, "profiles": profiles, "approve": cfg.approveMode(), "events": cfg.chatEvents()})
 }
 
 var notInAgentName = regexp.MustCompile(`[^a-z0-9_-]+`)
@@ -107,6 +110,26 @@ func (c *chatServer) handleSettingsDo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = c.setDefault(req.Kind, req.Name)
+	case "events":
+		var req struct {
+			On bool `json:"on"`
+		}
+		if !c.read(w, r, &req) {
+			return
+		}
+		err = editConfig(c.s.home, func(root *yaml.Node) error {
+			return setPath(root, []string{"chat", "events"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(req.On)})
+		})
+	case "notify": // one to see that notifications arrive
+		var req struct{}
+		if !c.read(w, r, &req) {
+			return
+		}
+		if c.tell == nil {
+			err = errors.New("this server posts no notifications")
+		} else {
+			err = c.tell("Askx", "Notifications arrive. Click this one to open Askx.", "")
+		}
 	case "agent":
 		var req chatAgentEdit
 		if !c.read(w, r, &req) {
@@ -145,12 +168,13 @@ func (c *chatServer) setDefault(kind, name string) error {
 }
 
 type chatAgentEdit struct {
-	New         bool   `json:"new"`
-	Name        string `json:"name"`
-	Description string `json:"description"` // empty: the first line of the instructions
-	Body        string `json:"body"`
-	Profile     string `json:"profile"` // empty: the default one
-	Tools       bool   `json:"tools"`   // the tools of its profile; else none
+	New         bool      `json:"new"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"` // empty: the first line of the instructions
+	Body        string    `json:"body"`
+	Profile     string    `json:"profile"` // empty: the default one
+	Tools       bool      `json:"tools"`   // the tools of its profile; else none
+	When        *[]string `json:"when"`    // what starts it by itself; absent: as it is
 }
 
 // saveAgent writes a new agent or changes one. What the form does not show, such as a schema or a
@@ -194,6 +218,14 @@ func (c *chatServer) saveAgent(req chatAgentEdit) (string, error) {
 		desc = string([]rune(firstLine(a.Body, 1<<20))[:min(120, len([]rune(firstLine(a.Body, 1<<20))))])
 	}
 	a.Description = desc
+	if req.When != nil {
+		a.When = nil
+		for _, w := range *req.When {
+			if w = strings.TrimSpace(w); w != "" {
+				a.When = append(a.When, w)
+			}
+		}
+	}
 	if a.Does == DoesText {
 		if !req.Tools {
 			a.Tools = ToolsNone

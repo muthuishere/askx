@@ -1122,6 +1122,7 @@ the user to run `askx init`. Do not migrate.
 | `audit.content` | bool | `false` | |
 | `audit.keep_days` | int | `30` | `0` keeps everything: no audit file, ledger or media directory is ever deleted. A negative number is exit 3 |
 | `chat.enabled` | bool | `false` | whether `askx serve --chat` may serve the chat page; without it `--chat` is exit 3 |
+| `chat.events` | bool | `false` | whether agents with `when` start by themselves while the chat page is served |
 | `chat.agent` | string | `defaults.text` | who a new conversation on the chat page starts with: `@AGENT` or a profile; one that is gone counts as not set |
 | `price_hook` | path | none | absolute, or starting with `~/`; run as given (16.11) |
 | `price_ttl` | duration | `24h` | |
@@ -1181,6 +1182,8 @@ Markdown with YAML frontmatter. The name is the file name (`[a-z0-9][a-z0-9_-]*`
 | `tools` | harness value | optional; text only |
 | `schema` | JSON Schema, inline or a path | optional; text and decision |
 | `budget` | `{tokens, usd}` | may lower, never raise |
+| `approve` | `every` | optional; ask before every change. No other value: an agent may only tighten |
+| `when` | event, or a list | optional; global text agents only; starts it under `serve --chat` (16.12), and implies `approve: every` |
 
 Any other key is an error. A project agent that sets a key outside this table, or names a
 profile that does not exist in `askx.yaml`, fails with exit 3. The body is the system prompt.
@@ -1196,6 +1199,11 @@ Rules the table does not show:
 - A `schema` path is relative to the agent file's directory. A project agent's path must stay
   below that directory (no absolute path, no `..`), so a cloned repository cannot point an
   agent at a file elsewhere; a global agent may use any path.
+- `approve: every` asks about each tool call that is not known to only look: reading tools inside the
+  folder and a fixed list of commands (`gate_looks.go`) with no shell syntax are let through, all else
+  is put to someone or, where nobody can answer, refused, in every approve mode. A profile whose tools
+  askx does not run (ACP, `tools: own`) is exit 3, a council is refused, and the agent is not exported
+  to coding agents.
 - Frontmatter then body: the file starts with a `---` line, the frontmatter ends at the next
   `---` line, and everything after is the body. An agent with no body uses the default system
   prompt. `--system` and `@AGENT` together are exit 2.
@@ -1526,6 +1534,21 @@ serves no page, and it is read when the server starts. Without the page nothing 
   The page cannot loosen anything: a new agent has no tools or those of its profile, a mode is never
   taken by name, and `approve`, budgets, profiles and project agents are not changed here. What the
   form does not show stays as it is in the file.
+- **Events.** With `chat.events: true` the server starts global agents by their `when`: `startup` (of
+  the server), `every D` (5m or more), `daily|weekdays|mondays… HH:MM`, `cron M H D M W` in local time
+  (a time slept through runs once, none older than a day), and the machine conditions of the
+  `events` package of aos. A level fires when it is reached and again only after it recovered; network
+  and screen fire on a change. Each start is a new conversation. An agent whose last one works or waits
+  is not started; a machine event has a pause of 30 minutes and an agent at most 24 a day. A
+  notification says that it waits, is done or failed, and a click opens the conversation: on macOS
+  through a small app askx makes in `$ASKX_HOME/notify`, on Linux through `notify-send --action`, on
+  Windows through the icon in the notification area, for a minute. `/settings/notify` posts a test. Agent files and the setting are read again
+  every 15 seconds, and `POST /chat/api/settings/events` sets it.
+- **Buttons.** An answer may end with a fenced `buttons` block, one `LABEL | COMMAND` a line, at most
+  8. `POST …/{id}/do {turn, action}` presses one of the last answer; the server reads the command from
+  the saved answer, never from the request. It is a message, and under `approve: every` it approves
+  that exact `bash` command once, in that run. The deny list, the working directory rule and the guard
+  still apply. A line that cannot be shown whole (control characters, over 500 bytes) is left out.
 - **Branching** copies the turns up to an answer, their files and the askx session up to there into
   a new conversation, which whoever gave that answer goes on with.
 - **What an agent runs on.** Next to an agent the page shows the product and, where the owner of the mark

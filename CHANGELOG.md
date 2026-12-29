@@ -8,6 +8,9 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 
 **New**
 - **A chat page (early).** Talk to your agents from a browser: `askx config set chat.enabled true`, then `askx serve --chat`. It is off until you turn it on. At `localhost` it needs no sign-in; any other address asks for the token, and `--addr 0.0.0.0:7711` opens it to your own network. A conversation has one agent. The settings page makes, changes and removes your agents and sets who a new conversation starts with (`chat.agent`). ⌘/ or Ctrl+/ lists the shortcuts. It takes no attachments yet, and has not been tried in Safari or on a phone.
+- **Agents that start by themselves.** Put `when: memory below 10GB`, `daily 09:00`, `startup`, `every 2h`, `wake` and more in an agent file, or on the settings page. While `askx serve --chat` runs, the event opens a conversation and a notification tells you; click it to open the conversation, where buttons run what the agent suggests. Off until `askx config set chat.events true`. On Windows this was compiled, not run; on Linux the click was tested with a stand-in for `notify-send`. An agent that runs at shutdown is not there yet.
+- **`approve: every`** in an agent file asks before every change, inside the folder too. An agent with `when` always works this way.
+- **`askx-ops`**, a ready-made agent that looks after your computer. `askx init` adds it.
 - **`tools: own`** for a `provider: cli` profile or its agent: the program uses its own tools, such as its web search. Askx's approval and deny list do not reach what the program does.
 - `files` in a result also lists what a run's commands made, and `files_unsure` lists what something else may have made.
 - `askx doctor` reports an MCP file that a call would refuse.

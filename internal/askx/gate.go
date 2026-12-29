@@ -40,6 +40,7 @@ type gate struct {
 	mode     string // the mode in force: the run's approve mode, deny where nobody could answer
 	canAsk   bool   // a call that needs approval can be put to someone, or stopped on
 	guard    *guard // nil when guard is off
+	every    bool   // each change is asked about, inside the folder too (approve: every)
 	stops    bool   // a run of this kind stops and waits when it has a session (standard tools, not ACP)
 }
 
@@ -63,6 +64,13 @@ func (g *gate) check(ctx context.Context, ev tn.BeforeToolEvent, approved bool) 
 	if p := g.paid(ev); p != nil && v.action != actDeny { // a generation costs money (media.go)
 		v = *p
 	}
+	if g.every && v.action == actAllow && !onlyLooks(ev) {
+		if g.r.allowed(ev) {
+			v.reason = "approved with its button on the chat page"
+		} else {
+			v = g.askFirst(ev)
+		}
+	}
 	if g.guard != nil && v.action != actDeny {
 		gv, err := g.guard.check(ctx, ev)
 		if err != nil {
@@ -81,6 +89,15 @@ func (g *gate) check(ctx context.Context, ev tn.BeforeToolEvent, approved bool) 
 		v = verdict{action: actDeny, reason: v.reason + g.noAsker(), path: v.path, command: v.command}
 	}
 	return v, nil
+}
+
+func (g *gate) askFirst(ev tn.BeforeToolEvent) verdict {
+	v := verdict{action: actAsk, reason: "this agent asks before every change", path: argPath(ev.Args)}
+	if ev.Name == "bash" {
+		cmd, _ := ev.Args["command"].(string)
+		v.command = redactCommand(cmd)
+	}
+	return v
 }
 
 // noAskerHint is what a refusal says when the call would have been put to someone and there is no
