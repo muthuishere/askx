@@ -243,3 +243,54 @@ func TestS16_0_Doctor_NoProfilesIsExit3AndSaysAskxInit(t *testing.T) {
 		t.Fatalf("%+v", o)
 	}
 }
+
+// A profile the person has under a name of their own is not added a second time, nor tried.
+func TestS16_0_Init_KnowsAProfileUnderAnotherName(t *testing.T) {
+	home := t.TempDir()
+	const mine = `profiles:
+  g: {does: decision, provider: gemini, timeout: 9s}
+  jev: {does: decision, provider: typesafe}
+  work: {does: text, provider: openai, url: "https://api.openai.com/v1/", model: gpt-4o-mini, key_env: OPENAI_API_KEY}
+  fast: {does: text, provider: claude-cli, model: haiku}
+`
+	if err := os.WriteFile(configPath(home), []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var tried []string
+	deps := initDeps{
+		lookPath: func(bin string) (string, error) {
+			if bin == "claude" {
+				return bin, nil
+			}
+			return "", fmt.Errorf("not found")
+		},
+		probeModels: func(context.Context, string) ([]string, error) { return nil, fmt.Errorf("none") },
+		try: func(_ IO, ps map[string]*Profile, _ []string) (map[string]liveResult, error) {
+			for n := range ps {
+				tried = append(tried, n)
+			}
+			return map[string]liveResult{"claude-cli": {OK: true}}, nil
+		},
+	}
+	o, so, se := ioFor(map[string]string{"ASKX_HOME": home, "ASKX_NO_HOSTS": "1", "OPENAI_API_KEY": "k", "GEMINI_API_KEY": "k"})
+	if code := runInit(o, deps); code != ExitOK {
+		t.Fatalf("code=%d %q %q", code, so, se)
+	}
+	cfg, err := loadConfig(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// another model of the same program is another profile
+	if got := strings.Join(cfg.names(), " "); got != "claude-cli fast g jev work" {
+		t.Errorf("profiles: %s", got)
+	}
+	if strings.Join(tried, " ") != "claude-cli" {
+		t.Errorf("tried: %v", tried)
+	}
+	if p := cfg.Profiles["g"]; p.Timeout != "9s" || p.Model != "" || p.Description != "" {
+		t.Errorf("it was changed: %+v", p)
+	}
+	if cfg.Defaults.Decision != "g" {
+		t.Errorf("the default for decisions is %q", cfg.Defaults.Decision)
+	}
+}

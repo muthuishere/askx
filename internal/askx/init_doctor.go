@@ -139,6 +139,24 @@ func sameProfile(a, b *Profile) bool {
 	return errx == nil && erry == nil && string(x) == string(y)
 }
 
+// sameCall reports whether two profiles do the same with the same model, endpoint and key. The name,
+// the description and settings such as a timeout do not matter.
+func sameCall(a, b *Profile) bool {
+	model := func(p *Profile) string {
+		if p.Model == "" && p.Provider == providerGemini {
+			return geminiModel
+		}
+		return p.Model
+	}
+	url := func(p *Profile) string {
+		if p.URL == "" && p.Provider == providerGemini {
+			return geminiBaseURL
+		}
+		return strings.TrimRight(p.URL, "/")
+	}
+	return a.Does == b.Does && a.Provider == b.Provider && model(a) == model(b) && url(a) == url(b) && profileKeyEnv(a) == profileKeyEnv(b)
+}
+
 // runInit can be run any number of times. It adds what is new on the machine, puts right what it can
 // (fixed says what) and never changes a profile the person wrote or edited. With nothing new, it
 // changes no file.
@@ -214,6 +232,18 @@ func runInit(o IO, deps initDeps) int {
 	if has(geminiKeyEnv) {
 		found = append(found, candidate{"gemini-decision", &Profile{Does: DoesDecision, Provider: providerGemini,
 			Model: geminiModel, KeyEnv: geminiKeyEnv, Description: "Gemini Decision 2: yes or no about text, images, audio, video and PDFs"}})
+	}
+	// what the person has under a name of their own is not new
+	for i, c := range found {
+		if mine(c.name) != nil {
+			continue
+		}
+		for _, n := range cfg.names() {
+			if p := mine(n); p != nil && sameCall(p, c.profile) {
+				found[i] = candidate{n, &Profile{Does: p.Does}} // kept as it is
+				break
+			}
+		}
 	}
 	// 4. one small call to each new one: only what answers is added
 	failed := map[string]string{}

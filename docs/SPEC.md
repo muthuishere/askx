@@ -1046,7 +1046,9 @@ Details the table does not show:
   a model answers, and restores the skill and the agents in the hosts. A profile the person wrote or
   edited is not changed, and a config it cannot put right is left as it is (exit 3).
 - `askx init` makes one small call to each server, CLI and key it finds, adds the ones that answer,
-  lists the rest under `not_added` and never overwrites a profile; `--no-test` makes no call.
+  lists the rest under `not_added` and never overwrites a profile; `--no-test` makes no call. One that
+  the person has under another name (the same type, provider, model, endpoint and key variable) is
+  not added again and not tried.
   `askx doctor --live` makes the same call with each text and decision profile in askx.yaml.
   `askx doctor` checks every profile without calling a hosted provider (a local endpoint is
   only asked whether it answers, `GET {url}/models`); `profile test NAME` checks one

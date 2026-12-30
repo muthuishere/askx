@@ -13,6 +13,7 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 - **Security:** `askx session approve NAME ID` refuses a request that was printed with a part hidden or cut, since all of it would run. Add `--show` to see the whole request, secrets too, and the command that approves it. **A script that approves such requests by ID now gets exit 6:** `"partial": true` in `pending` says which they are, among them any with a text over 1,000 bytes. All others are approved as before. In the Go library: `Partial`, `Client.Show` and `Seen`.
 - **Security:** the chat page writes out characters that hide or reorder text, as `\u{202E}`, in a request, its reason and the steps of a run. They could make a command look like another one.
 - What `askx` prints of a request, and `--stream`, writes out characters that hide or reorder text, as `\u202e`. The JSON means the same.
+- `askx init` no longer adds a profile you already have under another name, such as `gemini-decision` beside your own `gemini`, and does not test it again.
 
 ## 0.7.3 - 2026-12-30
 
