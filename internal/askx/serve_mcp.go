@@ -316,7 +316,7 @@ func toolResult(res *Result) map[string]any {
 	if isErr {
 		text = firstNonEmpty(res.Error, res.Status)
 		if res.Pending != nil {
-			text += fmt.Sprintf(" (request %s of session %s: askx session approve %s %s, or askx session decline %s %s)", res.Pending.ID, res.Session, res.Session, res.Pending.ID, res.Session, res.Pending.ID)
+			text += fmt.Sprintf(" (request %s of session %s: %s)", res.Pending.ID, res.Session, howToAnswer(res.Session, res.Pending))
 		}
 	} else if res.Data != nil {
 		if b, err := json.Marshal(res.Data); err == nil && len(b) > 0 && b[0] == '{' {

@@ -463,12 +463,20 @@ askx session approve build REQUEST_ID          # or: askx session decline build 
   (exit 6); a decline is still taken and clears the file.
 - The request ID must match the one stored, so a stale or misrouted approval cannot be
   applied to a different call (exit 2, as for a session that is not waiting).
+- What the run printed has secrets scrubbed and each text argument cut at 1,000 bytes, and the call
+  that runs has neither. So a request that was not printed whole (`"partial": true` in `pending`) is not
+  approved by its ID alone: exit 6, nothing runs and it still waits. `askx session approve NAME ID
+  --show` prints all of it, secrets too, runs nothing, and ends with the command that approves it:
+  the same with `--seen CODE`. The code stands for the request ID and its arguments as they are
+  stored; a wrong one is exit 6 for any request. From inside a run `--show` is exit 6. A request that was
+  printed whole is approved by its ID.
 - An approval is for a person: given from inside a run (`ASKX_RUN_ID` is set) it is exit 6, so
   a model cannot approve its own call with `bash`. A decline has no such limit.
 - A session that is waiting takes no new prompt: a call that names it is exit 7 with the request
   it is waiting on.
 - The pending file keeps the real arguments (mode 0600), because the approved call must run as
-  asked; every view of it that leaves the process has secrets scrubbed. The run is continued as
+  asked; every view of it that leaves the process has secrets scrubbed, except where a person asks
+  for all of it to decide (`show` in the terminal, `--show`, the chat page). The run is continued as
   the same run: the run ID, depth, mode, workdir, schema and budget are those it stopped with.
 
 What askx must do to resume correctly, because of how ToolNexus resumes (section 15):
@@ -963,7 +971,7 @@ askx agent   list | add NAME | show NAME | remove NAME | export [--dir D]
 askx session list [--long] | show ID [--whole] | delete ID | path
 askx session rewind ID --turn T [--yes] | drop ID --id T [--id T] [--yes]
 askx session branch ID NEW_ID [--to T] | backups ID | restore ID [--backup NAME]
-askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
+askx session approve ID REQUEST_ID [--show | --seen CODE] | decline ID REQUEST_ID [REASON]
 askx audit [list | show RUN_ID] [--json]
 askx serve [--addr A] [--token-env NAME] [--chat [--origin URL]...]
 askx uninstall                        take the skill and exported agents out of the hosts
@@ -1017,10 +1025,10 @@ Details the table does not show:
   backups kept of the session and `session restore ID` puts one back: the newest, or the one
   `--backup NAME` names. T is a turn number or a message ID. A usage error is exit 2 and a
   session or turn that cannot be read or edited is exit 3.
-- `askx session approve ID REQUEST_ID` and `askx session decline ID REQUEST_ID [REASON]`
+- `askx session approve ID REQUEST_ID [--show | --seen CODE]` and `askx session decline ID REQUEST_ID [REASON]`
   continue a run that stopped for approval (section 9). They are the session subcommands that
   call a model, so they print what a call prints: the answer, or with `--json` the object of
-  16.8 (the only flag they take, because they have no prompt, tools or mode of their own: the run
+  16.8 (with `--show` and `--seen` of section 9 the only flags they take, because they have no prompt, tools or mode of their own: the run
   keeps the ones it stopped with). The exit code is that of the run that was continued, so one
   that needs another approval is exit 7 with a new request. A name ending in `.pending` is not a
   session (16.1): every other session subcommand refuses it with exit 2.
@@ -1394,7 +1402,8 @@ for, the absolute workdir, and the system prompt, schema and output path of the 
 omitted when empty). `result` appears only after an approval has run the halted call, so that
 an approval retried after the run failed (the endpoint was down) does not run the call a
 second time. The `arguments` in it are the real ones, because the approved call is run with
-them; the file is mode 0600, and askx prints only the scrubbed copy of the request.
+them; the file is mode 0600, and askx prints only the scrubbed copy of the request, unless a person
+asks for all of it (`session approve --show`).
 
 `turn_results` holds every result of the halted turn except the halted call, captured in the
 after-tool hook. `session approve` runs the halted call, appends its result, and calls
@@ -1614,6 +1623,8 @@ func (c *Client) Ask(ctx context.Context, prompt string, opts ...Option) (*Resul
 func (c *Client) Decide(ctx context.Context, prompt string, opts ...Option) (*Result, error)
 func (c *Client) Approve(ctx context.Context, session, requestID string, opts ...Option) (*Result, error)
 func (c *Client) Decline(ctx context.Context, session, requestID, reason string, opts ...Option) (*Result, error)
+func (c *Client) Show(session, requestID string) (req *PendingRequest, seen string, err error)
+func Seen(code string) Option // with Approve, for a request that is Partial: what Show gave
 
 // Options: Home, Workdir, Agent, Profile, ModelID, Tools, Budget, BudgetUSD, Approve,
 // Session, Schema, File, Attach, Media, Out, System, OnEvent, OnApproval, Price,
@@ -1629,6 +1640,7 @@ func (c *Client) Decline(ctx context.Context, session, requestID, reason string,
 type PendingRequest struct {
 	ID, Kind, Prompt string
 	Data             map[string]any // for an approval: tool, arguments (secrets scrubbed), reason
+	Partial          bool           // a part of the arguments is hidden or cut
 }
 func OnApproval(fn func(PendingRequest) (ok bool, reason string)) Option
 
@@ -1655,6 +1667,8 @@ run at the same time on different goroutines, so state they share needs a lock.
 `Approve` and `Decline` continue a run that stopped (`Result.Pending` set, `ErrPending`); they
 take the options of `Ask`, because the continued run may stream, or need another approval, and
 its `Result` says so. `ErrPending` is the error of a run that stopped.
+`Approve` refuses a request that is `Partial` (`ErrDenied`) without `Seen`; `Show` gives the whole request
+and that code. An `OnApproval` callback is given the scrubbed copy too, and `Partial` says so.
 
 `Result` is the object in 16.8. A `Decide` that answers no (exit 8) or unsure (exit 9) returns the
 `Result` and a nil error: those are answers, and `Result.ExitCode` says which. `Ask` always returns the `Result`; its error wraps the sentinel

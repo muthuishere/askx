@@ -464,6 +464,7 @@ func (c *chatServer) answer(v *chatConv, requestID string, approve bool, seen, r
 	if t == nil || t.State != turnWaiting || t.Request == nil || t.Request.ID != requestID {
 		return errAskGone
 	}
+	var bring string
 	if approve {
 		p, err := readPending(c.s.home, v.rec.session()) // what would run, not the copy that is shown
 		switch {
@@ -473,6 +474,9 @@ func (c *chatServer) answer(v *chatConv, requestID string, approve bool, seen, r
 			return errAskLong
 		case p != nil && p.hides() && seen != p.seen():
 			return errAskHidden
+		}
+		if p != nil {
+			bring = p.seen() // the page has shown all of it
 		}
 	}
 	if approve && t.expired(time.Now()) {
@@ -503,7 +507,7 @@ func (c *chatServer) answer(v *chatConv, requestID string, approve bool, seen, r
 			return early
 		}
 		o.session, o.attachDir = session, chatDir(c.s.home, v.rec.ID)
-		return (&Client{base: o, cfg: cfg}).resumeCall(ctx, &o, &resumeState{session: session, requestID: requestID, approve: approve, reason: reason})
+		return (&Client{base: o, cfg: cfg}).resumeCall(ctx, &o, &resumeState{session: session, requestID: requestID, approve: approve, seen: bring, reason: reason})
 	})
 	if err != nil {
 		t.State, t.Legs = turnWaiting, t.Legs[:len(t.Legs)-1]

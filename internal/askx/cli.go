@@ -253,10 +253,9 @@ func render(o IO, res *Result, asJSON bool) int {
 	if asJSON || res.ExitCode == ExitPending {
 		// a call that is waiting for approval always prints its object: the request is the answer
 		b, _ := json.Marshal(res)
-		fmt.Fprintln(o.Stdout, string(b))
+		fmt.Fprintln(o.Stdout, asciiJSON(b))
 		if res.ExitCode == ExitPending && res.Pending != nil {
-			fmt.Fprintf(o.Stderr, "askx: waiting for approval of request %s: askx session approve %s %s, or askx session decline %s %s [REASON]\n",
-				res.Pending.ID, res.Session, res.Pending.ID, res.Session, res.Pending.ID)
+			fmt.Fprintf(o.Stderr, "askx: waiting for approval of request %s: %s\n", res.Pending.ID, howToAnswer(res.Session, res.Pending))
 		}
 		return res.ExitCode
 	}

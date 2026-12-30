@@ -16,7 +16,7 @@ USAGE
   askx session list [--long] | show ID [--whole] | delete ID | path
   askx session rewind ID --turn T [--yes] | drop ID --id T [--yes] | branch ID NEW_ID [--to T]
   askx session backups ID | restore ID [--backup NAME]      (messages = show, remove = delete)
-  askx session approve ID REQUEST_ID | decline ID REQUEST_ID [REASON]
+  askx session approve ID REQUEST_ID [--show | --seen CODE] | decline ID REQUEST_ID [REASON]
   askx audit [list | show RUN_ID] [--json]   the last run as a tree; the last 20 runs; one run
   askx serve [--addr A] [--token-env NAME]   HTTP and MCP on a loopback address, with a bearer token
   askx serve --chat [--origin URL]           the same, with a chat page for a browser at /chat/
@@ -104,6 +104,8 @@ PERMISSIONS
     a stop        with --session NAME, the standard tools and nobody to ask, the run stops: exit 7,
                   the request is printed (status pending) and kept in sessions/NAME.pending.json.
                   askx session approve NAME REQUEST_ID runs that one call and carries on;
+                  a request that was printed with a part hidden or cut needs --show first, which
+                  prints all of it and the command that approves it.
                   askx session decline NAME REQUEST_ID [REASON] refuses it. A request lasts
                   approve_ttl (1h). An approval from inside a run is exit 6, a wrong ID exit 2.
     none of these ask acts as deny (exit 6), and the refusal says so. A freehand or code run and

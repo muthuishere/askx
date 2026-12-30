@@ -2,6 +2,7 @@ package askx
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ type resumeState struct {
 	session   string
 	requestID string
 	approve   bool
+	seen      string // with approve: what Show gave with the whole request
 	reason    string // why a decline, as the person gave it
 	pending   *pendingFile
 }
@@ -126,6 +128,12 @@ func (r *run) prepareResume(caller inherited) (int, string) {
 		if pend.expired(time.Now()) {
 			return ExitDenied, fmt.Sprintf("request %s expired at %s and can no longer be approved: askx session decline %s %s clears it", pend.Request.ID, pend.ExpiresAt, rs.session, pend.Request.ID)
 		}
+		if rs.seen == "" && pend.partial() {
+			return ExitDenied, fmt.Sprintf("a part of request %s was hidden or cut where it was printed, so it cannot be approved by its ID alone and nothing was run. To see all of it, and how to approve it then: askx session approve %s %s --show", pend.Request.ID, rs.session, pend.Request.ID)
+		}
+		if rs.seen != "" && rs.seen != pend.seen() {
+			return ExitDenied, fmt.Sprintf("that code is not the one of request %s as it is now, so nothing was run. To see all of it: askx session approve %s %s --show", pend.Request.ID, rs.session, pend.Request.ID)
+		}
 	}
 	rs.pending = pend
 
@@ -228,7 +236,8 @@ func (r *run) runApproved(ctx context.Context, tk *tn.Toolkit, g *gate, ac *aske
 
 // Approve runs the call a stopped session is waiting on and carries the run on from there. The
 // request ID must be the one the session is waiting for. The Result is the result of the run
-// that was continued: it may stop again, with a new request.
+// that was continued: it may stop again, with a new request. A request that is Partial also needs
+// WithSeen, with what Show gave.
 func (c *Client) Approve(ctx context.Context, session, requestID string, opts ...Option) (*Result, error) {
 	return c.answer(ctx, session, requestID, true, "", opts)
 }
@@ -239,13 +248,46 @@ func (c *Client) Decline(ctx context.Context, session, requestID, reason string,
 	return c.answer(ctx, session, requestID, false, reason, opts)
 }
 
+// Show is the request a stopped session is waiting on with nothing hidden or cut, for the person who
+// decides on it, and the code that approves it (WithSeen). A run cannot be shown it: it may hold secrets,
+// and an approval is for a person.
+func (c *Client) Show(session, requestID string) (*PendingRequest, string, error) {
+	req, seen, bad := c.show(session, requestID)
+	if bad != nil {
+		return nil, "", bad.err()
+	}
+	return req, seen, nil
+}
+
+func (c *Client) show(session, requestID string) (*PendingRequest, string, *Result) {
+	fail := func(code int, format string, a ...any) (*PendingRequest, string, *Result) {
+		return nil, "", &Result{ExitCode: code, Error: fmt.Sprintf(format, a...)}
+	}
+	if err := checkSessionName(session); err != nil {
+		return fail(ExitUsage, "%v", err)
+	}
+	if in, err := inheritedFrom(c.base.env); err != nil || in.nested() {
+		return fail(ExitDenied, "a request is shown whole to a person: not from inside a run")
+	}
+	pend, err := readPending(c.base.home, session)
+	switch {
+	case err != nil:
+		return fail(ExitIO, "%v", err)
+	case pend == nil:
+		return fail(ExitUsage, "session %s is not waiting for approval", session)
+	case pend.Request.ID != requestID:
+		return fail(ExitUsage, "session %s is waiting for request %s, not %s", session, pend.Request.ID, requestID)
+	}
+	return &pend.Request, pend.seen(), nil
+}
+
 func (c *Client) answer(ctx context.Context, session, requestID string, approve bool, reason string, opts []Option) (*Result, error) {
 	o := c.base.clone()
 	for _, f := range opts {
 		f(&o)
 	}
 	o.session = session
-	res := c.resumeCall(ctx, &o, &resumeState{session: session, requestID: requestID, approve: approve, reason: reason})
+	res := c.resumeCall(ctx, &o, &resumeState{session: session, requestID: requestID, approve: approve, seen: o.seen, reason: reason})
 	return res, res.err()
 }
 
@@ -272,11 +314,17 @@ func sessionAnswerCmd(verb string, args []string, o IO) int {
 	fs.SetOutput(io.Discard)
 	var asJSON bool
 	fs.BoolVar(&asJSON, "json", false, "print the result object")
+	var showIt bool
+	var seen string
+	if verb == "approve" {
+		fs.BoolVar(&showIt, "show", false, "print the whole request and how to approve it, and run nothing")
+		fs.StringVar(&seen, "seen", "", "the code that --show printed")
+	}
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		return fail(o, ExitUsage, "%v", err)
 	}
-	usage := "usage: askx session approve SESSION REQUEST_ID | askx session decline SESSION REQUEST_ID [REASON]"
+	usage := "usage: askx session approve SESSION REQUEST_ID [--show | --seen CODE] | askx session decline SESSION REQUEST_ID [REASON]"
 	max := 2
 	if verb == "decline" {
 		max = 3
@@ -291,9 +339,12 @@ func sessionAnswerCmd(verb string, args []string, o IO) int {
 	}
 	co := callOpts{home: h, env: o.Env, stderr: o.Stderr, viaSec: func(keys []secKey) (int, bool) { return throughSec(o, keys) }}
 	c := &Client{base: co, cfg: cfg}
+	if showIt {
+		return showRequest(o, c, pos[0], pos[1], asJSON)
+	}
 	var res *Result
 	if verb == "approve" {
-		res, _ = c.Approve(context.Background(), pos[0], pos[1])
+		res, _ = c.Approve(context.Background(), pos[0], pos[1], WithSeen(seen))
 	} else {
 		reason := ""
 		if len(pos) == 3 {
@@ -305,6 +356,23 @@ func sessionAnswerCmd(verb string, args []string, o IO) int {
 		return res.ExitCode
 	}
 	return render(o, res, asJSON)
+}
+
+// showRequest prints a request with nothing hidden or cut, and the command that approves it.
+func showRequest(o IO, c *Client, session, id string, asJSON bool) int {
+	req, seen, bad := c.show(session, id)
+	if bad != nil {
+		return fail(o, bad.ExitCode, "%s", bad.Error)
+	}
+	if asJSON {
+		b, _ := json.Marshal(map[string]any{"status": "ok", "session": session, "request": req, "seen": seen})
+		fmt.Fprintln(o.Stdout, asciiJSON(b))
+		return ExitOK
+	}
+	fmt.Fprintln(o.Stdout, line(req.Prompt))
+	showArgs(o.Stdout, req.Data)
+	fmt.Fprintf(o.Stdout, "Nothing was run. To approve it: askx session approve %s %s --seen %s\nTo decline it: askx session decline %s %s [REASON]\n", session, id, seen, session, id)
+	return ExitOK
 }
 
 // isPendingID says whether a name in the sessions directory is the pending file of a stopped run

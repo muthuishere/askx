@@ -71,6 +71,8 @@ type PendingRequest struct {
 	Kind   string         `json:"kind"`
 	Prompt string         `json:"prompt"`
 	Data   map[string]any `json:"data,omitempty"`
+	// Partial says that Data leaves out a part of what would run: it is cut, or looks like a secret
+	Partial bool `json:"partial,omitempty"`
 }
 
 // Result is the object of spec section 16.8. Every field is always present in JSON.
@@ -200,7 +202,7 @@ func emitStreamEvent(w io.Writer, ev StreamEvent) {
 	if err != nil {
 		return
 	}
-	fmt.Fprintln(w, string(b))
+	fmt.Fprintln(w, asciiJSON(b))
 }
 
 func redactToolArgs(name string, args map[string]any) map[string]any {
