@@ -223,7 +223,7 @@ func homeShort(dir string) string {
 // cardCode is what a card shows of a request, and whether that is all of it with nothing changed.
 func cardCode(p *pendingFile) (code string, exact bool) {
 	a := askViewOf(p.whole(), "")
-	exact = !p.hides() && !a.Cut && len(a.Args) > 0
+	exact = !p.hides() && !a.Cut && !a.altered && len(a.Args) > 0
 	lines := make([]string, len(a.Args))
 	for i, kv := range a.Args {
 		lines[i] = kv[0] + ": " + kv[1]

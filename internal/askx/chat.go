@@ -732,6 +732,7 @@ type askView struct {
 	Expires string      `json:"expires"`
 	Cut     bool        `json:"cut,omitempty"`    // not all of it is shown, so it cannot be approved here
 	Hidden  bool        `json:"hidden,omitempty"` // a part looks like a secret: it has to be shown first
+	altered bool        // something in Args is written out and not shown as it is
 }
 
 type councilView struct {
@@ -828,7 +829,9 @@ func askViewOf(p *PendingRequest, expires string) *askView {
 			s = string(b)
 		}
 		kept := strings.HasSuffix(s, cutMark) // by an askx that cut it
-		s = writtenOut(s)                     // nothing may look like another command
+		w := writtenOut(s)                    // nothing may look like another command
+		a.altered = a.altered || w != s || line(k) != k
+		s = w
 		if r := []rune(s); len(r) > maxAskArg {
 			s = fmt.Sprintf("%s\n… cut here: %d more characters are not shown", string(r[:maxAskArg]), len(r)-maxAskArg)
 			a.Cut = true
