@@ -92,6 +92,22 @@ Askx will not use HTML for approvals, because the page would be drawing the comm
 
 Presses reached the bubble on both. Two came 0.6 s after it appeared, hence the one second rule.
 
+## Agreed after the aos review (2026-12-30)
+
+These replace anything above that differs.
+- **Mac process:** proven by aos without cgo. The library starts a second copy of the calling program, which shows the window and exits before `main`. 16 MB, no permission prompt seen. The press in that trial was simulated.
+  Askx suits this: all its start-up work together takes 4 ms and 1.3 MB.
+- **Separate window layer** for show; `aos draw` keeps its click-through windows. Only the drawing code is shared.
+- **`update` cannot change** the text, code or buttons of a notice that has `--needs-all`. Askx does not need `update`.
+- **`--timeout` counts from when it is on screen**; waiting in the queue has its own limit, `--max-wait`. The one second rule also starts on screen.
+- **Esc means `closed`**, never yes. No key presses a `--needs-all` button.
+- **Exit codes:** 0 for a button, 3 for timeout or closed; the answer is always printed.
+- **WSL and SSH:** `--on` runs on the caller's machine, not the one with the screen.
+- **Windows screen readers** are part of finishing `notice`, not an extra.
+- **Desktop buttons come last**, once a Mac press is proven.
+- **Order:** notice on Mac and Windows, then the rest of the command line, more shapes, popup, HTML, desktop buttons.
+- **Shape (open, for the owner):** aos suggests `speech` for plain notices and `leaf` when a command is shown, because an oval uses at most about 64% of its box for text.
+
 ## For aos to work out
 
 - **Mac process.** A window needs the main thread, so the library probably has to start a second copy of the calling program. Measure that; the 14 MB is a tiny native program. Keep it free of cgo if `events` is.
