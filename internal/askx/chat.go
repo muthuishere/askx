@@ -697,6 +697,7 @@ type askView struct {
 	Reason  string      `json:"reason"`
 	Args    [][2]string `json:"args"`
 	Expires string      `json:"expires"`
+	Cut     bool        `json:"cut,omitempty"` // not all of it is shown, so it cannot be approved here
 }
 
 type councilView struct {
@@ -763,9 +764,9 @@ func (t *chatTurn) view(h, id string) turnView {
 	return o
 }
 
-// maxAskArg is how much of an argument an approval shows. What is cut is said to be cut: nobody
-// should approve what they were not shown without knowing it.
-const maxAskArg = 4000
+// maxAskArg is how much of an argument the page is sent. A request that is longer can only be declined
+// there: nobody approves what they were not shown.
+const maxAskArg = 100_000
 
 func askViewOf(p *PendingRequest, expires string) *askView {
 	a := &askView{ID: p.ID, Expires: expires, Args: [][2]string{}}
@@ -785,7 +786,9 @@ func askViewOf(p *PendingRequest, expires string) *askView {
 		}
 		if r := []rune(s); len(r) > maxAskArg {
 			s = fmt.Sprintf("%s\n… cut here: %d more characters are not shown", string(r[:maxAskArg]), len(r)-maxAskArg)
+			a.Cut = true
 		}
+		a.Cut = a.Cut || strings.HasSuffix(s, cutMark) // kept by an askx that cut it
 		a.Args = append(a.Args, [2]string{k, s})
 	}
 	return a

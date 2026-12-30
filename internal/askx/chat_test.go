@@ -1189,3 +1189,46 @@ func TestChat_TheServiceWorkerKeepsOnlyTheFilesOfThePage(t *testing.T) {
 		t.Error("the page has inline script or style, which its policy refuses")
 	}
 }
+
+// Nobody approves a command they were not shown the end of.
+func TestChat_ALongCommandIsShownWhole(t *testing.T) {
+	e := newEnv(t)
+	t.Chdir(t.TempDir())
+	long := "echo " + strings.Repeat("a ", 3000) + "API_KEY=hunter22 && touch the-end"
+	e.mockFunc("m", testkit.OpenAI, callThenSay(call("bash", map[string]any{"command": long}), say("ok")))
+	e.useDefault("text", "m")
+	e.globalAgent("ops", "---\ndoes: text\ndescription: d\ntools: standard\napprove: every\n---\nx\n")
+	p := e.chat().signIn()
+	id := p.start("agent", "ops", "go")
+	ask := p.until(id, turnWaiting).end().Ask
+	if s := ask.Args[0][1]; ask.Cut || !strings.HasSuffix(s, "touch the-end") || strings.Contains(s, "hunter22") {
+		t.Errorf("%v ...%s", ask.Cut, s[max(0, len(s)-80):])
+	}
+	p.must("chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": true})
+	p.until(id, turnDone)
+	if _, err := os.Stat("the-end"); err != nil {
+		t.Error("the whole command did not run")
+	}
+}
+
+func TestChat_ARequestTooLongToShowCannotBeApproved(t *testing.T) {
+	e := newEnv(t)
+	t.Chdir(t.TempDir())
+	e.mockFunc("m", testkit.OpenAI, callThenSay(call("write", map[string]any{"path": "a.txt", "content": strings.Repeat("x", maxAskArg+1)}), say("ok")))
+	e.useDefault("text", "m")
+	e.globalAgent("ops", "---\ndoes: text\ndescription: d\ntools: standard\napprove: every\n---\nx\n")
+	p := e.chat().signIn()
+	id := p.start("agent", "ops", "go")
+	ask := p.until(id, turnWaiting).end().Ask
+	if !ask.Cut {
+		t.Error("the page is not told that it does not have all of it")
+	}
+	if r := p.do("POST", "/chat/api/chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": true}, nil); r.status != 409 {
+		t.Errorf("approved: %d %s", r.status, r.body)
+	}
+	p.must("chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": false})
+	p.until(id, turnDone)
+	if _, err := os.Stat("a.txt"); err == nil {
+		t.Error("it was written")
+	}
+}

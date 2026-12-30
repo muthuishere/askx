@@ -436,6 +436,9 @@ func (c *chatServer) answer(v *chatConv, requestID string, approve bool, reason 
 	if t == nil || t.State != turnWaiting || t.Request == nil || t.Request.ID != requestID {
 		return errors.New("this conversation does not wait for that request any more")
 	}
+	if approve && askViewOf(t.Request, "").Cut {
+		return errors.New("this request is too long to show here, so it cannot be approved here: decline it, or use askx session approve in a terminal")
+	}
 	if approve && t.expired(time.Now()) {
 		return errors.New("this request has expired and can only be declined: nothing was run. Ask again to get a new one")
 	}
@@ -812,10 +815,10 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 		} else if t.State == turnInterrupted {
 			t.Error = "Askx was stopped after your answer."
 		}
-		t.State, t.Request = turnWaiting, pend.view()
+		t.State, t.Request = turnWaiting, pend.whole()
 	}
 	if pend != nil && t.State == turnWaiting {
-		t.Expires = pend.ExpiresAt
+		t.Request, t.Expires = pend.whole(), pend.ExpiresAt
 	}
 	if t.State == turnDenied {
 		if tg, err := c.s.chatTargetFor(t.Kind, t.By); err == nil {

@@ -173,8 +173,19 @@ var secretish = []*regexp.Regexp{
 
 var tokenLike = regexp.MustCompile("\\b(sk-|sk_|ghp_|gho_|ghs_|github_pat_|glpat-|xox[abp]-|AKIA|AIza|ya29\\.)[-_A-Za-z0-9.]{8,}")
 
+// cutMark ends a text that redactCommand has cut.
+const cutMark = "...[cut]"
+
 // redactCommand keeps text auditable without storing obvious secret values.
 func redactCommand(cmd string) string {
+	if cmd = hideSecrets(cmd); len(cmd) > 1000 {
+		cmd = cmd[:1000] + cutMark
+	}
+	return cmd
+}
+
+// hideSecrets replaces what looks like a secret, and leaves the rest whole.
+func hideSecrets(cmd string) string {
 	cmd = tokenLike.ReplaceAllString(cmd, "[redacted]")
 	for i, re := range secretish {
 		if i == 3 {
@@ -182,9 +193,6 @@ func redactCommand(cmd string) string {
 			continue
 		}
 		cmd = re.ReplaceAllString(cmd, "${1}[redacted]")
-	}
-	if len(cmd) > 1000 {
-		cmd = cmd[:1000] + "...[cut]"
 	}
 	return cmd
 }

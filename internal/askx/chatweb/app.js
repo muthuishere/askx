@@ -174,6 +174,7 @@ function askBox(t) {
     el('p', {}, out ? 'It wants to use a file outside the folder it works in.' : a.reason ? 'Why it is asking: ' + a.reason + '.' : 'It wants to do something that needs your approval.'),
     el('dl', {}, el('dt', {}, 'Tool'), el('dd', {}, el('code', {}, a.tool)), a.args.map(([k, v]) => [el('dt', {}, k), el('dd', {class: 'arg', tabindex: '0'}, v)]),
       a.expires ? [el('dt', {}, 'Expires'), el('dd', {'data-exp': a.expires}, '')] : null));
+  if (a.cut) box.append(el('p', {}, 'It is too long to show here, so it cannot be approved here.'));
   const label = el('label', {hidden: true}, 'Reason (optional)', why);
   const err = el('p', {class: 'err', role: 'alert', hidden: true});
   const answer = async yes => {
@@ -183,7 +184,7 @@ function askBox(t) {
     catch (f) { err.textContent = f.message; err.hidden = false; for (const b of box.querySelectorAll('button')) b.disabled = false; expiry() }
   };
   const no = el('button', {class: 'btn', type: 'button', onclick: () => { if (label.hidden) { label.hidden = false; no.textContent = 'Send decline'; why.focus() } else answer(false) }}, 'Decline');
-  box.append(label, err, el('div', {class: 'acts'}, el('button', {class: 'btn main-a yes', type: 'button', onclick: () => answer(true)}, 'Approve'), no));
+  box.append(label, err, el('div', {class: 'acts'}, a.cut ? null : el('button', {class: 'btn main-a yes', type: 'button', onclick: () => answer(true)}, 'Approve'), no));
   return box;
 }
 function expiry() {
