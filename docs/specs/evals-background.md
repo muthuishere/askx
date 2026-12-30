@@ -1,6 +1,6 @@
 # Where evals came from
 
-Background for [evals.md](evals.md). Read from the linked pages on 2026-12-30; for papers, the abstract only.
+Background for [evals.md](evals.md). Read on 2026-12-30: the linked pages, and for papers the abstract only. The dates for OpenAI Evals and promptfoo come from search results.
 
 No one person invented evals. The idea, fixed questions with known answers and a score, is older than language models. What changed is who writes the questions and who marks the answers.
 
