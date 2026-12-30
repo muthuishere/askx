@@ -11,6 +11,7 @@ Status: proposal, waiting for the owner. No product code is written. Mock: `sche
 5. **Allow is only there when the whole command is shown.** It counts for that one command, once. No answer is a no.
 6. **A waiting question never blocks the schedule for long.** After an hour the run ends as "no answer" and the next one can start.
 7. **A small file remembers** pause, last run and history, so a restart loses nothing.
+8. **The card costs memory only while it shows:** 36 MB on the Mac when Askx opens it, more than the 14 to 16 MB of the small trials. Nothing when no question is waiting.
 
 ## Questions for the owner
 
@@ -21,21 +22,31 @@ Status: proposal, waiting for the owner. No product code is written. Mock: `sche
 | 3 | Tell you when a run ends well? | No, only when it asks or goes wrong. The page shows the rest |
 | 4 | How long may a question wait? | One hour, the limit approvals have today |
 | 5 | Build now, or after the maintenance period ends on 2027-01-20? | Now, as an exception you approve; it needs the aos release first |
-| 6 | The mock's three notification states: are these the right ones? | Page in front, page not in front, command too long to show |
+| 6 | Is 36 MB while a card shows acceptable for now? | Yes, and aos is asked to lower it before release |
+| 7 | One page for this, or also the "Start by itself" field in an agent's settings? | One page. The field becomes a link to it |
+| 8 | The mock's three notification states: are these the right ones? | Page in front, page not in front, command too long to show |
 
 ## The agent file
 
-```yaml
-name: morning-tidy
+An agent is a Markdown file, and its file name is its name. `agents/morning-tidy.md`:
+
+```
+---
+does: text
+tools: standard
 when: [weekdays 09:00]
 approve: every
 steps:
   - Check the disk and list what takes the most space.
   - Remove Docker images older than two days.
   - Write three lines about what you did.
+---
+You keep this computer tidy. Never touch anything in ~/projects.
 ```
 
-`when:` and `approve:` exist today; `steps:` is new. Without `steps:` it runs as it does now. At most 10 steps.
+The text below the line is its standing instructions, as today; the steps are what it is told to do in a run.
+`when:` and `approve:` exist; `steps:` is new, and an older Askx will probably refuse a file that has it. Without `steps:` it runs as it does now. At most 10 steps.
+The page writes this file: a new agent, or a start time and steps for one you have.
 
 State goes in one file under `ASKX_HOME`: paused or not, last start per time, and the last 20 runs with their result, skipped ones included with the reason. Next run is worked out, not stored. It is read at start and written when something changes, so waiting costs no memory worth naming. The idle server was about 23 MB in my trial.
 
@@ -59,16 +70,29 @@ State goes in one file under `ASKX_HOME`: paused or not, last start per time, an
 
 ## The question on the desktop
 
-`aos show` (aos issue 165) draws a card with the title, the command in its own box and the buttons. The owner approved its look. It replaces today's notification, which has one slot, so an old notification opens the newest conversation.
+`aos show` (aos issue 165) draws a card with the title, the command in its own box and the buttons. The owner approved its look, and it is on aos's branch only, not released. It replaces today's notification, which has one slot, so an old notification opens the newest conversation.
 
 | Where you are | What you see |
 |---|---|
 | Askx page in front, any conversation | A bar at the top of the page, and the question in its conversation. No card |
-| Page closed or behind | The card, one at a time |
+| Page closed or behind | The card, one at a time. aos has no queue yet, so Askx keeps the line |
 | Command too long, or part of it hidden because it looks like a secret | The card without Allow: Chat and Block only |
-| Screen locked | The card waits until you unlock |
+| Screen locked | Planned, not tried: Askx holds the card until aos reports the unlock, since the card's minute starts when it is shown |
+| The card cannot open (no display, Askx on another machine) | Today's notification where there is one; the question stays on the page |
 | Card not answered in a minute | It goes. The question stays on the page until its hour is up |
 | Linux | Today's notification that opens the conversation. aos has no card there yet |
+
+### The ways to ask, compared
+
+| | Mac | Windows | Linux | Cost | Verdict |
+|---|---|---|---|---|---|
+| **Card from aos** | Works; a press on Allow came back to Askx | Works; aos reports real presses. From Askx: ran, nobody pressed | Not built | Adds 0.9 MB to the Mac program and 0.7 MB to the Windows one. No permission prompt seen, no certificate, no extra build step | **Use this** |
+| **System notification with buttons** | Needs a small app (about 45 KB packed), built at release, and a permission. Refused from a temporary folder, posted from a home folder. **No press was ever proven.** Several buttons hide behind a hover menu (published docs) | Up to 5 buttons, needs a registered app name (published docs, not tried) | `notify-send --action`, if the desktop shows buttons (published docs, not tried) | Least memory | Not for approvals: the system can cut the command |
+| **Web notification** | Chrome, Edge and Firefox 152 have buttons, Safari has none (published data, not tried) | Same | Same | None, but an Askx tab must be open | No: scheduled runs often have no tab |
+| **HTML window** | Worked, about 140 MB | Not tried | Not tried | A web engine | No: heavy, and the page would draw the command it asks about |
+| **Script card** (`osascript`) | Clicks never registered | None | None | 95 MB counted the same way as the first figure I gave | Dropped |
+
+Without a certificate means free signing on the Mac. A copy downloaded from the internet was not tried on either system.
 
 ## Safety
 
@@ -99,12 +123,12 @@ From published pages; some may have changed.
 
 | Product | Worth taking | Worth avoiding |
 |---|---|---|
-| Claude Desktop scheduled tasks | One late run after sleep; history shows skips and why | A waiting permission stalls the run |
-| ChatGPT tasks | Pauses when approval is needed | Hourly at best |
-| Codex automations | One inbox of results | Runs never ask, so they need wide rights |
-| GitHub Actions | Clear state per step | Scheduled runs can be late or dropped |
-| n8n | Shows the exact tool and its input before approval | Missed runs are dropped by default |
-| Home Assistant | You choose what an overlapping run does; a failed step stops the rest | Button names are shared between runs unless you make them unique |
+| [Claude Desktop scheduled tasks](https://code.claude.com/docs/en/desktop-scheduled-tasks) | One late run after sleep; history shows skips and why | A waiting permission stalls the run |
+| [ChatGPT tasks](https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt) | Pauses when approval is needed | Hourly at best |
+| [Codex automations](https://learn.chatgpt.com/docs/automations.md?surface=app) | One inbox of results | Runs never ask, so they need wide rights |
+| [GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) | Clear state per step | Scheduled runs can be late or dropped |
+| n8n ([approval](https://docs.n8n.io/advanced-ai/human-in-the-loop-tools.md), [schedule](https://docs.n8n.io/deploy/host-n8n/configure-n8n/durable-scheduler.md)) | Shows the exact tool and its input before approval | Missed runs are dropped by default |
+| Home Assistant ([modes](https://www.home-assistant.io/docs/automation/modes/), [buttons](https://companion.home-assistant.io/docs/notifications/actionable-notifications/)) | You choose what an overlapping run does; a failed step stops the rest | Button names are shared between runs unless you make them unique |
 
 ## Overlap with Klark
 
@@ -112,8 +136,10 @@ Klark has its own notifications, feeds (watch something, wake an agent) and hook
 
 ## Tested, and not
 
-- **Tested:** the aos card opened from a full copy of Askx on a Mac: shown, timed out, closed by Askx. aos reports real presses on Mac and Windows.
-- **Memory:** 36 MB for the card's process when Askx opens it on the Mac, only while it shows. A tiny native trial took 14 MB, so aos is asked to bring it down. The Windows build of the same trial compiled; I did not run it.
+- **Card opened by a full copy of Askx, Mac:** shown, seen in a picture of its window, closed by Askx, timed out, and once answered "Allow once" by a press after 23 seconds. No press was simulated.
+- **Same, Windows 11:** ran and timed out; nobody pressed. aos reports presses from its own program there.
+- **Memory:** Mac 36 MB for the card's process. Windows Task Manager style numbers were 53 and 31 MB for the program and its card, in some order; they include memory shared with other programs, so they do not compare with the Mac figure.
+- **The mock** was clicked through by a script in a browser, and looked at in light and dark. Phone width was not checked.
 - **Not tested:** a locked screen, full-screen apps, Linux, and everything in this page that is not built yet.
 
 ## Build order, once approved
