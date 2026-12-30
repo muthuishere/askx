@@ -287,7 +287,7 @@ At `localhost`, a program that runs as you can use the page as you can. Do not l
 
 ### What is stored
 
-Conversations are in `$ASKX_HOME/chats/`, prompts and answers included, in files only you can read. **Delete** at the top of a conversation, or `/delete`, removes it with the files kept there and what the agent remembers of it. Files an agent made or changed in your folder stay, and so does the [audit log](/askx/audit/).
+Conversations are in `$ASKX_HOME/chats/`, prompts and answers included, in files only you can read. **Delete** at the top of a conversation, or `/delete` on a phone, removes it with the files kept there and its memory in Askx. Files an agent made or changed in your folder stay, and so do the [audit log](/askx/audit/) and a history that an agent's own program keeps.
 
 ### From another device
 
