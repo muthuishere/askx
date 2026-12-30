@@ -9,6 +9,7 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 **Fixed**
 - An approval on the chat page shows the whole command. A command over 1,000 characters was cut, and could still be approved. One that is too long to show can only be declined.
 - **Security:** on the chat page a command with a hidden part can only be approved after you looked at all of it. What looks like a secret is hidden, and it could hold a command: `API_KEY=x;rm${IFS}-rf${IFS}~` was shown as `API_KEY=[redacted]` and could be approved. This was so in 0.7.3.
+- **Security:** the approval prompt in a terminal shows the whole request too. It cut an argument after 300 characters and hid what looks like a secret, and still took a yes. Type `show` to see a hidden part. Characters that steer the terminal are written out.
 
 ## 0.7.3 - 2026-12-30
 

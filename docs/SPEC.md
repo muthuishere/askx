@@ -425,7 +425,8 @@ denied.
 **Inline: someone is there to answer.** askx gives the ToolNexus client a resolver.
 
 1. **Terminal:** when stdin and stderr are both terminals, the resolver prompts on stderr: the
-   request, the arguments with secrets scrubbed, and `approve? [y/N]`. `y` or `yes` approves;
+   request, the arguments, whole, with secrets scrubbed, and `approve? [y/N]`. When a part was
+   scrubbed, `show` prints it, and only then is `y` taken. `y` or `yes` approves;
    anything else, and end of input, declines. A pipe is not a terminal, so a script is never
    asked, and a call that belongs to a run (16.5) has no terminal of its own.
 2. **Library and stream:** the resolver is the caller's `askx.OnApproval`; `--stream` emits a
