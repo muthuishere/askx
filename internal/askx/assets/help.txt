@@ -371,8 +371,8 @@ SERVE
   The page shows the files a run made. Its settings page makes agents and sets the default one.
   When an answer is ready, or needs yours, and no page is in front, a notification says so.
   Conversations are kept in $ASKX_HOME/chats/, prompts and answers included, until you delete
-  them: Delete at the top of one, or /delete. Its files there and what the agent remembers go too; files in
-  your folder stay.
+  them: Delete at the top of one, or /delete (on a phone). Its files there and its memory in askx go too. Files in
+  your folder stay, and so does a history that an agent's own program keeps.
   --origin https://NAME (repeatable) is an https address the page is also opened at, through a proxy
   of yours that ends TLS. Any other address is refused. Without --chat there is no page.
 

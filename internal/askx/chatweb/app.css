@@ -156,3 +156,4 @@ p.by{margin:0 0 8px;font-size:15px;font-weight:600}#slash span.by{margin-top:2px
 .given{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}.given .pic{border-radius:10px;overflow:hidden}.given img{display:block;height:96px;max-width:200px;object-fit:cover}.chipf{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:5px 10px;font-size:14px;color:var(--fg)}
 .atts[hidden],.rw[hidden]{display:none}
 @media(max-width:860px){.comp form{flex-wrap:wrap}.comp textarea{order:-1;flex:1 0 100%;padding:8px 6px 2px}.rw{margin-left:auto}.rw[hidden]+.send{margin-left:auto}}
+@media(max-width:560px){#del{display:none}}

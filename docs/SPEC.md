@@ -1589,8 +1589,9 @@ serves no page, and it is read when the server starts. Without the page nothing 
   arguments; an answer runs that one call. An expired request can only be declined (409). The page cannot
   change the approval mode.
 - **Records.** `$ASKX_HOME/chats/ID/chat.json` (0600), with the files made; the memory is the askx
-  session `chat-ID`. `POST …/{id}/delete` deletes both and a request that waits; it is 409 while a run
-  works. What a run wrote in the folder, and the audit log, stay. One server with `--chat` at a time for an `ASKX_HOME`.
+  session `chat-ID`. `POST …/{id}/delete` deletes both, the session's
+  backups and a request that waits; it is 409 while a run works. What a run wrote in the folder, the audit
+  log and a history that an agent's own program keeps stay. One server with `--chat` at a time for an `ASKX_HOME`.
 - **Untrusted text.** Answers are markdown rendered by the server with no raw HTML and no remote
   image, under a Content-Security-Policy that allows no inline script.
 - A CLI profile's answer arrives in one piece, and a council has no memory between messages.

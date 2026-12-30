@@ -532,8 +532,9 @@ func (c *chatServer) undo(v *chatConv) error {
 	return saveChat(c.s.home, v.rec)
 }
 
-// remove deletes a conversation: what the page shows, the files kept with it and what the agent
-// remembers. The files a run made in the folder stay.
+// remove deletes a conversation: what the page shows, the files kept with it and its session, with the
+// backups that undo made of it. The files a run made in the folder stay, and so does the history that
+// the program of an agent may keep itself.
 func (c *chatServer) remove(v *chatConv) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -551,10 +552,11 @@ func (c *chatServer) remove(v *chatConv) error {
 	deletePending(c.s.home, v.rec.session())
 	st, err := openStore(c.s.home)
 	if err == nil {
-		err = st.Delete(v.rec.session())
+		err = st.Delete(v.rec.session()) // one that never had a session is no error
 	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("the conversation is deleted, but not what the agent remembers of it (askx session delete %s): %v", v.rec.session(), err)
+	err = errors.Join(err, os.RemoveAll(metaPath(c.s.home, v.rec.session())), os.RemoveAll(backupDir(c.s.home, v.rec.session())))
+	if err != nil {
+		return fmt.Errorf("the conversation is deleted, but not all of its memory: %v", err)
 	}
 	return nil
 }

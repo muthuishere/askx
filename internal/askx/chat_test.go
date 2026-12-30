@@ -734,15 +734,21 @@ func TestChat_ADeletedConversationIsGone(t *testing.T) {
 	hold := make(chan struct{})
 	n := 0
 	e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn {
-		if n++; n == 2 {
+		if n++; n == 3 {
 			<-hold
 		}
 		return say("ok")
 	})
 	p := e.chat().signIn()
-	id, other := p.start("profile", "m", "one"), ""
+	id, other := p.start("profile", "m", "one zebra"), ""
 	p.until(id, turnDone)
-	p.must("chats/"+id+"/send", map[string]any{"text": "two"})
+	p.must("chats/"+id+"/send", map[string]any{"text": "undone zebra"})
+	p.until(id, turnDone)
+	p.must("chats/"+id+"/undo", map[string]any{}) // undo keeps a backup of the session
+	if ents, _ := os.ReadDir(backupDir(e.home, "chat-"+id)); len(ents) == 0 {
+		t.Fatal("undo made no backup: this test checks nothing")
+	}
+	p.must("chats/"+id+"/send", map[string]any{"text": "two zebra"})
 	if a := p.do("POST", "/chat/api/chats/"+id+"/delete", map[string]any{}, nil); a.status != 409 {
 		t.Errorf("while it works: %d", a.status)
 	}
@@ -761,17 +767,45 @@ func TestChat_ADeletedConversationIsGone(t *testing.T) {
 	if err := p.c.send(v, "back", false, nil); err == nil {
 		t.Error("it took a message after it was deleted")
 	}
-	if _, err := os.Stat(chatDir(e.home, id)); !os.IsNotExist(err) {
-		t.Errorf("its folder: %v", err)
-	}
-	if n := sessionTurns(e.home, "chat-"+id); n != 0 {
-		t.Errorf("the agent still remembers %d turns", n)
-	}
+	filepath.WalkDir(e.home, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		if strings.Contains(d.Name(), id) {
+			t.Errorf("left: %s", path)
+		}
+		if b, _ := os.ReadFile(path); bytes.Contains(b, []byte("zebra")) {
+			t.Errorf("its words are still in %s", path)
+		}
+		return nil
+	})
 	if rows := p.c.rows(); len(rows) != 1 || rows[0].ID != other || sessionTurns(e.home, "chat-"+other) == 0 {
 		t.Errorf("the other one: %+v", rows)
 	}
 	if _, err := os.Stat("mine.txt"); err != nil {
 		t.Error("a file of the folder went with it")
+	}
+}
+
+// One whose first message failed has no session, and neither has one that makes images.
+func TestChat_AConversationWithoutASessionIsDeleted(t *testing.T) {
+	e := newEnv(t)
+	e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn { return say("ok") })
+	e.useDefault("text", "m")
+	p := e.chat().signIn()
+	id := p.start("profile", "m", "hi")
+	p.until(id, turnDone)
+	st, err := openStore(e.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Delete("chat-" + id); err != nil {
+		t.Fatal(err)
+	}
+	p.must("chats/"+id+"/delete", map[string]any{})
+	if rows := p.c.rows(); len(rows) != 0 {
+		t.Errorf("%+v", rows)
 	}
 }
 
