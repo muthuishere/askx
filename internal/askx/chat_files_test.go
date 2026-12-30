@@ -210,7 +210,7 @@ func TestChat_AFileThatIsReferredTo(t *testing.T) {
 		t.Errorf("only the picture is copied: %v", names)
 	}
 	p.follow("?chat="+id, "", func(ev sse) bool {
-		if strings.Contains(ev.data, filepath.Base(e.work)) {
+		if strings.Contains(ev.data, filepath.Base(filepath.Dir(e.work))) {
 			t.Errorf("the page was told where a file is: %s", ev.data)
 		}
 		return ev.event == "chat"
