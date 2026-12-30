@@ -171,6 +171,30 @@ func TestS9_Approval_TerminalApprovesInline(t *testing.T) {
 	}
 }
 
+// Nobody approves at the terminal what they were not shown: it is not cut, not hidden without a word, and
+// cannot write over itself.
+func TestS9_Approval_TerminalShowsAllOfIt(t *testing.T) {
+	ask := func(cmd, in string) (bool, string) {
+		var out strings.Builder
+		ok, _ := terminalApprover(strings.NewReader(in), &out)(PendingRequest{Prompt: "Approve?", Data: map[string]any{"tool": "bash", "arguments": map[string]any{"command": cmd}}})
+		return ok, out.String()
+	}
+	long := "echo " + strings.Repeat("a ", 1000) + "; touch the-end"
+	if ok, out := ask(long, "y\n"); !ok || !strings.Contains(out, long+"\n") {
+		t.Errorf("%v: %d characters", ok, len(out))
+	}
+	if ok, out := ask("rm x \x1b[2K\r\u202els", "y\n"); !ok || !strings.Contains(out, `rm x \u{1B}[2K\u{D}\u{202E}ls`) {
+		t.Errorf("%v %q", ok, out)
+	}
+	hidden := "API_KEY=x;rm${IFS}-rf${IFS}y"
+	for in, want := range map[string]bool{"y\n": false, "y\ny\n": false, "show\ny\n": true, "y\nshow\nyes\n": true, "show\n\n": false, "show\n": false} {
+		ok, out := ask(hidden, in)
+		if ok != want || strings.Contains(out, hidden) != strings.Contains(in, "show") || !strings.Contains(out, "API_KEY=[redacted]\n") {
+			t.Errorf("%q: %v %q", in, ok, out)
+		}
+	}
+}
+
 func TestS9_Approval_TerminalDeclineAffectsOnlyThatCall(t *testing.T) {
 	for _, in := range []string{"n\n", "\n", ""} { // no, nothing, and end of input
 		e := newEnv(t).set("approve: ask")

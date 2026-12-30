@@ -314,6 +314,9 @@ func (r *run) waitFor(ctx context.Context, req tn.Request) (tn.Answer, error) {
 	defer r.askMu.Unlock()
 	view := requestView(req)
 	r.emit(StreamEvent{Type: "pending", Request: view}) // before anyone is asked
+	if r.o.approverBy == byTerminal {                   // it hides and shows for itself
+		view = &PendingRequest{ID: req.ID, Kind: req.Kind, Prompt: req.Prompt, Data: req.Data}
+	}
 	ok, reason, answer := r.putToResolver(ctx, view)
 	r.settle(ac, answer, r.o.approverBy, reason)
 	if ok {
