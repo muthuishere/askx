@@ -757,7 +757,10 @@ func (t *chatTurn) view(h, id string) turnView {
 	}
 	for _, l := range t.Legs {
 		text, acts := chatActions(l.Text)
-		lv := legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(text), Text: text, Actions: acts, More: l.More}
+		lv := legView{Note: writtenOut(l.Note), Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(text), Text: text, Actions: acts, More: l.More}
+		for i := range lv.Steps {
+			lv.Steps[i].Detail = writtenOut(lv.Steps[i].Detail)
+		}
 		for i := range l.Files {
 			lv.Files = append(lv.Files, l.Files[i].view(h, id))
 		}
@@ -788,6 +791,7 @@ func askViewOf(p *PendingRequest, expires string) *askView {
 	a := &askView{ID: p.ID, Expires: expires, Args: [][2]string{}}
 	a.Tool, _ = p.Data["tool"].(string)
 	a.Reason, _ = p.Data["reason"].(string)
+	a.Tool, a.Reason = line(a.Tool), line(a.Reason)
 	args, _ := p.Data["arguments"].(map[string]any)
 	keys := make([]string, 0, len(args))
 	for k := range args {
@@ -800,12 +804,14 @@ func askViewOf(p *PendingRequest, expires string) *askView {
 			b, _ := json.Marshal(args[k])
 			s = string(b)
 		}
+		kept := strings.HasSuffix(s, cutMark) // by an askx that cut it
+		s = writtenOut(s)                     // nothing may look like another command
 		if r := []rune(s); len(r) > maxAskArg {
 			s = fmt.Sprintf("%s\n… cut here: %d more characters are not shown", string(r[:maxAskArg]), len(r)-maxAskArg)
 			a.Cut = true
 		}
-		a.Cut = a.Cut || strings.HasSuffix(s, cutMark) // kept by an askx that cut it
-		a.Args = append(a.Args, [2]string{k, s})
+		a.Cut = a.Cut || kept
+		a.Args = append(a.Args, [2]string{line(k), s})
 	}
 	return a
 }

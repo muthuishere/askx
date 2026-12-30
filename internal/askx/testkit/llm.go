@@ -443,7 +443,7 @@ func (l *LLM) streamOpenAI(w http.ResponseWriter, req Request, turn Turn, model 
 	}
 	for i, c := range turn.Calls {
 		args := argsJSON(c)
-		mid := len(args) / 2
+		mid := middle(args)
 		chunk(map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
 			"index": i, "id": callID(req, i, c), "type": "function",
 			"function": map[string]any{"name": c.Name, "arguments": args[:mid]}}}}, nil, nil)
@@ -539,7 +539,7 @@ func (l *LLM) streamAnthropic(w http.ResponseWriter, req Request, turn Turn, mod
 		event("content_block_start", map[string]any{"type": "content_block_start", "index": idx,
 			"content_block": map[string]any{"type": "tool_use", "id": callID(req, i, c), "name": c.Name, "input": map[string]any{}}})
 		args := argsJSON(c)
-		mid := len(args) / 2
+		mid := middle(args)
 		for _, part := range []string{args[:mid], args[mid:]} {
 			if part == "" {
 				continue
@@ -570,4 +570,13 @@ func halves(s string) []string {
 	}
 	mid := len(r) / 2
 	return []string{string(r[:mid]), string(r[mid:])}
+}
+
+// middle is where a text is cut in two for streaming, never inside a character.
+func middle(s string) int {
+	i := len(s) / 2
+	for i > 0 && i < len(s) && s[i]&0xC0 == 0x80 {
+		i--
+	}
+	return i
 }

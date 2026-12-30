@@ -11,6 +11,7 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 - **Security:** on the chat page a command with a hidden part can only be approved after you looked at all of it. What looks like a secret is hidden, and it could hold a command: `API_KEY=x;rm${IFS}-rf${IFS}~` was shown as `API_KEY=[redacted]` and could be approved. This was so in 0.7.3.
 - **Security:** the approval prompt in a terminal shows the whole request too. It cut an argument after 300 characters and hid what looks like a secret, and still took a yes. Type `show` to see a hidden part. Characters that steer the terminal are written out.
 - **Security:** `askx session approve NAME ID` refuses a request that was printed with a part hidden or cut, since all of it would run. Add `--show` to see the whole request, secrets too, and the command that approves it. **A script that approves such requests by ID now gets exit 6:** `"partial": true` in `pending` says which they are, among them any with a text over 1,000 bytes. All others are approved as before. In the Go library: `Partial`, `Client.Show` and `Seen`.
+- **Security:** the chat page writes out characters that hide or reorder text, as `\u{202E}`, in a request, its reason and the steps of a run. They could make a command look like another one.
 - What `askx` prints of a request, and `--stream`, writes out characters that hide or reorder text, as `\u202e`. The JSON means the same.
 
 ## 0.7.3 - 2026-12-30

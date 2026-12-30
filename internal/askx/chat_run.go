@@ -937,5 +937,5 @@ func resultStep(tc ToolCall) chatStep {
 func requestLine(p *PendingRequest) string {
 	tool, _ := p.Data["tool"].(string)
 	args, _ := p.Data["arguments"].(map[string]any)
-	return strings.TrimSpace(strings.ToLower(stepName(tool)) + " " + stepDetail(args))
+	return writtenOut(strings.TrimSpace(strings.ToLower(stepName(tool)) + " " + stepDetail(args)))
 }
