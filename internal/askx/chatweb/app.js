@@ -647,7 +647,7 @@ function allSettings(box, s) {
 }
 function notifies() {
   const said = el('p', {class: 'note1', role: 'status'});
-  return [el('p', {class: 'note1'}, 'When an answer is ready, or needs yours, and this page is not in front of you, the computer Askx runs on shows a notification.'),
+  return [el('p', {class: 'note1'}, 'When an answer is ready and this page is not in front of you, the computer Askx runs on shows a notification. When an agent needs your approval, a card asks there (on Linux, a notification).'),
     el('div', {class: 'acts'}, el('button', {class: 'btn', type: 'button', onclick: async () => {
       try { await api('settings/notify', {}); said.className = 'note1'; said.textContent = 'Sent to the computer Askx runs on. If it did not appear, allow notifications for Askx in the system settings.' } catch (f) { said.className = 'err'; said.textContent = f.message }
     }}, 'Send a test notification')), said];

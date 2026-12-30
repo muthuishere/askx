@@ -16,11 +16,15 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	machine "github.com/muthuishere/aos/events"
+	"github.com/muthuishere/aos/show"
 )
 
 // askx serve (spec section 11 and 16.12): the same Ask call as the CLI over HTTP, every agent as
@@ -176,6 +180,9 @@ func serveCmd(args []string, o IO) int {
 				fmt.Fprintln(o.Stderr, "askx: chat: the notification has a problem:", err)
 			}
 			return err
+		}
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" { // where aos has a card
+			s.chat.desk = &desk{show: show.Ask, open: func(id string) error { return openPage(page + "#" + id) }, locked: machine.Locked}
 		}
 		go s.chat.runEvents()
 	}

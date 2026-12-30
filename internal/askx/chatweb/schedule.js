@@ -65,7 +65,7 @@ function scheduleList(box, d) {
       el('div', {class: 'm'}, [starts(a), stepCount(a)].filter(Boolean).join(' · ')), a.when.length ? el('div', {class: 'm'}, 'Next: ' + nextText(a, d)) : null,
       el('div', {class: 'm'}, 'Last: ', last ? [at(last.at) + ' · ', stateOf(last)] : 'never'), a.problem ? el('p', {class: 'err'}, a.problem) : null, buttons(a, note, d));
   }) : el('p', {class: 'none'}, 'None yet. Pick an agent, say when it starts and what it should do, step by step.')),
-  el('section', {}, el('h2', {}, 'When something needs you'), el('p', {class: 'note1'}, 'With this page in front, a bar shows at its top. Otherwise a notification comes, only when an agent asks, offers something or could not finish.'), tryNotify()));
+  el('section', {}, el('h2', {}, 'When something needs you'), el('p', {class: 'note1'}, 'With this page in front, a bar shows at its top. Otherwise a card on the desktop asks you (on Linux, a notification). A notification also comes when an agent offers something or could not finish.'), tryNotify()));
 }
 function tryNotify() {
   const p = el('p', {class: 'note1', role: 'status'});

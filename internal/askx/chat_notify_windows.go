@@ -111,14 +111,20 @@ func showNotification(title, body, url string, posted chan<- error) {
 			procDispatch.Call(uintptr(unsafe.Pointer(&msg)))
 		}
 		if notifyClicked.CompareAndSwap(wnd, 0) {
-			verb, _ := windows.UTF16PtrFromString("open")
-			if u, err := windows.UTF16PtrFromString(url); err == nil {
-				windows.ShellExecute(0, verb, u, nil, nil, windows.SW_SHOWNORMAL)
-			}
+			openPage(url)
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+func openPage(url string) error {
+	verb, _ := windows.UTF16PtrFromString("open")
+	u, err := windows.UTF16PtrFromString(url)
+	if err != nil {
+		return err
+	}
+	return windows.ShellExecute(0, verb, u, nil, nil, windows.SW_SHOWNORMAL)
 }
 
 // putUTF16 writes s into a fixed buffer that ends with a zero, cut to fit.

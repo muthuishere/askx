@@ -9,6 +9,8 @@ import (
 	machine "github.com/muthuishere/aos/events"
 )
 
+func openPage(url string) error { return exec.Command("xdg-open", url).Run() }
+
 // notifyWait is how long a click on a notification still counts.
 const notifyWait = 30 * time.Minute
 
@@ -28,7 +30,7 @@ func notifyOpen(_, title, body, url string) error {
 		case err != nil:
 			machine.Notify(title, body, true)
 		case strings.TrimSpace(string(out)) == "default":
-			exec.Command("xdg-open", url).Run()
+			openPage(url)
 		}
 	}()
 	return nil

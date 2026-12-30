@@ -54,6 +54,8 @@ type chatServer struct {
 	sched    *schedule
 	settings sync.Mutex                         // one change of the settings at a time
 	tell     func(title, body, id string) error // posts a notification that opens a conversation; nil in tests
+	desk     *desk                              // where questions are asked with a card; nil where there is none
+	cards    cardLine
 
 	mu        sync.Mutex
 	closing   bool

@@ -1571,7 +1571,8 @@ serves no page, and it is read when the server starts. Without the page nothing 
   through a small app askx makes in `$ASKX_HOME/notify`, on Linux through `notify-send --action`, on
   Windows through the icon in the notification area, for a minute. A conversation that a person began
   tells the same way, unless a page is in front of them: the page says so on its event stream
-  (`stream`, `front`) and with `POST /chat/api/front`, and what it said ends with that stream. `/settings/notify` posts a test. Agent files and the setting are read again
+  (`stream`, `front`) and with `POST /chat/api/front`, and what it said ends with that stream. `/settings/notify` posts a test.
+  On macOS and Windows a question is a card instead (below), and a notification where the card does not open. Agent files and the setting are read again
   every 15 seconds, and `POST /chat/api/settings/events` sets it.
 - **Runs.** Each start, and `POST /chat/api/schedule/run {name}`, is a run: one conversation, whose first
   message is the first of `steps`. When a message ends well the next step is sent; a failure, a stop, a
@@ -1588,6 +1589,17 @@ serves no page, and it is read when the server starts. Without the page nothing 
   or steps, `POST /chat/api/schedule/pause {name, on}` pauses one: a time that passes meanwhile is not
   made up for, and neither is one while `chat.events` is off. An agent of the folder with the same name
   does not run in its place: the start is refused.
+- **The card.** On macOS and Windows a request that waits, in any conversation, is asked on the desktop with the
+  `show` package of aos: Chat, Block and Allow once, for a minute. Each card is a second copy of the
+  program, there only while it shows. The answer returns in the process and is one of
+  `…/answer`, with the same checks: the request still waits and has not expired, and the deny list is
+  looked at again when the call runs. Allow is there only when the card shows exactly the stored arguments:
+  nothing hidden, printable ASCII or Latin-1 letters only, no space at the end of a line, one argument
+  only when it has several lines, and all of it on the card. It is off for the first second, no key
+  presses it, and before it counts the stored arguments are compared with those the card showed. Time
+  running out, Esc, a card that breaks or does not open, and Chat, which opens the conversation, are no
+  answer. One card shows at a time, in the order of the questions. None opens while a page is in front or the screen
+  is locked, and one goes when its question is answered elsewhere or a page comes to the front.
 - **Buttons.** An answer may end with a fenced `buttons` block, one `LABEL | COMMAND` a line, at most
   8. `POST …/{id}/do {turn, action}` presses one of the last answer; the server reads the command from
   the saved answer, never from the request. It is a message, and under `approve: every` it approves

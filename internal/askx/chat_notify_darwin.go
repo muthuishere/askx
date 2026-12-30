@@ -86,6 +86,11 @@ func postWith(app, dir, title, body, url string) error {
 	return errors.New("the notifier did not start")
 }
 
+func openPage(url string) error {
+	_, err := tool("open", url)
+	return err
+}
+
 // notifierApp makes the app unless it is there.
 func notifierApp(dir string) (string, error) {
 	app, stamp := filepath.Join(dir, "Askx.app"), filepath.Join(dir, "version")

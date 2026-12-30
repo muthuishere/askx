@@ -1,6 +1,6 @@
 # Scheduled Agents
 
-Status: approved by the owner on 2026-12-30 with the recommended answers below. Built on this branch, not released: the state file, `steps:`, the page. A question nobody answers within the hour ends its run as "No answer". Not built: the desktop card, which waits for the aos release. Mock: `scheduled-agents-mock.html` (open it in a browser and click).
+Status: approved by the owner on 2026-12-30 with the recommended answers below. Built on this branch, not released: the state file, `steps:`, the page. A question nobody answers within the hour ends its run as "No answer". The desktop card is built too, with aos 0.26.0. Mock: `scheduled-agents-mock.html` (open it in a browser and click).
 
 ## Decisions
 
@@ -72,14 +72,17 @@ As built, the page says Approve and Decline, as for any other question; Allow an
 
 ## The question on the desktop
 
-`aos show` (aos issue 165) draws a card with the title, the command in its own box and the buttons. The owner approved its look, and it is on aos's branch only, not released. It replaces today's notification, which has one slot, so an old notification opens the newest conversation.
+`aos show` (aos issue 165) draws a card with the title, the command in its own box and the buttons. The owner approved its look, and aos 0.26.0 has it. It replaces today's notification, which has one slot, so an old notification opens the newest conversation.
 
 | Where you are | What you see |
 |---|---|
 | Askx page in front, any conversation | A bar at the top of the page, and the question in its conversation. No card |
 | Page closed or behind | The card, one at a time. aos has no queue yet, so Askx keeps the line |
 | Command too long, or part of it hidden because it looks like a secret | The card without Allow: Chat and Block only |
-| Screen locked | Planned, not tried: Askx holds the card until aos reports the unlock, since the card's minute starts when it is shown |
+| Command with letters the card would write out (Tamil, Hindi, Arabic, emoji), a tab, a hidden character, or a letter that looks like another | The same: no Allow. Only ASCII and Western European letters pass |
+| Several arguments, one of them with several lines, such as a file to write | The same: no Allow |
+| Screen locked | Askx holds the card until the unlock, looking every 5 seconds, since its minute starts when it is shown |
+| Answered on the page or in a terminal, or the page comes to the front | The card goes |
 | The card cannot open (no display, Askx on another machine) | Today's notification where there is one; the question stays on the page |
 | Card not answered in a minute | It goes. The question stays on the page until its hour is up |
 | Linux | Today's notification that opens the conversation. aos has no card there yet |
@@ -102,6 +105,8 @@ Without a certificate means free signing on the Mac. A copy downloaded from the 
 - **Askx checks again** that this request is still waiting. A late press or a second answer does nothing, and the card says so by closing.
 - **Same command.** The one that runs is the stored one, and Allow is offered only if the card shows exactly that. The deny list is checked again when it runs.
 - **Never looser.** There is no "always allow" on the card.
+- **Nothing hidden is approved unseen**, on the page and in a terminal too: what looks like a secret can hold a command (`API_KEY=x;rm…`), so it has to be shown before Approve is there.
+- **A lost pause starts nothing.** If the state file cannot be read, nothing starts by itself until the person turns it on again.
 - **Allow is off for the first second**, and no key presses it. In trials a press landed 0.6 s after a card appeared.
 - **What this does not stop:** another program running as you. In a trial, a plain `curl` to the page's address approved a request. That is so today, with or without this feature. An agent's own commands should be refused when they call Askx's address; a program you start yourself can still do it, and could move your mouse too.
 
@@ -142,11 +147,11 @@ Klark has its own notifications, feeds (watch something, wake an agent) and hook
 - **Same, Windows 11:** ran and timed out; nobody pressed. aos reports presses from its own program there.
 - **Memory:** Mac 21 MB for the card's process, measured from Askx with aos commit 9f5b32a. Windows Task Manager style numbers were 13 and 19 MB for the program and its card, in some order; they are counted differently from the Mac figure. A 25 second limit ended after 25.1 s on the Mac and 25.0 s on Windows.
 - **The mock** was clicked through by a script in a browser, and looked at in light and dark. Phone width was not checked.
-- **Not tested:** a locked screen, full-screen apps, Linux, and everything in this page that is not built yet.
+- **Not tested:** full-screen apps, a Linux desktop, a real model.
 
 ## Build order, once approved
 
 1. The state file and the fixes above.
 2. `steps:`, and stopping on failure.
 3. The page.
-4. The card, after aos is released.
+4. The card, after aos is released. Done with 0.26.0.

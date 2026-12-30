@@ -888,7 +888,12 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 		fmt.Fprintln(c.s.stderr, "askx: chat: the conversation could not be saved:", err)
 	}
 	c.notify()
-	if c.advance(v, t) && c.tell != nil && !c.watched() {
+	if !c.advance(v, t) || c.watched() {
+		return
+	}
+	if t.State == turnWaiting && t.Request != nil && c.desk != nil {
+		c.askOnDesk(cardAsk{v.rec.ID, t.Request.ID})
+	} else if c.tell != nil {
 		if title, body := tellAbout(v.rec, t); title != "" {
 			go c.tell(title, body, v.rec.ID)
 		}
