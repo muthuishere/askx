@@ -1594,7 +1594,7 @@ serves no page, and it is read when the server starts. Without the page nothing 
   program, there only while it shows. The answer returns in the process and is one of
   `…/answer`, with the same checks: the request still waits and has not expired, and the deny list is
   looked at again when the call runs. Allow is there only when the card shows exactly the stored arguments:
-  nothing hidden, printable ASCII or Latin-1 letters only, no space at the end of a line, one argument
+  nothing hidden, printable ASCII only, no space at the end of a line, one argument
   only when it has several lines, and all of it on the card. It is off for the first second, no key
   presses it, and before it counts the stored arguments are compared with those the card showed. Time
   running out, Esc, a card that breaks or does not open, and Chat, which opens the conversation, are no

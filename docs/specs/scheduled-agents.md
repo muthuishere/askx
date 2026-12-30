@@ -79,7 +79,7 @@ As built, the page says Approve and Decline, as for any other question; Allow an
 | Askx page in front, any conversation | A bar at the top of the page, and the question in its conversation. No card |
 | Page closed or behind | The card, one at a time. aos has no queue yet, so Askx keeps the line |
 | Command too long, or part of it hidden because it looks like a secret | The card without Allow: Chat and Block only |
-| Command with letters the card would write out (Tamil, Hindi, Arabic, emoji), a tab, a hidden character, or a letter that looks like another | The same: no Allow. Only ASCII and Western European letters pass |
+| Command with letters the card would write out (Tamil, Hindi, Arabic, emoji), a tab, a hidden character, or a letter that looks like another | The same: no Allow. Only plain ASCII passes, so an accented letter does not either |
 | Several arguments, one of them with several lines, such as a file to write | The same: no Allow |
 | Screen locked | Askx holds the card until the unlock, looking every 5 seconds, since its minute starts when it is shown |
 | Answered on the page or in a terminal, or the page comes to the front | The card goes |
@@ -149,7 +149,7 @@ Klark has its own notifications, feeds (watch something, wake an agent) and hook
 - **Built into Askx, with aos 0.26.0, Mac:** the rules are tested with a stand-in for the card. The real one was tried from a trial server while the screen was locked. Askx held it back, as it should. Made to try anyway, it opened the window, aos said after 10 seconds that nobody could see it, and Askx posted a notification instead. The window's process took 24 MB then and was gone afterwards; the figure for a card in view, with this version, is still to be measured. Nobody has seen or pressed a card of this version yet. To try it: `ASKX_TRY_CARD=1 go test -count=1 -v -run TestCard_ByHand ./internal/askx`.
 - **The programs** grew by 1.0 MB on the Mac, 0.8 MB on Windows and 0.6 MB on Linux.
 - **The mock** was clicked through by a script in a browser, and looked at in light and dark. Phone width was not checked.
-- **Not tested:** full-screen apps, a Linux desktop, a real model.
+- **Not tested:** a card of this version in view or pressed, Windows beyond compiling, over SSH, full-screen apps, a Linux desktop, a real model. That no key presses Allow was read in the code of aos, not tried.
 
 ## Build order, once approved
 

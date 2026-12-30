@@ -243,13 +243,13 @@ func cardCode(p *pendingFile) (code string, exact bool) {
 
 // cardPlain says whether a card shows s as it is. aos writes out what its fonts do not have, such as Tamil,
 // Arabic or an emoji, and what cannot be seen; it turns a tab into spaces; and a space at the end of a line
-// is not seen. So only letters that every font has count.
+// is not seen. So only printable ASCII counts, which every font has.
 func cardPlain(s string) bool {
 	if strings.TrimSpace(s) == "" {
 		return false
 	}
 	for _, r := range s {
-		if r != '\n' && (r < ' ' || r > '~') && (r < 0xC0 || r > 0xFF) {
+		if r != '\n' && (r < ' ' || r > '~') {
 			return false
 		}
 	}

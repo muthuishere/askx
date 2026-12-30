@@ -201,7 +201,7 @@ func TestCard_AllowOnlyWhenAllIsShownAsItIs(t *testing.T) {
 	}{
 		{"plain", "docker image prune --force | tail -1", true},
 		{"two lines", "ls\npwd", true},
-		{"a letter with an accent", "cat r\u00e9sum\u00e9.txt", true},
+		{"a letter with an accent", "cat r\u00e9sum\u00e9.txt", false},
 		{"a secret", "API_KEY=x;rm${IFS}-rf${IFS}y", false},
 		{"Tamil", "echo \u0bb5\u0ba3\u0b95\u0bcd\u0b95\u0bae\u0bcd", false},
 		{"Arabic", "echo \u0645\u0631\u062d\u0628\u0627", false},
