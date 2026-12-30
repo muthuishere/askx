@@ -1548,10 +1548,12 @@ serves no page, and it is read when the server starts. Without the page nothing 
   form does not show stays as it is in the file.
 - **Events.** With `chat.events: true` the server starts global agents by their `when`: `startup` (of
   the server), `every D` (5m or more), `daily|weekdays|mondays… HH:MM`, `cron M H D M W` in local time
-  (a time slept through runs once, none older than a day), and the machine conditions of the
+  (no two starts less than 5 minutes apart; a time slept through runs once, none older than a day), and the machine conditions of the
   `events` package of aos. A level fires when it is reached and again only after it recovered; network
-  and screen fire on a change. Each start is a new conversation. An agent whose last one works or waits
-  is not started; a machine event has a pause of 30 minutes and an agent at most 24 a day. A
+  and screen fire on a change. Each start is a new conversation. An agent whose last one works, or
+  waits for an answer that can still be given, is not started; a machine event has a pause of 30 minutes
+  and an agent at most 24 starts a day, whatever starts it. This is early: the settings page does not
+  offer it, and it will change. A
   notification says that it waits, is done or failed, and a click opens the conversation: on macOS
   through a small app askx makes in `$ASKX_HOME/notify`, on Linux through `notify-send --action`, on
   Windows through the icon in the notification area, for a minute. A conversation that a person began
@@ -1584,9 +1586,11 @@ serves no page, and it is read when the server starts. Without the page nothing 
   `files_unsure` is left where it is and served from there while it has not changed. A file that
   looks like it holds a secret has no preview. At most 40 files of a run are shown.
 - **Approval.** With `approve: ask` a run waits as in section 9 and the page shows the tool and its
-  arguments; an answer runs that one call. The page cannot change the approval mode.
+  arguments; an answer runs that one call. An expired request can only be declined (409). The page cannot
+  change the approval mode.
 - **Records.** `$ASKX_HOME/chats/ID/chat.json` (0600), with the files made; the memory is the askx
-  session `chat-ID`. One server with `--chat` at a time for an `ASKX_HOME`.
+  session `chat-ID`. `POST …/{id}/delete` deletes both and a request that waits; it is 409 while a run
+  works. What a run wrote in the folder, and the audit log, stay. One server with `--chat` at a time for an `ASKX_HOME`.
 - **Untrusted text.** Answers are markdown rendered by the server with no raw HTML and no remote
   image, under a Content-Security-Policy that allows no inline script.
 - A CLI profile's answer arrives in one piece, and a council has no memory between messages.

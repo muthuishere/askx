@@ -82,6 +82,11 @@ type chatTurn struct {
 
 func (t *chatTurn) leg() *chatLeg { return &t.Legs[len(t.Legs)-1] }
 
+// expired says that the request a turn waits for can no longer be approved.
+func (t *chatTurn) expired(now time.Time) bool {
+	return t.State == turnWaiting && (&pendingFile{ExpiresAt: t.Expires}).expired(now)
+}
+
 type chatRecord struct {
 	Version int         `json:"version"`
 	ID      string      `json:"id"`
@@ -96,6 +101,7 @@ type chatRecord struct {
 	Reset   int64       `json:"reset"` // the count at the last change that took a turn away
 	NextID  int         `json:"next_id"`
 	Turns   []*chatTurn `json:"turns"`
+	deleted bool
 }
 
 func (r *chatRecord) last() *chatTurn {
@@ -115,6 +121,9 @@ func chatsDir(h string) string    { return filepath.Join(h, "chats") }
 func chatDir(h, id string) string { return filepath.Join(chatsDir(h), id) }
 
 func saveChat(h string, r *chatRecord) error {
+	if r.deleted { // a request that came while it was being deleted must not bring it back
+		return errChatDeleted
+	}
 	if err := os.MkdirAll(chatDir(h, r.ID), 0o700); err != nil {
 		return err
 	}

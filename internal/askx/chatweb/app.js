@@ -367,7 +367,7 @@ const redraw = bottom => S.id ? S.chat && drawChat(bottom) : drawFirst();
 function controls() {
   const s = S.id ? turnState() : '', b = $('#send'), t = $('#msg'), text = t.value.trim(), command = /^\/[^/]/.test(text) || text === '/';
   const who = S.id ? S.chat && S.chat.agent : S.pick && S.pick.name;
-  $('#whob').hidden = !who || !!S.page; $('.comp').hidden = !!S.page; const c = S.id ? S.chat && choice(S.chat.kind, S.chat.agent) : S.pick, on = c ? c.runs : S.id && S.chat && S.chat.runs, face = who + ' ' + JSON.stringify(on || '');
+  $('#whob').hidden = !who || !!S.page; $('.comp').hidden = !!S.page; $('#del').hidden = !S.id || !S.chat; $('#del').disabled = s === 'working'; $('#del').title = s === 'working' ? 'Stop the run first' : 'Delete this conversation'; const c = S.id ? S.chat && choice(S.chat.kind, S.chat.agent) : S.pick, on = c ? c.runs : S.id && S.chat && S.chat.runs, face = who + ' ' + JSON.stringify(on || '');
   if ($('#whob').dataset.face !== face) { $('#whob').dataset.face = face; $('#whob').replaceChildren(el('span', {class: 'by'}, named(on, who || ''))) }
   $('#whob').setAttribute('aria-label', 'Answers: ' + who + (on && on.name !== who ? ', on ' + on.name : '') + (S.id ? '. Start a new conversation with another agent' : '. Choose another agent'));
   $('#whob').title = (S.id ? 'New conversation with another agent' : 'Choose an agent') + ' (' + combo('k') + ')';
@@ -466,7 +466,7 @@ async function act(what, body, done) {
 async function branch(turn) {
   try { go((await api('chats/' + S.id + '/branch', {turn})).id); if (wide()) $('#msg').focus(); return true } catch (f) { flash(f.message); return false }
 }
-const CMDS = [['new', '', 'Start a new conversation'], ['agent', '', 'Start a new conversation with another agent'], ['branch', '', 'Go on in a copy of this conversation'], ['copy', '', 'Copy this conversation as Markdown'], ['image', 'DESCRIPTION', 'Make an image with your image profile'], ['undo', '', 'Remove the last message and its answer'], ['rename', 'TITLE', 'Rename this conversation'], ['cost', '', 'Show what this conversation has used'], ['settings', '', 'Your agents, the default agent and more'], ['help', '', 'List the commands and the keyboard shortcuts']];
+const CMDS = [['new', '', 'Start a new conversation'], ['agent', '', 'Start a new conversation with another agent'], ['branch', '', 'Go on in a copy of this conversation'], ['copy', '', 'Copy this conversation as Markdown'], ['image', 'DESCRIPTION', 'Make an image with your image profile'], ['undo', '', 'Remove the last message and its answer'], ['rename', 'TITLE', 'Rename this conversation'], ['delete', '', 'Delete this conversation'], ['cost', '', 'Show what this conversation has used'], ['settings', '', 'Your agents, the default agent and more'], ['help', '', 'List the commands and the keyboard shortcuts']];
 // the two commands that are about somebody show who that is now
 function slashWho(k) {
   const c = k === 'image' ? S.state.image && choice('profile', S.state.image) : k === 'agent' && (S.id && S.chat && choice(S.chat.kind, S.chat.agent) || !S.id && S.pick);
@@ -491,9 +491,21 @@ async function run(v) {
     return await toClipboard(md) ? note('Copied this conversation as Markdown.') : no('This browser did not allow copying.');
   }
   if (k === 'rename') return a ? act('rename', {title: a}) : no('Give the new title: /rename Price check');
+  if (k === 'delete') return turnState() === 'working' ? no('Stop the run first.') : askDelete();
   if (k === 'undo') return act('undo', {}, () => { S.notes = ['Removed the last message and its answer. Files the agent changed are not put back.']; redraw(true) });
   const c = S.chat;
   return note(c.tokens ? 'This conversation has used ' + (c.estimated ? 'about ' : '') + c.tokens.toLocaleString('en') + ' tokens' + (c.priced ? ' and $' + money(c.usd) + '.' : '. No price is set, so askx does not know what it cost.') : 'This conversation has not used any tokens that askx could count.');
+}
+// the conversation is named when the question is put: another one may be shown by the time it is answered
+function askDelete() {
+  const id = S.id, d = $('#sure'), err = $('#surerr'), yes = $('#surey');
+  $('#sured').textContent = S.chat.title; err.hidden = true; yes.disabled = false;
+  yes.onclick = async () => {
+    yes.disabled = true;
+    try { await api('chats/' + id + '/delete', {}); d.close(); if (S.id === id) go(wide() ? '' : 'list') } catch (f) { err.textContent = f.message; err.hidden = false; yes.disabled = false }
+  };
+  d.showModal();
+  return true;
 }
 function slash() {
   const v = $('#msg').value, b = $('#slash'), x = /^\/[a-z-]*$/.test(v) ? CMDS.filter(c => c[0].startsWith(v.slice(1))) : [];
@@ -618,18 +630,14 @@ function allSettings(box, s) {
     el('section', {}, el('div', {class: 'sh'}, el('h2', {}, 'Your agents'), el('button', {class: 'btn main-a', type: 'button', onclick: () => go('settings/new')}, 'New agent')),
       s.agents.length ? s.agents.map(a => el('div', {class: 'ag'}, el('div', {}, el('b', {class: 'by'}, named(a.runs, a.name)), el('span', {}, a.description), a.problem ? el('span', {class: 'err'}, a.problem) : null),
         a.project ? el('span', {class: 'note1'}, 'From this project') : el('button', {class: 'btn', type: 'button', 'aria-label': 'Edit ' + a.name, onclick: () => go('settings/' + a.name)}, 'Edit'))) : el('p', {class: 'note1'}, 'None yet. An agent is a name, some instructions and what it runs on.')),
-    el('section', {}, el('h2', {}, 'Agents that start by themselves'), byItself(s)),
+    el('section', {}, el('h2', {}, 'Notifications'), notifies()),
     el('section', {}, el('h2', {}, 'This page'), el('div', {class: 'acts'}, B.theme, B.kb, B.out)),
     el('section', {}, el('h2', {}, 'Set in the terminal'), el('p', {class: 'note1'}, {deny: 'An agent that wants to use a file outside its folder is refused. To be asked instead: ', ask: 'You are asked before an agent uses a file outside its folder. To refuse always: ', bypass: 'Agents may use files outside their folder without asking. To be asked: '}[s.approve], el('code', {}, 'askx config set approve ' + (s.approve === 'ask' ? 'deny' : 'ask'))),
       el('p', {class: 'note1'}, 'Models and keys: ', el('code', {}, 'askx profile list'), ' and ', el('code', {}, 'askx init'), '. Agents work in ' + S.state.folder + '.')));
 }
-function byItself(s) {
-  const own = s.agents.filter(a => a.when && a.when.length), said = el('p', {class: 'note1', role: 'status'}, s.events && !own.length ? 'No agent has a start yet: edit one and say when.' : '');
-  const on = el('input', {type: 'checkbox', checked: s.events, onchange: async () => {
-    try { await api('settings/events', {on: on.checked}); said.className = 'note1'; said.textContent = on.checked ? 'On, while this page’s server runs.' : 'Off.' } catch (f) { on.checked = !on.checked; said.className = 'err'; said.textContent = f.message }
-  }});
-  return [el('p', {class: 'note1'}, 'An agent can start when memory runs low, at a time, or when Askx starts. It opens a conversation here, tells you with a notification, and asks before every change.'),
-    el('label', {class: 'chk'}, on, el('span', {}, 'Let agents start by themselves')), own.map(a => el('p', {class: 'note1'}, el('b', {}, a.name), ': ' + a.when.join(', '))),
+function notifies() {
+  const said = el('p', {class: 'note1', role: 'status'});
+  return [el('p', {class: 'note1'}, 'When an answer is ready, or needs yours, and this page is not in front of you, the computer Askx runs on shows a notification.'),
     el('div', {class: 'acts'}, el('button', {class: 'btn', type: 'button', onclick: async () => {
       try { await api('settings/notify', {}); said.className = 'note1'; said.textContent = 'Sent to the computer Askx runs on. If it did not appear, allow notifications for Askx in the system settings.' } catch (f) { said.className = 'err'; said.textContent = f.message }
     }}, 'Send a test notification')), said];
@@ -639,11 +647,11 @@ function agentForm(box, s, a, fresh) {
   a = a || {name: '', does: 'text', description: '', body: '', profile: '', tools: false};
   const ps = s.profiles.filter(p => p.does === a.does), std = ps.find(p => p.default), text = a.does === 'text';
   const name = el('input', {id: 'fn', value: a.name, maxlength: '60', placeholder: 'Recipe helper', autocomplete: 'off', required: true}), body = el('textarea', {id: 'fb', rows: '8', placeholder: 'You help me cook with what I have at home. Ask what is in the fridge, then give one simple recipe.'}, a.body);
-  const desc = el('input', {id: 'fd', value: a.description, maxlength: '200', placeholder: 'Left empty: the first line above'}), tools = el('input', {type: 'checkbox', id: 'ft', checked: a.tools}), starts = el('textarea', {id: 'fw', rows: '2', placeholder: 'memory below 10GB'}, (a.when || []).join('\n')), how = el('p', {class: 'how'});
+  const desc = el('input', {id: 'fd', value: a.description, maxlength: '200', placeholder: 'Left empty: the first line above'}), tools = el('input', {type: 'checkbox', id: 'ft', checked: a.tools}), how = el('p', {class: 'how'});
   const prof = el('select', {id: 'fp'}, el('option', {value: ''}, 'Default' + (std ? ' (' + std.name + ')' : '')), ps.map(p => el('option', {value: p.name, selected: p.name === a.profile}, p.name + (p.runs ? ' · ' + p.runs.name : ''))));
   const makes = el('select', {id: 'fm'}, [['', 'An answer'], ['image', 'Images, with a tool it runs'], ['video', 'Videos, with a tool it runs']].map(([v, l]) => el('option', {value: v, selected: v === (a.makes || '')}, l)));
-  const say = () => { const p = ps.find(x => x.name === prof.value) || std, on = tools.checked || !text; const asks = p && on && text && !p.own && (a.approve || starts.value.trim()); how.textContent = asks ? 'Asks before every change' : p ? on ? p.label : p.label_none : ''; how.classList.toggle('warn', !!p && !asks && (on ? p.warn : p.warn_none)) };
-  prof.onchange = tools.onchange = starts.oninput = say; say();
+  const say = () => { const p = ps.find(x => x.name === prof.value) || std, on = tools.checked || !text; const asks = p && on && text && !p.own && (a.approve || (a.when || []).length); how.textContent = asks ? 'Asks before every change' : p ? on ? p.label : p.label_none : ''; how.classList.toggle('warn', !!p && !asks && (on ? p.warn : p.warn_none)) };
+  prof.onchange = tools.onchange = say; say();
   const err = el('p', {class: 'err', role: 'alert', hidden: true}), save = el('button', {class: 'btn main-a'}, fresh ? 'Create and try it' : 'Save');
   const fail = f => { err.textContent = f.message; err.hidden = false; save.disabled = false };
   const del = fresh ? null : el('button', {class: 'btn del', type: 'button', onclick: async () => {
@@ -654,13 +662,13 @@ function agentForm(box, s, a, fresh) {
   box.append(el('form', {onsubmit: async e => {
     e.preventDefault(); err.hidden = true; save.disabled = true;
     try {
-      const r = await api('settings/agent', {new: fresh, name: fresh ? name.value : a.name, description: desc.value, body: body.value, profile: prof.value, tools: tools.checked, ...(text ? {when: starts.value.split('\n'), makes: makes.value} : {})});
+      const r = await api('settings/agent', {new: fresh, name: fresh ? name.value : a.name, description: desc.value, body: body.value, profile: prof.value, tools: tools.checked, ...(text ? {makes: makes.value} : {})});
       S.state = await api('state');
       if (fresh) { S.pick = choice('agent', r.name); go(''); if (wide()) $('#msg').focus() } else go('settings');
     } catch (f) { fail(f) }
   }}, fresh ? field('fn', 'Name', name) : null, field('fb', 'What should it do?', body), field('fp', 'Runs on', prof),
     text ? el('label', {class: 'chk'}, tools, el('span', {}, 'It may use files and run commands in the folder')) : null, how,
-    text && !a.council ? field('fw', 'Start by itself', starts, 'One per line, or empty. For example: memory below 10GB, battery below 20%, daily 09:00, weekdays 18:30, every 2h, startup, wake, network online. It then asks before every change.') : null,
+    a.when && a.when.length ? el('p', {class: 'note1'}, 'It has when in its file, which can start it by itself: ' + a.when.join(', ') + '. Change that in the file.') : null,
     text ? field('fm', 'What comes out', makes, 'So Rewrite knows whether your message describes an image or a video.') : null,
     field('fd', 'Short description', desc, 'Your coding agents read this to decide when to use it.'),
     a.council ? el('p', {class: 'note1'}, 'This agent asks several models first. Change which ones in its file.') : null,
@@ -717,6 +725,8 @@ B.theme.onclick = () => theme(dark() ? 'light' : 'dark');
 $('#new').onclick = newChat; $('#new').title = combo('o', true);
 B.kb.onclick = openKeys; B.kb.title = combo('/');
 $('#keysx').onclick = () => $('#keys').close();
+$('#del').onclick = askDelete;
+$('#suren').onclick = () => $('#sure').close();
 $('#pick').onkeydown = e => { // arrows walk the list, Enter in the search takes the first
   const x = [...document.querySelectorAll('#pick .opt')], i = x.indexOf(document.activeElement);
   if (e.key === 'Enter' && document.activeElement === $('#aq') && x[0]) { e.preventDefault(); x[0].click() }

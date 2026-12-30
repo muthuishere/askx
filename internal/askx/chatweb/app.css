@@ -28,7 +28,7 @@ button{cursor:pointer;border:0;background:none}
 .none{padding:16px 10px;color:var(--muted)}
 .foot{border-top:1px solid var(--line);padding:8px 8px calc(8px + env(safe-area-inset-bottom)) 16px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .foot span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.txt{min-height:44px;padding:0 10px;border-radius:8px;color:var(--fg);font-size:14px;white-space:nowrap}.txt:hover{background:var(--hover)}
+.txt{min-height:44px;padding:0 10px;border-radius:8px;color:var(--fg);font-size:14px;white-space:nowrap}.txt:hover{background:var(--hover)}.txt:disabled{opacity:.4;cursor:default;background:none}#del{flex:none;color:var(--muted)}#del:hover:enabled{color:var(--bad)}#sured{font-weight:600;overflow-wrap:anywhere}
 .main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
 .head{flex:none;display:flex;align-items:center;gap:8px;min-height:56px;padding:4px 16px;border-bottom:1px solid var(--line)}
 .head .name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

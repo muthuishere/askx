@@ -52,6 +52,9 @@ func parseWhen(s string) (whenRule, error) {
 		return r, err
 	case len(w) > 0 && w[0] == "cron":
 		c, err := parseCron(strings.Join(w[1:], " "))
+		if err == nil && c.shortest() < minEvery {
+			err = errors.New("two starts are less than 5 minutes apart")
+		}
 		if err != nil {
 			return r, fmt.Errorf("%q: %v", s, err)
 		}
@@ -115,6 +118,27 @@ func parseCron(s string) (*cronSpec, error) {
 	return c, nil
 }
 
+// shortest is the least time between two of its minutes. It takes every day as one it runs on.
+func (c *cronSpec) shortest() time.Duration {
+	const day = 24 * 60
+	first, last, gap := -1, -1, day
+	for m := range day {
+		if c.f[1]&(1<<(m/60)) == 0 || c.f[0]&(1<<(m%60)) == 0 {
+			continue
+		}
+		if last >= 0 {
+			gap = min(gap, m-last)
+		} else {
+			first = m
+		}
+		last = m
+	}
+	if first >= 0 {
+		gap = min(gap, first+day-last)
+	}
+	return time.Duration(gap) * time.Minute
+}
+
 func (c *cronSpec) at(t time.Time) bool {
 	has := func(i, n int) bool { return c.f[i]&(1<<n) != 0 }
 	dom, dow := has(2, t.Day()), has(4, int(t.Weekday()))
@@ -142,7 +166,7 @@ func (c *cronSpec) due(from, now time.Time) bool {
 // What keeps agents that start by themselves from running away.
 const (
 	eventPause  = 30 * time.Minute // between two starts of an agent by the same machine event
-	eventPerDay = 24               // starts of one agent by machine events in a day
+	eventPerDay = 24               // starts of one agent in a day, whatever starts it
 	eventTick   = 5 * time.Second
 	eventReload = 15 * time.Second // how soon a changed agent file or setting counts
 )
@@ -272,27 +296,30 @@ func (e *eventRunner) clock(now time.Time) {
 	e.last = now
 }
 
-// machine starts an agent for something the machine did, unless that has just happened or too often.
+// machine starts an agent for something the machine did, unless that has just happened.
 func (e *eventRunner) machine(r eventRule, detail string, now time.Time) {
-	if d := now.Format(time.DateOnly); d != e.day {
-		e.day, e.perDay = d, map[string]int{}
-	}
 	key := r.agent + "\x00" + r.text
-	if at := e.fired[key]; !at.IsZero() && now.Sub(at) < eventPause || e.perDay[r.agent] >= eventPerDay {
+	if at := e.fired[key]; !at.IsZero() && now.Sub(at) < eventPause {
 		return
 	}
 	if e.fire(r, detail, now) {
 		e.fired[key] = now
-		e.perDay[r.agent]++
 	}
 }
 
-// fire opens a conversation, unless the last one this agent began still works or waits for an answer.
+// fire opens a conversation, unless the agent has begun enough of them today or its last one still
+// works or waits for an answer that can still be given.
 func (e *eventRunner) fire(r eventRule, detail string, now time.Time) bool {
+	if d := now.Format(time.DateOnly); d != e.day {
+		e.day, e.perDay = d, map[string]int{}
+	}
+	if e.perDay[r.agent] >= eventPerDay {
+		return false
+	}
 	if v := e.c.conv(e.conv[r.agent]); v != nil {
 		v.mu.Lock()
 		t := v.rec.last()
-		busy := t != nil && (t.State == turnWorking || t.State == turnWaiting)
+		busy := t != nil && (t.State == turnWorking || t.State == turnWaiting && !t.expired(now))
 		v.mu.Unlock()
 		if busy {
 			return false
@@ -305,6 +332,9 @@ func (e *eventRunner) fire(r eventRule, detail string, now time.Time) bool {
 		return false
 	}
 	e.conv[r.agent] = id
+	if e.perDay[r.agent]++; e.perDay[r.agent] == eventPerDay {
+		fmt.Fprintf(e.c.s.stderr, "askx: chat: %s has started %d times today and does not start by itself again before tomorrow\n", r.agent, eventPerDay)
+	}
 	return true
 }
 

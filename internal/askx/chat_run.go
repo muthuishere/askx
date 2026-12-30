@@ -25,6 +25,7 @@ type chatConv struct {
 var (
 	errChatBusy    = errors.New("this conversation is still working on the last message")
 	errChatWaiting = errors.New("approve or decline first: this conversation waits for your answer")
+	errChatDeleted = errors.New("this conversation was deleted")
 )
 
 // changed marks a turn as changed. The caller holds mu.
@@ -242,6 +243,9 @@ func (c *chatServer) press(v *chatConv, turn, action int) error {
 // sendLocked adds a message and starts its run. allow is a command that was approved with it.
 func (c *chatServer) sendLocked(v *chatConv, text string, image bool, allow string, files []string) (failed error) {
 	var given []chatFile
+	if v.rec.deleted {
+		return errChatDeleted
+	}
 	if t := v.rec.last(); t != nil {
 		switch t.State {
 		case turnWorking:
@@ -432,6 +436,9 @@ func (c *chatServer) answer(v *chatConv, requestID string, approve bool, reason 
 	if t == nil || t.State != turnWaiting || t.Request == nil || t.Request.ID != requestID {
 		return errors.New("this conversation does not wait for that request any more")
 	}
+	if approve && t.expired(time.Now()) {
+		return errors.New("this request has expired and can only be declined: nothing was run. Ask again to get a new one")
+	}
 	tg, err := c.s.chatTargetFor(t.Kind, t.By)
 	if err != nil {
 		return err
@@ -523,6 +530,33 @@ func (c *chatServer) undo(v *chatConv) error {
 	}
 	c.notify()
 	return saveChat(c.s.home, v.rec)
+}
+
+// remove deletes a conversation: what the page shows, the files kept with it and what the agent
+// remembers. The files a run made in the folder stay.
+func (c *chatServer) remove(v *chatConv) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if t := v.rec.last(); t != nil && t.State == turnWorking {
+		return errors.New("stop the run first: this conversation is still working")
+	}
+	if err := os.RemoveAll(chatDir(c.s.home, v.rec.ID)); err != nil {
+		return fmt.Errorf("the conversation could not be deleted: %v", err)
+	}
+	v.rec.deleted = true
+	c.mu.Lock()
+	delete(c.convs, v.rec.ID)
+	c.mu.Unlock()
+	c.notify()
+	deletePending(c.s.home, v.rec.session())
+	st, err := openStore(c.s.home)
+	if err == nil {
+		err = st.Delete(v.rec.session())
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("the conversation is deleted, but not what the agent remembers of it (askx session delete %s): %v", v.rec.session(), err)
+	}
+	return nil
 }
 
 // branch copies a conversation up to a turn into a new one. The memory is copied too, so both go on

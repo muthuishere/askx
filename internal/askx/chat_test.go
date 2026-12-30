@@ -225,7 +225,7 @@ func TestChat_OnlyThePageItselfIsPublic(t *testing.T) {
 		}
 	}
 	for _, c := range [][2]string{{"GET", "state"}, {"GET", "events?chat=" + id}, {"GET", "chats/" + id + "/files/img-1.png"}, {"POST", "chats"}, {"POST", "signout"},
-		{"POST", "chats/" + id + "/send"}, {"POST", "chats/" + id + "/stop"}, {"POST", "chats/" + id + "/answer"}, {"POST", "chats/" + id + "/undo"}, {"POST", "chats/" + id + "/rename"}, {"POST", "chats/" + id + "/branch"}} {
+		{"POST", "chats/" + id + "/send"}, {"POST", "chats/" + id + "/stop"}, {"POST", "chats/" + id + "/answer"}, {"POST", "chats/" + id + "/undo"}, {"POST", "chats/" + id + "/rename"}, {"POST", "chats/" + id + "/branch"}, {"POST", "chats/" + id + "/delete"}} {
 		for _, ck := range []*http.Cookie{nil, {Name: "askx_chat", Value: "x"}, {Name: "askx_chat", Value: serveToken}} {
 			a := p.do(c[0], "/chat/api/"+c[1], map[string]any{}, func(r *http.Request) {
 				r.Header.Set("Authorization", "Bearer "+serveToken) // the page has a sign-in of its own
@@ -723,6 +723,55 @@ func TestChat_WhatAnAnswerSaysCannotRunInThePage(t *testing.T) {
 	}
 	if n := strings.Count(string(js), "innerHTML"); n != 1 { // the one place that takes HTML takes what Go rendered
 		t.Errorf("app.js has %d uses of innerHTML", n)
+	}
+}
+
+func TestChat_ADeletedConversationIsGone(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	os.WriteFile("mine.txt", []byte("x"), 0o644)
+	hold := make(chan struct{})
+	n := 0
+	e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn {
+		if n++; n == 2 {
+			<-hold
+		}
+		return say("ok")
+	})
+	p := e.chat().signIn()
+	id, other := p.start("profile", "m", "one"), ""
+	p.until(id, turnDone)
+	p.must("chats/"+id+"/send", map[string]any{"text": "two"})
+	if a := p.do("POST", "/chat/api/chats/"+id+"/delete", map[string]any{}, nil); a.status != 409 {
+		t.Errorf("while it works: %d", a.status)
+	}
+	close(hold)
+	p.until(id, turnDone)
+	other = p.start("profile", "m", "keep")
+	p.until(other, turnDone)
+	v := p.c.conv(id)
+	p.must("chats/"+id+"/delete", map[string]any{})
+	if a := p.do("POST", "/chat/api/chats/"+id+"/delete", map[string]any{}, nil); a.status != 404 {
+		t.Errorf("twice: %d", a.status)
+	}
+	if err := p.c.rename(v, "back"); err == nil { // a request that had found it before
+		t.Error("it was renamed after it was deleted")
+	}
+	if err := p.c.send(v, "back", false, nil); err == nil {
+		t.Error("it took a message after it was deleted")
+	}
+	if _, err := os.Stat(chatDir(e.home, id)); !os.IsNotExist(err) {
+		t.Errorf("its folder: %v", err)
+	}
+	if n := sessionTurns(e.home, "chat-"+id); n != 0 {
+		t.Errorf("the agent still remembers %d turns", n)
+	}
+	if rows := p.c.rows(); len(rows) != 1 || rows[0].ID != other || sessionTurns(e.home, "chat-"+other) == 0 {
+		t.Errorf("the other one: %+v", rows)
+	}
+	if _, err := os.Stat("mine.txt"); err != nil {
+		t.Error("a file of the folder went with it")
 	}
 }
 

@@ -12,12 +12,12 @@ import (
 )
 
 func TestParseWhen(t *testing.T) {
-	for _, s := range []string{"startup", "every 5m", "Daily 09:00", "weekdays 18:30", "mondays 7:05", "cron */15 9-17 * * 1-5", "cron 0 0 1,15 * 7", "memory below 10 GB", "wake"} {
+	for _, s := range []string{"startup", "every 5m", "Daily 09:00", "weekdays 18:30", "mondays 7:05", "cron */15 9-17 * * 1-5", "cron 0 0 1,15 * 7", "cron */5 * * * *", "cron 0,58 9,11 * * *", "memory below 10 GB", "wake"} {
 		if _, err := parseWhen(s); err != nil {
 			t.Errorf("%q: %v", s, err)
 		}
 	}
-	for _, s := range []string{"", "startup now", "every 4m", "every day", "daily", "daily 25:00", "cron 0 9 * *", "cron 60 * * * *", "cron 5-1 * * * *", "cron */0 * * * *", "cron a * * * *", "shutdown", "memory below lots"} {
+	for _, s := range []string{"", "startup now", "every 4m", "every day", "daily", "daily 25:00", "cron 0 9 * *", "cron 60 * * * *", "cron 5-1 * * * *", "cron */0 * * * *", "cron a * * * *", "cron * * * * *", "cron 0,4 9 * * *", "cron 0,58 9-10 * * *", "cron 0,58 0,23 * * *", "shutdown", "memory below lots"} {
 		if _, err := parseWhen(s); err == nil {
 			t.Errorf("%q was taken", s)
 		}
@@ -233,6 +233,76 @@ func TestChat_AnAgentThatStartsByItselfAsksAndTells(t *testing.T) {
 	if a := p.do("POST", "/chat/api/settings/agent", map[string]any{"name": "ops", "body": "x", "tools": true, "when": []string{"full moon"}}, nil); a.status != 409 {
 		t.Errorf("an event that is not there: %d", a.status)
 	}
+}
+
+// A question that nobody answered in time holds its agent back no longer and cannot be approved.
+func TestChat_AnExpiredQuestionIsOverForItsAgent(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	e.mockFunc("m", testkit.OpenAI, callThenSay(call("write", map[string]any{"path": "a.txt", "content": "hi"}), say("ok")))
+	e.useDefault("text", "m")
+	e.globalAgent("ops", "---\ndoes: text\ndescription: d\ntools: standard\nwhen: [\"daily 09:00\"]\n---\nx\n")
+	p := e.chat().signIn()
+	r := newEventRunner(p.c, time.Now())
+	w, err := parseWhen("daily 09:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, now := eventRule{"ops", w}, time.Now()
+	if !r.fire(rule, "x", now) {
+		t.Fatal("it did not start")
+	}
+	id := r.conv["ops"]
+	ask := p.until(id, turnWaiting).end().Ask
+	if r.fire(rule, "x", now) {
+		t.Error("a second one began while the first can be answered")
+	}
+	v := p.c.conv(id)
+	v.mu.Lock()
+	v.rec.last().Expires = now.Add(-time.Second).UTC().Format(time.RFC3339)
+	v.mu.Unlock()
+	if a := p.do("POST", "/chat/api/chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": true}, nil); a.status != 409 || !strings.Contains(string(a.body), "expired") {
+		t.Errorf("approving an expired request: %d %s", a.status, a.body)
+	}
+	if v := p.until(id, turnWaiting).end(); len(v.Legs) != 1 || v.Ask == nil {
+		t.Errorf("the refused approval left a trace: %+v", v)
+	}
+	if !r.fire(rule, "x", now) || r.conv["ops"] == id {
+		t.Error("an expired question still holds the agent back")
+	}
+	p.must("chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": false})
+	p.until(id, turnDone)
+	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err == nil {
+		t.Error("it wrote without an approval")
+	}
+}
+
+func TestChat_AnAgentStartsAtMost24TimesADay(t *testing.T) {
+	e := newEnv(t)
+	e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn { return say("ok") })
+	e.useDefault("text", "m")
+	e.globalAgent("ops", "---\ndoes: text\ndescription: d\nwhen: every 5m\n---\nx\n")
+	p := e.chat().signIn()
+	w, _ := parseWhen("every 5m")
+	now := time.Date(2026, 12, 30, 1, 0, 0, 0, time.Local)
+	r := newEventRunner(p.c, now)
+	r.rules = []eventRule{{"ops", w}}
+	for range eventPerDay + 3 {
+		r.clock(now)
+		if id := r.conv["ops"]; id != "" {
+			p.until(id, turnDone)
+		}
+		now = now.Add(5 * time.Minute)
+	}
+	if n := len(p.c.rows()); n != eventPerDay {
+		t.Errorf("%d starts in a day", n)
+	}
+	r.clock(now.Add(24 * time.Hour))
+	if n := len(p.c.rows()); n != eventPerDay+1 {
+		t.Errorf("the next day: %d", n)
+	}
+	p.until(r.conv["ops"], turnDone)
 }
 
 func TestInit_AddsAskxOpsOnce(t *testing.T) {

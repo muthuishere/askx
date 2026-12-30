@@ -370,7 +370,7 @@ func (c *chatServer) create(kind, name, text string, image bool, event string, f
 	return v.rec.ID, nil
 }
 
-// handleDo is everything that is done to a conversation: send, stop, answer, undo, rename, branch.
+// handleDo is everything that is done to a conversation: send, stop, answer, undo, rename, branch, delete.
 func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 	v := c.conv(r.PathValue("id"))
 	if v == nil {
@@ -434,15 +434,18 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = c.rename(v, req.Title)
-	case "stop", "undo":
+	case "stop", "undo", "delete":
 		var req struct{}
 		if !c.read(w, r, &req) {
 			return
 		}
-		if r.PathValue("do") == "stop" {
+		switch r.PathValue("do") {
+		case "stop":
 			err = c.stop(v)
-		} else {
+		case "undo":
 			err = c.undo(v)
+		default:
+			err = c.remove(v)
 		}
 	default:
 		writeError(w, http.StatusNotFound, "not found")
