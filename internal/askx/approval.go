@@ -1,11 +1,14 @@
 package askx
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -163,6 +166,22 @@ func (p *pendingFile) whole() *PendingRequest {
 	v := p.Request
 	v.Data = viewData(v.Data, hideSecrets)
 	return &v
+}
+
+// hides says whether whole leaves a part out. What is hidden runs all the same, and a value that looks
+// like a secret can hold a command (API_KEY=x;rm) or name one, so nobody approves it unseen.
+func (p *pendingFile) hides() bool { return hidesPart(p.Request.Data) }
+
+func hidesPart(data map[string]any) bool {
+	return !reflect.DeepEqual(viewData(data, hideSecrets)["arguments"], data["arguments"])
+}
+
+// seen stands for the arguments as they are. Whoever was shown them has it, and an approval of a request
+// with a hidden part has to bring it.
+func (p *pendingFile) seen() string {
+	b, _ := json.Marshal(p.Request.Data["arguments"])
+	sum := sha256.Sum256(append([]byte(p.Request.ID+"\n"), b...))
+	return hex.EncodeToString(sum[:])
 }
 
 // viewData copies a request's data with each text among the arguments of the call passed through

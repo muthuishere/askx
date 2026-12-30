@@ -56,6 +56,7 @@ type chatTurn struct {
 
 	Request *PendingRequest `json:"request,omitempty"`
 	Expires string          `json:"expires,omitempty"`
+	Hidden  bool            `json:"hidden,omitempty"` // a part of the request looks like a secret and is not shown
 
 	Error   string          `json:"error,omitempty"`
 	AskHint bool            `json:"ask_hint,omitempty"` // the config refuses where it could ask
@@ -159,15 +160,19 @@ func loadChats(h string, stderr io.Writer) map[string]*chatRecord {
 			t.By, t.Kind = firstNonEmpty(t.By, r.Agent), firstNonEmpty(t.Kind, r.Kind)
 		}
 		if t := r.last(); t != nil {
+			waits := func(p *pendingFile) bool { return p != nil && t.Request != nil && p.Request.ID == t.Request.ID }
 			switch t.State {
 			case turnWorking:
 				t.State, t.stopping = turnInterrupted, false
 				endSteps(t.leg())
-				if p, _ := readPending(h, r.session()); p != nil && t.Request != nil && p.Request.ID == t.Request.ID {
+				if p, _ := readPending(h, r.session()); waits(p) {
 					t.State = turnWaiting // an answer was being carried out: it can be given again
+					t.Request, t.Hidden = p.whole(), p.hides()
 				}
 			case turnWaiting:
-				if p, err := readPending(h, r.session()); err == nil && (p == nil || t.Request == nil || p.Request.ID != t.Request.ID) {
+				if p, err := readPending(h, r.session()); waits(p) {
+					t.Request, t.Hidden = p.whole(), p.hides() // an older askx may have cut it
+				} else if err == nil {
 					t.State, t.Request, t.Error = turnFailed, nil, "This request was answered outside this page."
 				}
 			}
