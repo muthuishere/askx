@@ -11,8 +11,9 @@ import (
 // callOpts is everything one call needs. The CLI fills it from flags and the library from
 // Options; both then go through the same run (spec section 17: one ask path).
 type callOpts struct {
-	attachDir string // the conversation whose attached files the read tool may open
-	allow     string // the one command the person has already approved, by its button on the chat page
+	attachDir string        // the conversation whose attached files the read tool may open
+	allow     string        // the one command the person has already approved, by its button on the chat page
+	left      *BudgetLimits // what a scheduled run may still spend
 	home      string
 	env       func(string) string
 	workdir   string

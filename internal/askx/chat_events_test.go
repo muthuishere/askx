@@ -203,8 +203,10 @@ func TestChat_AnAgentThatStartsByItselfAsksAndTells(t *testing.T) {
 	}
 	p.must("chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": true})
 	p.until(id, turnDone)
-	if s := <-told; !strings.HasPrefix(s, "ops: startup | All good.") {
-		t.Errorf("%q", s)
+	select {
+	case s := <-told:
+		t.Errorf("a run that went well was told: %q", s)
+	case <-time.After(200 * time.Millisecond):
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != "hi" {
 		t.Errorf("the approved write: %q", b)
@@ -214,9 +216,10 @@ func TestChat_AnAgentThatStartsByItselfAsksAndTells(t *testing.T) {
 	if n := len(p.c.rows()); n != 2 {
 		t.Fatalf("low memory: %d", n)
 	}
-	ask = p.until(r.conv["ops"], turnWaiting).end().Ask
-	p.must("chats/"+r.conv["ops"]+"/answer", map[string]any{"request": ask.ID, "approve": true})
-	p.until(r.conv["ops"], turnDone)
+	id = p.c.sched.get("ops").Chat
+	ask = p.until(id, turnWaiting).end().Ask
+	p.must("chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": true})
+	p.until(id, turnDone)
 	r.machine(low, "low", now.Add(eventPause/2))
 	if n := len(p.c.rows()); n != 2 {
 		t.Errorf("it started again too soon: %d", n)
@@ -253,7 +256,7 @@ func TestChat_AnExpiredQuestionIsOverForItsAgent(t *testing.T) {
 	if !r.fire(rule, "x", now) {
 		t.Fatal("it did not start")
 	}
-	id := r.conv["ops"]
+	id := p.c.sched.get("ops").Chat
 	ask := p.until(id, turnWaiting).end().Ask
 	if r.fire(rule, "x", now) {
 		t.Error("a second one began while the first can be answered")
@@ -268,8 +271,11 @@ func TestChat_AnExpiredQuestionIsOverForItsAgent(t *testing.T) {
 	if v := p.until(id, turnWaiting).end(); len(v.Legs) != 1 || v.Ask == nil {
 		t.Errorf("the refused approval left a trace: %+v", v)
 	}
-	if !r.fire(rule, "x", now) || r.conv["ops"] == id {
+	if !r.fire(rule, "x", now) || p.c.sched.get("ops").Chat == id {
 		t.Error("an expired question still holds the agent back")
+	}
+	if h := p.c.sched.get("ops").Runs; len(h) != 3 || h[2].State != runUnanswered || h[1].State != runSkipped {
+		t.Errorf("the list of runs: %+v", h)
 	}
 	p.must("chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": false})
 	p.until(id, turnDone)
@@ -290,7 +296,7 @@ func TestChat_AnAgentStartsAtMost24TimesADay(t *testing.T) {
 	r.rules = []eventRule{{"ops", w}}
 	for range eventPerDay + 3 {
 		r.clock(now)
-		if id := r.conv["ops"]; id != "" {
+		if id := p.c.sched.get("ops").Chat; id != "" {
 			p.until(id, turnDone)
 		}
 		now = now.Add(5 * time.Minute)
@@ -298,11 +304,15 @@ func TestChat_AnAgentStartsAtMost24TimesADay(t *testing.T) {
 	if n := len(p.c.rows()); n != eventPerDay {
 		t.Errorf("%d starts in a day", n)
 	}
+	again := newEventRunner(p.c, now) // a restart does not give it another 24
+	if again.fire(r.rules[0], "x", now) {
+		t.Error("a restart forgot how often it has started")
+	}
 	r.clock(now.Add(24 * time.Hour))
 	if n := len(p.c.rows()); n != eventPerDay+1 {
 		t.Errorf("the next day: %d", n)
 	}
-	p.until(r.conv["ops"], turnDone)
+	p.until(p.c.sched.get("ops").Chat, turnDone)
 }
 
 func TestInit_AddsAskxOpsOnce(t *testing.T) {

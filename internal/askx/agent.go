@@ -41,6 +41,7 @@ type Agent struct {
 	Makes       string        `json:"makes,omitempty"`   // image | video: what the tool of a text agent makes
 	Approve     string        `json:"approve,omitempty"` // every: each change is asked about first
 	When        []string      `json:"when,omitempty"`    // the events that start it by itself (chat_events.go)
+	Steps       []string      `json:"steps,omitempty"`   // what it is told in a run it is started for, one after another (schedule.go)
 	Body        string        `json:"body"`
 	Source      string        `json:"source"`
 	Path        string        `json:"path"`
@@ -60,6 +61,7 @@ type agentFront struct {
 	Makes       string        `yaml:"makes"`
 	Approve     string        `yaml:"approve"`
 	When        whenList      `yaml:"when"`
+	Steps       []string      `yaml:"steps"`
 }
 
 // whenList is one event or a list of them.
@@ -87,6 +89,7 @@ type agentOut struct {
 	Makes       string        `yaml:"makes,omitempty"`
 	Approve     string        `yaml:"approve,omitempty"`
 	When        []string      `yaml:"when,omitempty,flow"`
+	Steps       []string      `yaml:"steps,omitempty"`
 }
 
 // splitFrontmatter cuts an agent file into its YAML head and its body.
@@ -146,7 +149,7 @@ func parseAgent(name, path, source string, data []byte) (*Agent, error) {
 		return nil, err
 	}
 	a := &Agent{Name: name, Does: f.Does, Description: f.Description, Profile: f.Profile, Model: f.Model, Tools: f.Tools,
-		Ask: f.Ask, Rounds: f.Rounds, Budget: f.Budget, Makes: f.Makes, Approve: f.Approve, When: f.When, Body: string(body), Source: source, Path: path}
+		Ask: f.Ask, Rounds: f.Rounds, Budget: f.Budget, Makes: f.Makes, Approve: f.Approve, When: f.When, Steps: f.Steps, Body: string(body), Source: source, Path: path}
 	if !validDoes(a.Does) {
 		return nil, fmt.Errorf("does: %q is not one of %s", a.Does, strings.Join(doesValues, ", "))
 	}
@@ -192,6 +195,9 @@ func parseAgent(name, path, source string, data []byte) (*Agent, error) {
 				return nil, fmt.Errorf("when: %v", err)
 			}
 		}
+	}
+	if err := a.checkSteps(); err != nil {
+		return nil, err
 	}
 	if a.Budget != nil {
 		if _, err := parseTokenLimit(a.Budget.Tokens); err != nil {
@@ -490,7 +496,7 @@ func (r *run) modelFor(profile string, primary bool) string {
 
 // render writes the file text of an agent.
 func (a *Agent) render() ([]byte, error) {
-	out := agentOut{Does: a.Does, Description: a.Description, Profile: a.Profile, Model: a.Model, Tools: a.Tools, Ask: a.Ask, Rounds: a.Rounds, Budget: a.Budget, Makes: a.Makes, Approve: a.Approve, When: a.When}
+	out := agentOut{Does: a.Does, Description: a.Description, Profile: a.Profile, Model: a.Model, Tools: a.Tools, Ask: a.Ask, Rounds: a.Rounds, Budget: a.Budget, Makes: a.Makes, Approve: a.Approve, When: a.When, Steps: a.Steps}
 	if a.Schema != "" {
 		var n yaml.Node
 		if strings.HasPrefix(strings.TrimSpace(a.Schema), "{") {

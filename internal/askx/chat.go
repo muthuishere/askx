@@ -51,6 +51,7 @@ type chatServer struct {
 	runs    sync.WaitGroup
 	lock    *os.File
 
+	sched    *schedule
 	settings sync.Mutex                         // one change of the settings at a time
 	tell     func(title, body, id string) error // posts a notification that opens a conversation; nil in tests
 
@@ -104,6 +105,8 @@ func newChat(s *server, origins originList) (*chatServer, error) {
 		}
 		c.convs[id] = &chatConv{rec: r}
 	}
+	c.sched = loadSchedule(s.home, s.stderr)
+	c.settleRuns()
 	c.shell, err = chatShell()
 	return c, err
 }
@@ -162,6 +165,8 @@ func (c *chatServer) handler() http.Handler {
 	api.HandleFunc("POST /chat/api/signout", c.handleSignOut)
 	api.HandleFunc("GET /chat/api/settings", c.handleSettings)
 	api.HandleFunc("POST /chat/api/settings/{do}", c.handleSettingsDo)
+	api.HandleFunc("GET /chat/api/schedule", c.handleSchedule)
+	api.HandleFunc("POST /chat/api/schedule/{do}", c.handleScheduleDo)
 	api.HandleFunc("POST /chat/api/uploads", c.handleUpload)
 	api.HandleFunc("GET /chat/api/uploads/{id}", c.handleUploaded)
 	api.HandleFunc("POST /chat/api/rewrite", c.handleRewrite)
@@ -341,7 +346,7 @@ func (c *chatServer) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	id, err := c.create(req.Kind, req.Name, req.Text, req.Image, "", req.Files...)
+	id, err := c.create(req.Kind, req.Name, req.Text, req.Image, req.Files)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "%v", err)
 		return
@@ -349,25 +354,31 @@ func (c *chatServer) handleCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": id})
 }
 
-// create begins a conversation with its first message. event is what began it, when nobody did.
-func (c *chatServer) create(kind, name, text string, image bool, event string, files ...string) (string, error) {
+// create begins a conversation with its first message.
+func (c *chatServer) create(kind, name, text string, image bool, files []string) (string, error) {
+	v := c.newConv(kind, name, text, "")
+	return v.rec.ID, c.first(v, text, image, files)
+}
+
+// newConv is a conversation without a message yet. event is what began it, when nobody did.
+func (c *chatServer) newConv(kind, name, title, event string) *chatConv {
 	now := time.Now().UTC()
-	title := chatTitle(text)
-	if event != "" {
-		title = chatTitle(event)
-	}
-	v := &chatConv{rec: &chatRecord{Version: 1, ID: newID(), Title: title, Kind: kind, Agent: name, Event: event, Created: now, Updated: now}}
+	return &chatConv{rec: &chatRecord{Version: 1, ID: newID(), Title: chatTitle(title), Kind: kind, Agent: name, Event: event, Created: now, Updated: now}}
+}
+
+// first sends the first message of a conversation, which is not there without it.
+func (c *chatServer) first(v *chatConv, text string, image bool, files []string) error {
 	c.mu.Lock()
 	c.convs[v.rec.ID] = v
 	c.mu.Unlock()
-	if err := c.send(v, text, image, files); err != nil {
+	err := c.send(v, text, image, files)
+	if err != nil {
 		os.RemoveAll(chatDir(c.s.home, v.rec.ID))
 		c.mu.Lock()
 		delete(c.convs, v.rec.ID)
 		c.mu.Unlock()
-		return "", err
 	}
-	return v.rec.ID, nil
+	return err
 }
 
 // handleDo is everything that is done to a conversation: send, stop, answer, undo, rename, branch, delete.
@@ -622,6 +633,7 @@ type chatRow struct {
 	Updated time.Time `json:"updated"`
 	State   string    `json:"state"`
 	Event   bool      `json:"event,omitempty"` // it began by itself
+	Run     string    `json:"run,omitempty"`   // how the scheduled run it was begun for stands
 }
 
 // rows is the list of conversations, the newest first.
@@ -638,6 +650,9 @@ func (c *chatServer) rows() []chatRow {
 		row := chatRow{ID: v.rec.ID, Title: v.rec.Title, Agent: v.rec.Agent, Updated: v.rec.Updated, Runs: v.rec.Runs.view(), Event: v.rec.Event != ""}
 		if t := v.rec.last(); t != nil {
 			row.State = t.State
+		}
+		if v.rec.Plan != nil {
+			row.Run = v.rec.Plan.State
 		}
 		v.mu.Unlock()
 		rows = append(rows, row)
@@ -660,7 +675,8 @@ type chatView struct {
 	Kind      string     `json:"kind"`
 	Agent     string     `json:"agent"`
 	Runs      *runsView  `json:"runs,omitempty"`
-	All       bool       `json:"all"` // turns is all of them, not only what changed
+	Run       *chatPlan  `json:"run,omitempty"` // the scheduled run it was begun for
+	All       bool       `json:"all"`           // turns is all of them, not only what changed
 	Turns     []turnView `json:"turns"`
 	Tokens    int64      `json:"tokens"`
 	Estimated bool       `json:"estimated"`
@@ -670,6 +686,7 @@ type chatView struct {
 
 type turnView struct {
 	ID        int           `json:"id"`
+	Step      int           `json:"step,omitempty"` // of its scheduled run
 	Text      string        `json:"text"`
 	Image     bool          `json:"image"`
 	Files     []fileView    `json:"files,omitempty"` // what the person attached
@@ -733,6 +750,10 @@ func (v *chatConv) view(h string, after int64, first bool) *chatView {
 		return nil
 	}
 	out := &chatView{ID: r.ID, Seq: r.Seq, Title: r.Title, Kind: r.Kind, Agent: r.Agent, Runs: r.Runs.view(), Turns: []turnView{}}
+	if r.Plan != nil {
+		p := *r.Plan
+		out.Run = &p
+	}
 	out.All = after <= 0 || after > r.Seq || after < r.Reset
 	for _, t := range r.Turns {
 		if !t.Branched {
@@ -749,7 +770,7 @@ func (v *chatConv) view(h string, after int64, first bool) *chatView {
 }
 
 func (t *chatTurn) view(h, id string) turnView {
-	o := turnView{ID: t.ID, Text: t.Text, Image: t.Image, State: t.State, Stopping: t.stopping, Error: t.Error, AskHint: t.AskHint,
+	o := turnView{ID: t.ID, Step: t.Step, Text: t.Text, Image: t.Image, State: t.State, Stopping: t.stopping, Error: t.Error, AskHint: t.AskHint,
 		Changed: t.Changed, Profile: t.Profile, Runs: t.Runs.view(), By: t.By, Kind: t.Kind, Alone: t.Alone, Makes: t.Makes, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
 		Forgotten: !t.Remembered && t.State != turnWorking && t.State != turnWaiting}
 	for i := range t.Files {

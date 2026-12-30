@@ -287,7 +287,7 @@ func (c *chatServer) sendLocked(v *chatConv, text string, image bool, allow stri
 		v.rec.Runs = tg.runs
 	}
 	v.rec.NextID++
-	t := &chatTurn{By: who, Kind: kind, Alone: tg.alone(), Makes: tg.makes, Runs: tg.runs, From: sessionTurns(c.s.home, v.rec.session()), ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Allow: allow, Files: given, Image: image, State: turnWorking, Legs: []chatLeg{{}}}
+	t := &chatTurn{By: who, Kind: kind, Alone: tg.alone(), Makes: tg.makes, Runs: tg.runs, From: sessionTurns(c.s.home, v.rec.session()), ID: v.rec.NextID, At: time.Now().UTC(), Text: text, Allow: allow, Files: given, Image: image, State: turnWorking, Step: v.rec.Plan.at(), Legs: []chatLeg{{}}}
 	if image {
 		t.Makes, t.Runs = DoesImage, runsOn{} // the image profile answers, not the agent: known when it has
 	}
@@ -343,6 +343,7 @@ func (c *chatServer) launch(v *chatConv, t *chatTurn, call func(context.Context)
 func (c *chatServer) runText(ctx context.Context, v *chatConv, t *chatTurn) *Result {
 	v.mu.Lock()
 	kind, name, session := t.Kind, t.By, v.rec.session()
+	left, _ := v.rec.Plan.left(v.rec.Turns)
 	v.mu.Unlock()
 	tg, err := c.s.chatTargetFor(kind, name)
 	if err != nil {
@@ -353,7 +354,7 @@ func (c *chatServer) runText(ctx context.Context, v *chatConv, t *chatTurn) *Res
 	if err != nil {
 		return earlyResult(DoesText, ExitConfig, "%v", err)
 	}
-	req := askRequest{Prompt: t.Text + note, allow: t.Allow, attached: into, attachDir: chatDir(c.s.home, v.rec.ID)}
+	req := askRequest{Prompt: t.Text + note, allow: t.Allow, left: left, attached: into, attachDir: chatDir(c.s.home, v.rec.ID)}
 	if kind == "agent" {
 		req.Agent = name
 	} else {
@@ -501,16 +502,21 @@ func (c *chatServer) answer(v *chatConv, requestID string, approve bool, seen, r
 	t.State, t.Error, t.stopping = turnWorking, "", false
 	t.Legs = append(t.Legs, chatLeg{Note: note})
 	session := v.rec.session()
+	left, _ := v.rec.Plan.left(v.rec.Turns)
+	c.answered(v.rec, requestID, approve)
 	err = c.launch(v, t, func(ctx context.Context) *Result {
 		o, early := c.s.callOptsFor(DoesText, nil, nil, c.events(v, t, tg.streams))
 		if early != nil {
 			return early
 		}
-		o.session, o.attachDir = session, chatDir(c.s.home, v.rec.ID)
+		o.session, o.attachDir, o.left = session, chatDir(c.s.home, v.rec.ID), left
 		return (&Client{base: o, cfg: cfg}).resumeCall(ctx, &o, &resumeState{session: session, requestID: requestID, approve: approve, seen: bring, reason: reason})
 	})
 	if err != nil {
 		t.State, t.Legs = turnWaiting, t.Legs[:len(t.Legs)-1]
+		if v.rec.Plan.going() {
+			c.setRun(v.rec, runWaiting, "")
+		}
 	}
 	return err
 }
@@ -571,6 +577,9 @@ func (c *chatServer) undo(v *chatConv) error {
 			}
 		}
 	}
+	if v.rec.Plan.going() { // it waited, and now there is nothing to answer
+		c.setRun(v.rec, runBlocked, "")
+	}
 	c.notify()
 	return saveChat(c.s.home, v.rec)
 }
@@ -588,6 +597,9 @@ func (c *chatServer) remove(v *chatConv) error {
 		return fmt.Errorf("the conversation could not be deleted: %v", err)
 	}
 	v.rec.deleted = true
+	if v.rec.Plan.going() { // it waited, and now nobody can answer
+		c.setRun(v.rec, runStopped, "Its conversation was deleted.")
+	}
 	c.mu.Lock()
 	delete(c.convs, v.rec.ID)
 	c.mu.Unlock()
@@ -874,7 +886,7 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 		fmt.Fprintln(c.s.stderr, "askx: chat: the conversation could not be saved:", err)
 	}
 	c.notify()
-	if c.tell != nil && (v.rec.Event != "" || !c.watched()) {
+	if c.advance(v, t) && c.tell != nil && !c.watched() {
 		if title, body := tellAbout(v.rec, t); title != "" {
 			go c.tell(title, body, v.rec.ID)
 		}

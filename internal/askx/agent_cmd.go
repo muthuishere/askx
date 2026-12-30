@@ -113,6 +113,9 @@ func (a *Agent) view(cfg *Config) map[string]any {
 	if len(a.When) > 0 {
 		m["when"] = a.When
 	}
+	if len(a.Steps) > 0 {
+		m["steps"] = a.Steps
+	}
 	if len(a.Ask) > 0 {
 		m["ask"], m["rounds"] = a.Ask, max(a.Rounds, 1)
 	}
@@ -155,7 +158,7 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	var a Agent
 	var budgets multi
 	var ask listFlag
-	var when multi
+	var when, steps multi
 	var rounds int
 	var schema, body string
 	fs := flag.NewFlagSet("agent add", flag.ContinueOnError)
@@ -172,6 +175,7 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	fs.StringVar(&a.Makes, "makes", "", "image or video: what the tool of a text agent makes")
 	fs.StringVar(&a.Approve, "approve", "", "every: ask before each change (text only)")
 	fs.Var(&when, "when", "an event that starts it by itself, such as \"memory below 10GB\" or \"daily 09:00\"; repeatable (text only)")
+	fs.Var(&steps, "step", "what it is told in a run that starts by itself; repeat it for the next step (text only)")
 	fs.StringVar(&body, "body", "", "the instructions; - reads them from stdin")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
@@ -202,7 +206,7 @@ func agentAdd(h string, cfg *Config, args []string, o IO) int {
 	if a.Does == "" || strings.TrimSpace(a.Description) == "" {
 		return fail(o, ExitUsage, "%s", usage+strings.Join(readyNames(), " | "))
 	}
-	a.Ask, a.Rounds, a.When = ask.items, rounds, when
+	a.Ask, a.Rounds, a.When, a.Steps = ask.items, rounds, when, steps
 	for _, b := range budgets {
 		if a.Budget == nil {
 			a.Budget = &BudgetLimits{}

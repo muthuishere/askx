@@ -459,7 +459,7 @@ func (r *run) exec(ctx context.Context) {
 			tok, usd = limit{}, limit{}
 		}
 	}
-	for _, b := range []*BudgetLimits{primary.Budget, r.agentBudget()} {
+	for _, b := range []*BudgetLimits{primary.Budget, r.agentBudget(), o.left} {
 		if b == nil {
 			continue
 		}

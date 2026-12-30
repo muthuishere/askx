@@ -39,6 +39,7 @@ type chatAgentView struct {
 	Profile     string    `json:"profile"`
 	Tools       bool      `json:"tools"`
 	When        []string  `json:"when"`
+	Steps       []string  `json:"steps"`
 	Makes       string    `json:"makes"`
 	Council     bool      `json:"council"`
 	Project     bool      `json:"project"` // part of a repository: it is changed there
@@ -75,7 +76,7 @@ func (c *chatServer) handleSettings(w http.ResponseWriter, _ *http.Request) {
 		}
 		if a := e.Agent; a != nil {
 			v.Does, v.Description, v.Body, v.Profile, v.Tools, v.Council = a.Does, a.Description, a.Body, a.Profile, a.Tools != ToolsNone, len(a.Ask) > 0
-			v.When, v.Makes = a.When, a.makes()
+			v.When, v.Steps, v.Makes = a.When, a.Steps, a.makes()
 			v.Runs = c.s.chatTarget(cfg, a, "").runs.view()
 		}
 		agents = append(agents, v)
@@ -176,6 +177,7 @@ type chatAgentEdit struct {
 	Profile     string    `json:"profile"` // empty: the default one
 	Tools       bool      `json:"tools"`   // the tools of its profile; else none
 	When        *[]string `json:"when"`    // what starts it by itself; absent: as it is
+	Steps       *[]string `json:"steps"`   // what it is told in a run that starts by itself; absent: as it is
 	Makes       *string   `json:"makes"`   // image, video or empty: what its tool makes; absent: as it is
 }
 
@@ -221,12 +223,10 @@ func (c *chatServer) saveAgent(req chatAgentEdit) (string, error) {
 	}
 	a.Description = desc
 	if req.When != nil {
-		a.When = nil
-		for _, w := range *req.When {
-			if w = strings.TrimSpace(w); w != "" {
-				a.When = append(a.When, w)
-			}
-		}
+		a.When = filled(*req.When)
+	}
+	if req.Steps != nil {
+		a.Steps = filled(*req.Steps)
 	}
 	if req.Makes != nil && a.Does == DoesText {
 		a.Makes = *req.Makes
@@ -259,6 +259,16 @@ func (c *chatServer) saveAgent(req chatAgentEdit) (string, error) {
 	return name, nil
 }
 
+// filled is a list without its empty lines.
+func filled(in []string) (out []string) {
+	for _, s := range in {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // removeAgent takes an agent away. Its file is moved, not deleted, so a wrong click costs nothing.
 func (c *chatServer) removeAgent(name string) (string, error) {
 	if !agentNameRe.MatchString(name) {
@@ -271,6 +281,7 @@ func (c *chatServer) removeAgent(name string) (string, error) {
 	if err := os.Rename(filepath.Join(globalAgentDir(c.s.home), name+".md"), kept); err != nil {
 		return "", fmt.Errorf("there is no agent %s of your own", name)
 	}
+	c.sched.forget(name)
 	c.syncAgents()
 	return kept, nil
 }

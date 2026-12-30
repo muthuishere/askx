@@ -77,6 +77,7 @@ type chatTurn struct {
 	Runs       runsOn   `json:"runs"`                  // what answered it
 	MemberRuns []runsOn `json:"member_runs,omitempty"` // and the members of its council, in order
 	From       int      `json:"from"`                  // how many turns the session had before this one
+	Step       int      `json:"step,omitempty"`        // the step of a scheduled run it is
 	Remembered bool     `json:"remembered"`            // the session holds this turn
 	stopping   bool
 }
@@ -96,6 +97,7 @@ type chatRecord struct {
 	Agent   string      `json:"agent"`
 	Runs    runsOn      `json:"runs"`
 	Event   string      `json:"event,omitempty"` // what began it, when nobody did
+	Plan    *chatPlan   `json:"plan,omitempty"`  // the scheduled run it was begun for
 	Created time.Time   `json:"created"`
 	Updated time.Time   `json:"updated"`
 	Seq     int64       `json:"seq"`   // grows with every change

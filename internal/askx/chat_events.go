@@ -22,6 +22,7 @@ type whenRule struct {
 	cron  *cronSpec
 	every time.Duration
 	start bool
+	late  bool // this start comes after its time
 }
 
 const minEvery = 5 * time.Minute
@@ -139,14 +140,19 @@ func (c *cronSpec) shortest() time.Duration {
 	return time.Duration(gap) * time.Minute
 }
 
-func (c *cronSpec) at(t time.Time) bool {
-	has := func(i, n int) bool { return c.f[i]&(1<<n) != 0 }
-	dom, dow := has(2, t.Day()), has(4, int(t.Weekday()))
+func (c *cronSpec) has(i, n int) bool { return c.f[i]&(1<<n) != 0 }
+
+func (c *cronSpec) day(t time.Time) bool {
+	dom, dow := c.has(2, t.Day()), c.has(4, int(t.Weekday()))
 	day := dom && dow
 	if c.domOrDow {
 		day = dom || dow
 	}
-	return day && has(0, t.Minute()) && has(1, t.Hour()) && has(3, int(t.Month()))
+	return day && c.has(3, int(t.Month()))
+}
+
+func (c *cronSpec) at(t time.Time) bool {
+	return c.day(t) && c.has(0, t.Minute()) && c.has(1, t.Hour())
 }
 
 // due says whether a minute after from and up to now matches. A machine that slept through several of
@@ -186,11 +192,13 @@ type eventRunner struct {
 	fired  map[string]time.Time
 	perDay map[string]int
 	day    string
-	conv   map[string]string // the last conversation an agent began by itself
+	dirty  bool // fired or perDay is not written yet
 }
 
 func newEventRunner(c *chatServer, now time.Time) *eventRunner {
-	return &eventRunner{c: c, stop: func() {}, last: now, fired: map[string]time.Time{}, perDay: map[string]int{}, conv: map[string]string{}}
+	e := &eventRunner{c: c, stop: func() {}, last: now}
+	e.fired, e.day, e.perDay = c.sched.times()
+	return e
 }
 
 // runEvents watches until the server ends.
@@ -206,6 +214,7 @@ func (c *chatServer) runEvents() {
 			loaded = now
 			e.load(hits)
 		}
+		c.lapseAll(time.Now())
 		e.clock(time.Now())
 		select {
 		case <-c.ctx.Done():
@@ -232,9 +241,11 @@ func (e *eventRunner) load(hits chan<- eventHit) {
 	if err != nil {
 		return // a config that is being edited: go on with what there was
 	}
+	broken := map[string]bool{} // an agent file that is being edited: its times stay
 	if cfg.chatEvents() {
 		for _, a := range discover([]agentDir{{globalAgentDir(e.c.s.home), agentGlobal}}) {
 			if a.problem(cfg) != nil {
+				broken[a.Name] = true
 				continue
 			}
 			for _, w := range a.Agent.When {
@@ -248,6 +259,7 @@ func (e *eventRunner) load(hits chan<- eventHit) {
 	for _, r := range rules {
 		sig += r.agent + "\x00" + r.text + "\n"
 	}
+	e.prune(rules, broken)
 	first := !e.begun
 	e.begun = true
 	if sig == e.sig {
@@ -279,21 +291,53 @@ func (e *eventRunner) load(hits chan<- eventHit) {
 	})
 }
 
-// clock starts what is due by the time.
+// prune forgets the times of what is no longer there. An entry that comes back, or a switch that is
+// turned on again, counts from then, so nothing that was missed on purpose is made up for.
+func (e *eventRunner) prune(rules []eventRule, broken map[string]bool) {
+	here := map[string]bool{}
+	for _, r := range rules {
+		here[r.agent+"\x00"+r.text] = true
+	}
+	for k := range e.fired {
+		if agent, _, _ := strings.Cut(k, "\x00"); !here[k] && !broken[agent] {
+			delete(e.fired, k)
+			e.dirty = true
+		}
+	}
+	e.keep()
+}
+
+func (e *eventRunner) mark(key string, at time.Time) { e.fired[key], e.dirty = at, true }
+
+func (e *eventRunner) keep() {
+	if e.dirty {
+		e.dirty = false
+		e.c.sched.keepTimes(e.fired, e.day, e.perDay)
+	}
+}
+
+// clock starts what is due by the time, counted from the last start: askx may have been off since.
 func (e *eventRunner) clock(now time.Time) {
 	for _, r := range e.rules {
 		key := r.agent + "\x00" + r.text
+		if at := e.fired[key]; (r.cron != nil || r.every > 0) && (at.IsZero() || at.After(now)) {
+			e.mark(key, e.last) // new, or the clock was set back: counted from here
+		}
 		switch {
-		case r.cron != nil && r.cron.due(e.last, now):
+		case r.cron != nil && r.cron.due(e.fired[key], now):
+			r.late = !r.cron.due(now.Add(-lateAfter), now)
+			e.mark(key, now)
 			e.fire(r, now.Format("Monday 2 January, 15:04"), now)
-		case r.every > 0 && e.fired[key].IsZero():
-			e.fired[key] = now // counted from here
 		case r.every > 0 && now.Sub(e.fired[key]) >= r.every:
-			e.fired[key] = now
-			e.fire(r, now.Format("Monday 2 January, 15:04"), now)
+			over := now.Sub(e.fired[key]) % r.every // since the latest time it was due
+			e.mark(key, now)
+			if over < lateMost {
+				e.fire(r, now.Format("Monday 2 January, 15:04"), now)
+			}
 		}
 	}
 	e.last = now
+	e.keep()
 }
 
 // machine starts an agent for something the machine did, unless that has just happened.
@@ -303,11 +347,12 @@ func (e *eventRunner) machine(r eventRule, detail string, now time.Time) {
 		return
 	}
 	if e.fire(r, detail, now) {
-		e.fired[key] = now
+		e.mark(key, now)
+		e.keep()
 	}
 }
 
-// fire opens a conversation, unless the agent has begun enough of them today or its last one still
+// fire starts a run, unless the agent is paused, has begun enough of them today or its last one still
 // works or waits for an answer that can still be given.
 func (e *eventRunner) fire(r eventRule, detail string, now time.Time) bool {
 	if d := now.Format(time.DateOnly); d != e.day {
@@ -316,31 +361,27 @@ func (e *eventRunner) fire(r eventRule, detail string, now time.Time) bool {
 	if e.perDay[r.agent] >= eventPerDay {
 		return false
 	}
-	if v := e.c.conv(e.conv[r.agent]); v != nil {
-		v.mu.Lock()
-		t := v.rec.last()
-		busy := t != nil && (t.State == turnWorking || t.State == turnWaiting && !t.expired(now))
-		v.mu.Unlock()
-		if busy {
-			return false
-		}
-	}
-	text := "This started by itself: " + r.text + "\n" + detail
-	id, err := e.c.create("agent", r.agent, text, false, r.text)
-	if err != nil {
+	_, err := e.c.begin(r.agent, r.text, detail, r.late, now)
+	if err != nil && !errors.Is(err, errPaused) && !errors.Is(err, errGoing) {
 		fmt.Fprintf(e.c.s.stderr, "askx: chat: %s could not start for %q: %v\n", r.agent, r.text, err)
+	}
+	if err != nil {
 		return false
 	}
-	e.conv[r.agent] = id
 	if e.perDay[r.agent]++; e.perDay[r.agent] == eventPerDay {
 		fmt.Fprintf(e.c.s.stderr, "askx: chat: %s has started %d times today and does not start by itself again before tomorrow\n", r.agent, eventPerDay)
 	}
+	e.dirty = true
+	e.keep()
 	return true
 }
 
 // tellAbout is the notification for a run that nobody watched: that it waits, is done or has failed.
 // The caller holds v.mu.
 func tellAbout(rec *chatRecord, t *chatTurn) (title, body string) {
+	if p := rec.Plan; p != nil && p.State == runFailed && t.Step > 0 { // t itself may have gone well
+		return rec.Agent + " could not finish", p.Note
+	}
 	switch t.State {
 	case turnWaiting:
 		return rec.Agent + " needs your answer", requestLine(t.Request)
