@@ -158,8 +158,13 @@ func (p *pendingFile) expired(now time.Time) bool {
 func (p *pendingFile) view() *PendingRequest {
 	v := p.Request
 	v.Data = viewData(v.Data, redactCommand)
+	v.Partial = p.partial()
 	return &v
 }
+
+// partial says whether view leaves a part out: it is hidden, or cut. An approval by the ID alone would be
+// of something nobody was shown.
+func (p *pendingFile) partial() bool { return changesArgs(p.Request.Data, redactCommand) }
 
 // whole is the request for a person who decides on it: secrets are hidden and nothing is cut.
 func (p *pendingFile) whole() *PendingRequest {
@@ -172,8 +177,10 @@ func (p *pendingFile) whole() *PendingRequest {
 // like a secret can hold a command (API_KEY=x;rm) or name one, so nobody approves it unseen.
 func (p *pendingFile) hides() bool { return hidesPart(p.Request.Data) }
 
-func hidesPart(data map[string]any) bool {
-	return !reflect.DeepEqual(viewData(data, hideSecrets)["arguments"], data["arguments"])
+func hidesPart(data map[string]any) bool { return changesArgs(data, hideSecrets) }
+
+func changesArgs(data map[string]any, show func(string) string) bool {
+	return !reflect.DeepEqual(viewData(data, show)["arguments"], data["arguments"])
 }
 
 // seen stands for the arguments as they are. Whoever was shown them has it, and an approval of a request
@@ -210,7 +217,16 @@ func viewData(data map[string]any, show func(string) string) map[string]any {
 
 // requestView is the request as it leaves the process, from a ToolNexus request.
 func requestView(req tn.Request) *PendingRequest {
-	return &PendingRequest{ID: req.ID, Kind: req.Kind, Prompt: req.Prompt, Data: viewData(req.Data, redactCommand)}
+	return &PendingRequest{ID: req.ID, Kind: req.Kind, Prompt: req.Prompt, Data: viewData(req.Data, redactCommand),
+		Partial: changesArgs(req.Data, redactCommand)}
+}
+
+// howToAnswer is what a person types to answer a request that waits in a session.
+func howToAnswer(session string, p *PendingRequest) string {
+	if p.Partial {
+		return fmt.Sprintf("a part of it is hidden or cut here, so look at all of it first: askx session approve %s %s --show, or askx session decline %s %s [REASON]", session, p.ID, session, p.ID)
+	}
+	return fmt.Sprintf("askx session approve %s %s, or askx session decline %s %s [REASON]", session, p.ID, session, p.ID)
 }
 
 // askedCall is a tool call the policy asked about: the request raised for it and, once it is

@@ -44,6 +44,7 @@ type callOpts struct {
 	stdinPiped bool
 	stderr     io.Writer
 
+	seen       string   // with Approve: what Show gave with the whole request
 	approver   Approver // answers an approval request inline: the caller's, or the terminal
 	approverBy string   // who the audit record says answered: callback or terminal
 
@@ -127,6 +128,9 @@ func WithApprove(mode string) Option { return func(o *callOpts) { o.approve = mo
 func WithOnApproval(fn Approver) Option {
 	return func(o *callOpts) { o.approver, o.approverBy = fn, byCallback }
 }
+
+// WithSeen goes with Client.Approve: the code that Client.Show gave with the whole request.
+func WithSeen(code string) Option { return func(o *callOpts) { o.seen = code } }
 
 // WithSession continues, or starts, a stored conversation.
 func WithSession(id string) Option { return func(o *callOpts) { o.session = id } }

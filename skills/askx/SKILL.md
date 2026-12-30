@@ -154,8 +154,10 @@ when there is a schema), `files`, `usage`, `usd`, `tool_calls` and, on failure, 
   ends the call with exit 6.
 - With `--approve ask` a call that needs approval is put to a person instead of refused. With
   `--session NAME` and nobody to ask, the call stops with exit 7 and prints the request; the
-  person runs `askx session approve NAME REQUEST_ID`, or `decline`. You cannot approve your own
-  call: an approval from inside a run is exit 6.
+  person runs `askx session approve NAME REQUEST_ID`, or `decline`. When a part of
+  the request was hidden or cut (`"partial": true`), the person adds `--show` first, which prints all of it,
+  secrets too, and the command that approves it. You cannot approve your own call: an approval from
+  inside a run is exit 6.
 - This is NOT a sandbox: bash can still reach anything the user can. For untrusted input use
   `--tools none`, which gives the model no tools at all, or a container.
 - A paid generation (an image or a video) is held to the same rule: refused with exit 6 unless

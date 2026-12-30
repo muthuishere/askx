@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf16"
 )
 
 // terminalApprover asks a person at the terminal: the request on stderr, the answer from stdin.
@@ -66,18 +67,42 @@ func showArgs(out io.Writer, data map[string]any) {
 
 // line is a text on one line, with everything written out that a terminal would obey or not show.
 func line(s string) string {
+	return strings.NewReplacer("\n", "\\n", "\t", "\\t").Replace(writtenOut(s))
+}
+
+// writtenOut is a text with everything written out that is not seen or changes how the rest is seen, such as a
+// zero-width space or a mark that turns the direction. Line breaks and tabs stay.
+func writtenOut(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		switch {
-		case r == '\n':
-			b.WriteString("\\n")
-		case r == '\t':
-			b.WriteString("\\t")
-		case r != ' ' && !unicode.IsGraphic(r) || r == unicode.ReplacementChar || r != ' ' && unicode.Is(unicode.Zs, r):
+		case r != '\n' && r != '\t' && unseen(r):
 			fmt.Fprintf(&b, "\\u{%X}", r)
 		default:
 			b.WriteRune(r)
 		}
 	}
 	return b.String()
+}
+
+// unseen says whether a character does not show as one: a control, a direction mark, a zero-width or blank
+// one, a space that is not the plain one, or one that stands for a byte that is no text.
+func unseen(r rune) bool {
+	return r != ' ' && unicode.Is(unicode.Zs, r) || !unicode.IsGraphic(r) || r == unicode.ReplacementChar || r == '\u2800' ||
+		unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// asciiJSON is the same JSON with those characters escaped, so that printing it shows them.
+func asciiJSON(b []byte) string {
+	var o strings.Builder
+	for _, r := range string(b) {
+		if !unseen(r) {
+			o.WriteRune(r)
+			continue
+		}
+		for _, u := range utf16.Encode([]rune{r}) {
+			fmt.Fprintf(&o, "\\u%04x", u)
+		}
+	}
+	return o.String()
 }

@@ -1012,3 +1012,84 @@ func TestS9_Approval_AStoppedRunIsContinuedByAnotherProcess(t *testing.T) {
 		t.Fatalf("the sibling's result must survive the process boundary: %+v", rs)
 	}
 }
+
+// A request that was not printed whole is not approved by its ID alone: what was hidden or cut would run
+// unseen.
+func TestS9_Approval_SessionApproveNeedsAllOfItSeen(t *testing.T) {
+	for name, cmd := range map[string]string{
+		"hidden":              "touch pwned; API_KEY=x;touch${IFS}more",
+		"cut":                 "touch pwned; echo " + strings.Repeat("a ", 600) + "; touch more",
+		"hidden and reversed": "touch pwned; echo \u202e\u200b; API_KEY=x;touch${IFS}more",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t).set("approve: ask")
+			e.globalAgent("ops", "---\ndoes: text\ndescription: d\ntools: standard\napprove: every\n---\nx\n")
+			e.useDefault("text", "m")
+			llm := e.mock("m", testkit.OpenAI, call("bash", map[string]any{"command": cmd}), say("done"))
+			o := e.run("", "--session", "s", "@ops", "go")
+			var r Result
+			if json.Unmarshal([]byte(o.stdout), &r); o.code != ExitPending || r.Pending == nil || !r.Pending.Partial {
+				t.Fatalf("%d %s %s", o.code, o.stdout, o.stderr)
+			}
+			id := r.Pending.ID
+			if !strings.Contains(o.stderr, "askx session approve s "+id+" --show") {
+				t.Errorf("stderr = %q", o.stderr)
+			}
+			for _, extra := range [][]string{nil, {"--seen", ""}, {"--seen", "x"}} {
+				res, _ := e.answer("approve", append([]string{"s", id}, extra...)...)
+				if res.ExitCode != ExitDenied || !strings.Contains(res.Error, "askx session approve s "+id+" --show") {
+					t.Fatalf("%v: %+v", extra, res)
+				}
+			}
+			if _, _, err := approvalClient(t, e).Show("s", "nope"); !errors.Is(err, ErrUsage) {
+				t.Errorf("another request was shown: %v", err)
+			}
+			if _, err := approvalClient(t, e).Approve(context.Background(), "s", id); !errors.Is(err, ErrDenied) {
+				t.Errorf("the library approved it: %v", err)
+			}
+			e.vars[envRunID] = "0123456789abcdef"
+			if o := e.run("", "session", "approve", "s", id, "--show"); o.code != ExitDenied || strings.Contains(o.stdout+o.stderr, "more") {
+				t.Errorf("a run was shown the request: %d %s", o.code, o.stdout)
+			}
+			delete(e.vars, envRunID)
+			all := e.run("", "session", "approve", "s", id, "--show")
+			if all.code != ExitOK || !strings.Contains(all.stdout, "command: "+line(cmd)+"\n") {
+				t.Fatalf("%d %s %s", all.code, all.stdout, all.stderr)
+			}
+			if _, err := os.Stat("pwned"); err == nil || !e.hasPending("s") || llm.Hits() != 1 {
+				t.Fatal("something ran, or the request is gone")
+			}
+			var j struct {
+				Seen    string
+				Request PendingRequest
+			}
+			json.Unmarshal([]byte(e.run("", "session", "approve", "--show", "--json", "s", id).stdout), &j)
+			if got := j.Request.Data["arguments"].(map[string]any)["command"]; got != cmd || !strings.Contains(all.stdout, "askx session approve s "+id+" --seen "+j.Seen+"\n") {
+				t.Fatalf("%q %q", got, all.stdout)
+			}
+			if res, _ := e.answer("approve", "s", id, "--seen", j.Seen); res.ExitCode != ExitOK || res.Answer != "done" {
+				t.Fatalf("%+v", res)
+			}
+			if _, err := os.Stat("more"); err != nil {
+				t.Error("the approved command did not run whole")
+			}
+		})
+	}
+}
+
+// What is printed of a request shows a character that would hide or turn the text, and is the same JSON.
+func TestS9_Approval_ThePrintedRequestWritesOutWhatIsNotSeen(t *testing.T) {
+	e, _, _, _ := stopped(t, testkit.OpenAI, say("ok"))
+	pf, _ := readPending(e.home, "build")
+	cmd := "ls \u202egnp.\u200b\u3164\U000E0041x \u00e9 \u0ba4"
+	pf.Request.Data = map[string]any{"tool": "bash", "arguments": map[string]any{"command": cmd}}
+	writePending(e.home, "build", pf)
+	o := e.run("", "--session", "build", "more")
+	var r Result
+	if err := json.Unmarshal([]byte(o.stdout), &r); err != nil || r.Pending.Data["arguments"].(map[string]any)["command"] != cmd {
+		t.Fatalf("%v %s", err, o.stdout)
+	}
+	if !strings.Contains(o.stdout, `ls \u202egnp.\u200b\u3164\udb40\udc41x `+"\u00e9 \u0ba4") || r.Pending.Partial {
+		t.Errorf("%s", o.stdout)
+	}
+}

@@ -44,7 +44,7 @@ var (
 type (
 	// Client holds the config and the settings every call shares: the budget, the policy and the
 	// price function, so a call that starts another is counted in the same run. Safe for
-	// concurrent use. Its methods are Ask, Decide, Approve and Decline.
+	// concurrent use. Its methods are Ask, Decide, Approve, Decline and Show.
 	Client = iaskx.Client
 	// Option changes how a Client or one call behaves. An option given to a call wins over the
 	// same option given to New.
@@ -56,7 +56,8 @@ type (
 	// ToolCall is one tool call in a Result.
 	ToolCall = iaskx.ToolCall
 	// PendingRequest is what a stopped run waits for. For an approval, Data holds the tool, its
-	// arguments with secrets scrubbed, and the reason it was asked about.
+	// arguments with secrets scrubbed, and the reason it was asked about. Partial says that a part
+	// of the arguments is hidden or cut; Client.Show has all of it.
 	PendingRequest = iaskx.PendingRequest
 	// StreamEvent is one event of a streaming call.
 	StreamEvent = iaskx.StreamEvent
@@ -116,6 +117,10 @@ func Approve(mode string) Option { return iaskx.WithApprove(mode) }
 func OnApproval(fn func(PendingRequest) (ok bool, reason string)) Option {
 	return iaskx.WithOnApproval(fn)
 }
+
+// Seen goes with Client.Approve: the code that Client.Show gave with the whole request. A request that
+// is Partial is approved only with it.
+func Seen(code string) Option { return iaskx.WithSeen(code) }
 
 // Session continues, or starts, a stored conversation.
 func Session(id string) Option { return iaskx.WithSession(id) }
