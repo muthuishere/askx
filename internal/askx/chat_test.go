@@ -1315,3 +1315,38 @@ func TestChat_AWaitingRequestOfAnOlderAskxIsReadAgain(t *testing.T) {
 		t.Errorf("%v %v ...%s", ask.Hidden, ask.Cut, ask.Args[0][1][max(0, len(ask.Args[0][1])-60):])
 	}
 }
+
+// A character that turns or hides text is written out, or a command could look like another one.
+func TestChat_WhatIsNotSeenInARequestIsWrittenOut(t *testing.T) {
+	raw := map[string]any{"command": "touch \u202egnp.\u2066a\u200bb\u3164\ufeff\u00e9\u0ba4\nls\t."}
+	want := "touch \\u{202E}gnp.\\u{2066}a\\u{200B}b\\u{3164}\\u{FEFF}\u00e9\u0ba4\nls\t."
+	for name, secret := range map[string]string{"plain": "", "with a hidden part": "; API_KEY=x"} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			t.Chdir(t.TempDir())
+			cmd := raw["command"].(string) + secret
+			e.mockFunc("m", testkit.OpenAI, callThenSay(call("bash", map[string]any{"command": cmd, "wor\u200bk": "\u202ex"}), say("ok")))
+			e.useDefault("text", "m")
+			e.globalAgent("ops", "---\ndoes: text\ndescription: d\ntools: standard\napprove: every\n---\nx\n")
+			p := e.chat().signIn()
+			id := p.start("agent", "ops", "go")
+			ask := p.until(id, turnWaiting).end().Ask
+			args := fmt.Sprint(ask.Args)
+			if ask.Hidden != (secret != "") || !strings.Contains(args, "[command "+want) || !strings.Contains(args, `[wor\u{200B}k \u{202E}x]`) {
+				t.Errorf("%q", ask.Args)
+			}
+			all := p.must("chats/"+id+"/show", map[string]any{"request": ask.ID})
+			if !strings.Contains(fmt.Sprint(all["args"]), "[command "+want+secret+"]") {
+				t.Errorf("%q", all["args"])
+			}
+			p.must("chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": true, "seen": all["seen"]})
+			end := p.until(id, turnDone).end()
+			if strings.ContainsFunc(end.Legs[0].Steps[0].Detail+end.Legs[1].Note, func(r rune) bool { return r != '\t' && unseen(r) }) {
+				t.Errorf("%q %q", end.Legs[0].Steps[0].Detail, end.Legs[1].Note)
+			}
+			if _, err := os.Stat("\u202egnp.\u2066a\u200bb\u3164\ufeff\u00e9\u0ba4"); err != nil { // what ran is the request, not its picture
+				t.Error(err)
+			}
+		})
+	}
+}

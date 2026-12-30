@@ -1600,7 +1600,9 @@ serves no page, and it is read when the server starts. Without the page nothing 
   hold a command, so a request with a hidden part is approved only after it was shown:
   `POST …/{id}/show` with `{request}` returns the arguments as they are and `seen`, which the approval
   brings along; without it the answer is 409. An expired request, or one with an argument over 100,000
-  characters, can only be declined (409). The page cannot change
+  characters, can only be declined (409). A character that is not seen or turns the direction of the text
+  (a control, a zero-width space, U+202E) is written out as `\u{202E}` by the server; a line break and a
+  tab stay. What runs is the request as it is. The page cannot change
   the approval mode.
 - **Records.** `$ASKX_HOME/chats/ID/chat.json` (0600), with the files made; the memory is the askx
   session `chat-ID`. `POST …/{id}/delete` deletes both, the session's
