@@ -383,15 +383,24 @@ func TestCard_ByHand(t *testing.T) {
 		t.Skip("for a person at the screen: ASKX_TRY_CARD=1")
 	}
 	_, p, _ := cardPage(t, "bash", map[string]any{"command": "echo allowed by you >> ran"})
-	got := make(chan show.Answer, 1)
+	got, broke := make(chan show.Answer, 1), make(chan error, 1)
 	p.c.desk.show = func(ctx context.Context, n show.Notice) (show.Answer, error) {
 		a, err := show.Ask(ctx, n)
-		got <- a
+		if err != nil {
+			broke <- err
+		} else {
+			got <- a
+		}
 		return a, err
 	}
 	p.c.desk.open = func(string) error { return nil }
 	id := p.start("agent", "ops", "go")
-	a := <-got
+	var a show.Answer
+	select {
+	case a = <-got:
+	case err := <-broke:
+		t.Fatal("no card was shown: ", err)
+	}
 	time.Sleep(2 * time.Second)
 	v := p.becomes(id, map[bool]string{true: turnDone, false: turnWaiting}[a.Answer == cardAllow || a.Answer == cardBlock])
 	t.Logf("you pressed %q after %s; the command ran: %v; the conversation is %s", a.Answer, a.After.Round(100*time.Millisecond), itRan(), v.end().State)

@@ -146,6 +146,8 @@ Klark has its own notifications, feeds (watch something, wake an agent) and hook
 - **Card opened by a full copy of Askx, Mac:** shown, seen in a picture of its window, closed by Askx, timed out, and once answered "Allow once" by a press after 23 seconds. No press was simulated.
 - **Same, Windows 11:** ran and timed out; nobody pressed. aos reports presses from its own program there.
 - **Memory:** Mac 21 MB for the card's process, measured from Askx with aos commit 9f5b32a. Windows Task Manager style numbers were 13 and 19 MB for the program and its card, in some order; they are counted differently from the Mac figure. A 25 second limit ended after 25.1 s on the Mac and 25.0 s on Windows.
+- **Built into Askx, with aos 0.26.0, Mac:** the rules are tested with a stand-in for the card. The real one was tried from a trial server while the screen was locked. Askx held it back, as it should. Made to try anyway, it opened the window, aos said after 10 seconds that nobody could see it, and Askx posted a notification instead. The window's process took 24 MB then and was gone afterwards; the figure for a card in view, with this version, is still to be measured. Nobody has seen or pressed a card of this version yet. To try it: `ASKX_TRY_CARD=1 go test -count=1 -v -run TestCard_ByHand ./internal/askx`.
+- **The programs** grew by 1.0 MB on the Mac, 0.8 MB on Windows and 0.6 MB on Linux.
 - **The mock** was clicked through by a script in a browser, and looked at in light and dark. Phone width was not checked.
 - **Not tested:** full-screen apps, a Linux desktop, a real model.
 
