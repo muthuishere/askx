@@ -11,7 +11,7 @@ This page is the reference. The pages it links to explain each part. `askx help`
 |---|---|
 | `askx [flags] [@AGENT] PROMPT` | one call. `@AGENT` is the first word of the prompt when it starts with `@`; a word that starts with `@` and is not a valid agent name is exit 2 |
 | `askx decide [flags] [@AGENT] PROMPT` | a yes, no or unsure (exit 0, 8 or 9); `--pick`, `--rank` or `--filter` for the other forms. See [Decide](/askx/decide/) |
-| `askx init` | finds local servers, agent CLIs and key variables, and writes `askx.yaml`. It makes one small call to each, adds the ones that answer, lists the others under `not_added`, and never overwrites a profile. Run it again at any time: with nothing new it changes no file, and `fixed` names what it put right. `--no-test` adds what it finds without a call |
+| `askx init` | finds local servers, agent CLIs and key variables, and writes `askx.yaml`. It makes one small call to each, adds the ones that answer, lists the others under `not_added`, and never overwrites a profile or adds one you have under another name. Run it again at any time: with nothing new it changes no file, and `fixed` names what it put right. `--no-test` adds what it finds without a call |
 | `askx doctor` | checks every profile. Exit 0 when they are fine, 3 when one has a problem or there are none. `--live` also makes one small call with each text and decision profile |
 | `askx config` | prints the effective config, every default filled in and no secret value |
 | `askx config get KEY` | prints one key: a scalar bare, a mapping as YAML. A valid key that is not set prints its default |
@@ -26,7 +26,7 @@ This page is the reference. The pages it links to explain each part. `askx help`
 | `askx agent export [--dir D]` | write one definition for each agent into the hosts it finds, or into `D` |
 | `askx session list`, `show ID`, `delete ID` | list, show, or delete stored conversations |
 | `askx session rewind ID --turn N`, `drop ID --id N`, `branch ID NEW_ID`, `backups ID`, `restore ID` | edit a conversation; see [Sessions](/askx/sessions/) |
-| `askx session approve ID REQUEST_ID`, `decline ID REQUEST_ID [REASON]` | continue a run that stopped for an approval. See [Policy and approval](/askx/policy/) |
+| `askx session approve ID REQUEST_ID [--show \| --seen CODE]`, `decline ID REQUEST_ID [REASON]` | continue a run that stopped for an approval. See [Policy and approval](/askx/policy/) |
 | `askx audit [list \| show RUN_ID] [--json]` | the last run as a tree, the last 20 runs, or one run. See [Audit](/askx/audit/) |
 | `askx serve [--addr A] [--token-env NAME] [--chat]` | HTTP and MCP on a loopback address, with a bearer token; `--chat` adds the chat page. See [Server and MCP](/askx/serve/) |
 | `askx uninstall` | take the Askx skill and the agents out of your coding agents. `askx init` puts them there (`ASKX_NO_HOSTS=1` stops it) |

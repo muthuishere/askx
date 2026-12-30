@@ -88,7 +88,7 @@ askx: Approve the call to write? (outside working directory: ../notes.txt)
 approve? [y/N] y
 ```
 
-`y` or `yes` approves. Anything else, and end of input, declines. Questions are put one at a time, and one left unanswered past `approve_ttl` is declined as expired. On yes the tool runs, once. On no the model is told `declined/expired: ` followed by the request's prompt and carries on; its other calls in the same turn are not affected. The audit record has the answer (`approved`, `declined` or `expired`) and who gave it (`terminal`, `callback` or `session`):
+`y` or `yes` approves. Anything else, and end of input, declines. The request is shown whole. A part that looks like a secret is hidden, and since it could hold a command, `y` does not count until you have typed `show` to see it. Questions are put one at a time, and one left unanswered past `approve_ttl` is declined as expired. On yes the tool runs, once. On no the model is told `declined/expired: ` followed by the request's prompt and carries on; its other calls in the same turn are not affected. The audit record has the answer (`approved`, `declined` or `expired`) and who gave it (`terminal`, `callback` or `session`):
 
 ```text
    tool write  ask  ../notes.txt  (approved)
@@ -123,6 +123,13 @@ exit 7
 askx session approve build 060e08a69b2b44ac
 # Saved the note.
 askx session decline build 060e08a69b2b44ac "not outside this directory"
+```
+
+What the run prints has secrets hidden and long arguments cut. Then `"partial": true` is in `pending`, and the request cannot be approved by its ID alone (exit 6): all of it would run, not only what you saw. Look at it first:
+
+```bash
+askx session approve build REQUEST_ID --show          # prints all of it, secrets too, and runs nothing
+askx session approve build REQUEST_ID --seen CODE     # the command that --show printed
 ```
 
 `approve` runs that one call, hands the output back and continues the same run: its run ID, depth, mode, workdir, schema and budget are those it stopped with. `decline` continues it with an error result for that call alone; the model reads `declined: not outside this directory`, or `declined/expired: ` and the prompt when you give no reason. Both print what the continued run prints and end with its exit code, so a run may stop again at the next call that needs an answer.

@@ -47,6 +47,7 @@ Run against a local test server that returns a fixed reply, it printed `The note
 | `c.Ask(ctx, prompt, opts ...Option) (*Result, error)` | `askx [flags] PROMPT` |
 | `c.Decide(ctx, prompt, opts ...Option) (*Result, error)` | `askx decide [flags] PROMPT` |
 | `c.Approve(ctx, session, requestID, opts ...Option) (*Result, error)` | `askx session approve SESSION REQUEST_ID` |
+| `c.Show(session, requestID) (*PendingRequest, string, error)` | `askx session approve SESSION REQUEST_ID --show`: the whole request, and the code for `Seen` |
 | `c.Decline(ctx, session, requestID, reason, opts ...Option) (*Result, error)` | `askx session decline SESSION REQUEST_ID [REASON]` |
 | `askx.DefaultHome(env func(string) string) string` | the Askx home: `$ASKX_HOME`, `$XDG_CONFIG_HOME/askx` or `~/.config/askx`. Pass `nil` to read the process environment |
 
@@ -212,6 +213,8 @@ func stopAndResume(ctx context.Context, c *askx.Client) {
 
 func askPerson(p *askx.PendingRequest) (bool, string) { return false, "not now" }
 ```
+
+When `PendingRequest.Partial` is true, a part of the arguments was hidden or cut. `Approve` then returns `ErrDenied` unless you pass `askx.Seen(code)`, with the code that `c.Show` gave with the whole request. An `OnApproval` function gets the scrubbed copy too: check `Partial` before it says yes.
 
 `Approve` and `Decline` take the options of `Ask`, because the continued run may stream or need another approval; its `Result` says so. The same request can be answered from a shell with `askx session approve` and `askx session decline`. See [Policy and approval](/askx/policy/).
 

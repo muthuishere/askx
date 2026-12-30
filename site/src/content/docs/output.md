@@ -160,7 +160,7 @@ The other fields are as above and are left out here. On stderr Askx prints the t
 askx: waiting for approval of request 39d208c413bab61a: askx session approve deploy 39d208c413bab61a, or askx session decline deploy 39d208c413bab61a [REASON]
 ```
 
-The arguments in `pending` have secrets scrubbed. See [Policy and approval](/askx/policy/) for who can answer and what is asked about.
+The arguments in `pending` have secrets scrubbed and long texts cut. When that left something out, `"partial": true` is there too, and the person looks at all of it with `askx session approve NAME ID --show` before approving. See [Policy and approval](/askx/policy/) for who can answer and what is asked about.
 
 ### `data` for `askx decide`
 

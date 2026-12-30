@@ -65,6 +65,6 @@ askx session approve build REQUEST_ID
 askx session decline build REQUEST_ID "not outside this directory"
 ```
 
-Both print what a call prints, take `--json`, and end with the exit code of the run they continue. How a run comes to stop, and what each answer does, is on [Policy and approval](/askx/policy/).
+A request that was printed with a part hidden or cut needs `--show` first. Both print what a call prints, take `--json`, and end with the exit code of the run they continue. How a run comes to stop, and what each answer does, is on [Policy and approval](/askx/policy/).
 
 Checked on 2026-12-19 with the binary built from this repository against a scripted model endpoint: a session continued on a second profile and model, each command above, and the message IDs after an edit. The replies shown are examples.

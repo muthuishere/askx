@@ -86,6 +86,8 @@ if [ "$code" -eq 7 ]; then
 fi
 ```
 
+When `.pending.partial` is `true`, a part of the request was hidden or cut (any text over 1,000 bytes is), and approving it by its ID alone is exit 6. The person adds `--show` to see all of it, which also prints the command that approves it.
+
 `askx session approve` from inside a run is exit 6, because an approval is for a person. A decline is not limited.
 
 ### Time
