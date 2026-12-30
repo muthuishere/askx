@@ -428,16 +428,52 @@ func fileNameOf(text, or string) string {
 
 const noImageProfile = "there is no default image profile. Add one in a terminal: askx profile add NAME --does image --provider PROVIDER"
 
-// answer approves or declines the request a conversation waits for and carries its run on.
-func (c *chatServer) answer(v *chatConv, requestID string, approve bool, reason string) error {
+var (
+	errAskGone   = errors.New("this conversation does not wait for that request any more")
+	errAskLong   = errors.New("this request is too long to show, so it can only be declined")
+	errAskHidden = errors.New("a part of this request is hidden because it looks like a secret: show all of it first, then approve")
+)
+
+// showAll is the request a conversation waits for with nothing hidden, for the person who decides on it.
+func (c *chatServer) showAll(v *chatConv, requestID string) (args [][2]string, seen string, err error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if t := v.rec.last(); t == nil || t.State != turnWaiting || t.Request == nil || t.Request.ID != requestID {
+		return nil, "", errAskGone
+	}
+	p, err := readPending(c.s.home, v.rec.session())
+	if err != nil {
+		return nil, "", err
+	}
+	if p == nil || p.Request.ID != requestID {
+		return nil, "", errAskGone
+	}
+	a := askViewOf(&p.Request, "")
+	if a.Cut {
+		return nil, "", errAskLong
+	}
+	return a.Args, p.seen(), nil
+}
+
+// answer approves or declines the request a conversation waits for and carries its run on. seen is what
+// showAll gave, which an approval needs when a part of the request is hidden.
+func (c *chatServer) answer(v *chatConv, requestID string, approve bool, seen, reason string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	t := v.rec.last()
 	if t == nil || t.State != turnWaiting || t.Request == nil || t.Request.ID != requestID {
-		return errors.New("this conversation does not wait for that request any more")
+		return errAskGone
 	}
-	if approve && askViewOf(t.Request, "").Cut {
-		return errors.New("this request is too long to show here, so it cannot be approved here: decline it, or use askx session approve in a terminal")
+	if approve {
+		p, err := readPending(c.s.home, v.rec.session()) // what would run, not the copy that is shown
+		switch {
+		case err != nil:
+			return err
+		case askViewOf(t.Request, "").Cut || p != nil && askViewOf(&p.Request, "").Cut:
+			return errAskLong
+		case p != nil && p.hides() && seen != p.seen():
+			return errAskHidden
+		}
 	}
 	if approve && t.expired(time.Now()) {
 		return errors.New("this request has expired and can only be declined: nothing was run. Ask again to get a new one")
@@ -788,7 +824,7 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 	t.Priced = t.Priced || res.USDSource != SourceNone && res.USDSource != ""
 	t.Ms += res.DurationMs
 
-	t.Request, t.Expires, t.Error, t.AskHint = nil, "", "", false
+	t.Request, t.Expires, t.Hidden, t.Error, t.AskHint = nil, "", false, "", false
 	switch {
 	case res.ExitCode == ExitOK:
 		t.State = turnDone
@@ -818,7 +854,7 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 		t.State, t.Request = turnWaiting, pend.whole()
 	}
 	if pend != nil && t.State == turnWaiting {
-		t.Request, t.Expires = pend.whole(), pend.ExpiresAt
+		t.Request, t.Expires, t.Hidden = pend.whole(), pend.ExpiresAt, pend.hides()
 	}
 	if t.State == turnDenied {
 		if tg, err := c.s.chatTargetFor(t.Kind, t.By); err == nil {

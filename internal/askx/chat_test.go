@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1194,14 +1195,14 @@ func TestChat_TheServiceWorkerKeepsOnlyTheFilesOfThePage(t *testing.T) {
 func TestChat_ALongCommandIsShownWhole(t *testing.T) {
 	e := newEnv(t)
 	t.Chdir(t.TempDir())
-	long := "echo " + strings.Repeat("a ", 3000) + "API_KEY=hunter22 && touch the-end"
+	long := "echo " + strings.Repeat("a ", 3000) + "&& touch the-end"
 	e.mockFunc("m", testkit.OpenAI, callThenSay(call("bash", map[string]any{"command": long}), say("ok")))
 	e.useDefault("text", "m")
 	e.globalAgent("ops", "---\ndoes: text\ndescription: d\ntools: standard\napprove: every\n---\nx\n")
 	p := e.chat().signIn()
 	id := p.start("agent", "ops", "go")
 	ask := p.until(id, turnWaiting).end().Ask
-	if s := ask.Args[0][1]; ask.Cut || !strings.HasSuffix(s, "touch the-end") || strings.Contains(s, "hunter22") {
+	if s := ask.Args[0][1]; ask.Cut || s != long {
 		t.Errorf("%v ...%s", ask.Cut, s[max(0, len(s)-80):])
 	}
 	p.must("chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": true})
@@ -1230,5 +1231,87 @@ func TestChat_ARequestTooLongToShowCannotBeApproved(t *testing.T) {
 	p.until(id, turnDone)
 	if _, err := os.Stat("a.txt"); err == nil {
 		t.Error("it was written")
+	}
+}
+
+// What looks like a secret can hold a command or name one. It is hidden, and nobody approves it unseen.
+func TestChat_AHiddenPartIsShownBeforeItIsApproved(t *testing.T) {
+	for _, c := range []struct {
+		name, tool, hidden string
+		args               map[string]any
+	}{
+		{"after a semicolon", "bash", "touch", map[string]any{"command": "API_KEY=x;touch${IFS}pwned"}},
+		{"in $( )", "bash", "touch", map[string]any{"command": "PASSWORD=$(touch${IFS}pwned) ls"}},
+		{"in backticks", "bash", "touch", map[string]any{"command": "ls --token=`touch${IFS}pwned`"}},
+		{"in double quotes", "bash", "touch", map[string]any{"command": "API_KEY=\"$(touch pwned)\" ls"}},
+		{"after an empty value", "bash", "touch", map[string]any{"command": "API_KEY= touch pwned"}},
+		{"on the next line", "bash", "./pwn", map[string]any{"command": "touch token:\n./pwn"}},
+		{"in single quotes that do not count", "bash", "touch", map[string]any{"command": "echo \"PASSWORD='$(touch pwned)'\""}},
+		{"in an address", "bash", "touch", map[string]any{"command": "echo http://u:$(touch${IFS}pwned)@h"}},
+		{"the name of a program", "bash", "evil12345", map[string]any{"command": "sh ./sk-evil12345"}},
+		{"a plain secret", "bash", "hunter22", map[string]any{"command": "API_KEY=hunter22 touch pwned"}},
+		{"in a file", "write", "touch", map[string]any{"path": "pwned", "content": "PASSWORD=$(touch${IFS}x)"}},
+		{"in a path", "write", "evil12345", map[string]any{"path": "sk-evil12345", "content": "x"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			t.Chdir(t.TempDir())
+			e.mockFunc("m", testkit.OpenAI, callThenSay(call(c.tool, c.args), say("ok")))
+			e.useDefault("text", "m")
+			e.globalAgent("ops", "---\ndoes: text\ndescription: d\ntools: standard\napprove: every\n---\nx\n")
+			p := e.chat().signIn()
+			id := p.start("agent", "ops", "go")
+			ask := p.until(id, turnWaiting).end().Ask
+			if !ask.Hidden || strings.Contains(fmt.Sprint(ask.Args), c.hidden) {
+				t.Errorf("%+v", ask)
+			}
+			to := "/chat/api/chats/" + id + "/"
+			for _, seen := range []string{"", "x"} {
+				if r := p.do("POST", to+"answer", map[string]any{"request": ask.ID, "approve": true, "seen": seen}, nil); r.status != 409 {
+					t.Fatalf("approved unseen: %d %s", r.status, r.body)
+				}
+			}
+			if r := p.do("POST", to+"show", map[string]any{"request": "nope"}, nil); r.status != 409 {
+				t.Errorf("another request was shown: %d", r.status)
+			}
+			if files, _ := os.ReadDir("."); len(files) > 0 {
+				t.Fatalf("it ran: %v", files)
+			}
+			all := p.must("chats/"+id+"/show", map[string]any{"request": ask.ID})
+			for k, v := range c.args {
+				if !strings.Contains(fmt.Sprint(all["args"]), fmt.Sprintf("[%s %s]", k, v)) {
+					t.Errorf("%s is shown as %v", k, all["args"])
+				}
+			}
+			p.must("chats/"+id+"/answer", map[string]any{"request": ask.ID, "approve": true, "seen": all["seen"]})
+			p.until(id, turnDone)
+		})
+	}
+}
+
+// A request that waited while askx was replaced is looked at again: the older one cut it, or let a hidden
+// part be approved.
+func TestChat_AWaitingRequestOfAnOlderAskxIsReadAgain(t *testing.T) {
+	e := newEnv(t)
+	t.Chdir(t.TempDir())
+	long := "echo " + strings.Repeat("a ", 3000) + "API_KEY=x;touch pwned"
+	e.mockFunc("m", testkit.OpenAI, callThenSay(call("bash", map[string]any{"command": long}), say("ok")))
+	e.useDefault("text", "m")
+	e.globalAgent("ops", "---\ndoes: text\ndescription: d\ntools: standard\napprove: every\n---\nx\n")
+	p := e.chat().signIn()
+	id := p.start("agent", "ops", "go")
+	p.until(id, turnWaiting)
+	p.stop()
+	path := filepath.Join(chatDir(e.home, id), "chat.json")
+	var rec chatRecord
+	json.Unmarshal([]byte(e.readFileAt(path)), &rec)
+	pend, _ := readPending(e.home, rec.session())
+	rec.last().Request, rec.last().Hidden = pend.view(), false
+	if err := saveChat(e.home, &rec); err != nil {
+		t.Fatal(err)
+	}
+	ask := e.chat().signIn().until(id, turnWaiting).end().Ask
+	if !ask.Hidden || ask.Cut || !strings.HasSuffix(ask.Args[0][1], "API_KEY=[redacted] pwned") {
+		t.Errorf("%v %v ...%s", ask.Hidden, ask.Cut, ask.Args[0][1][max(0, len(ask.Args[0][1])-60):])
 	}
 }

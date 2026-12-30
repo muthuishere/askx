@@ -1586,8 +1586,11 @@ serves no page, and it is read when the server starts. Without the page nothing 
   `files_unsure` is left where it is and served from there while it has not changed. A file that
   looks like it holds a secret has no preview. At most 40 files of a run are shown.
 - **Approval.** With `approve: ask` a run waits as in section 9 and the page shows the tool and its
-  arguments, whole, with obvious secrets hidden; an answer runs that one call. An expired request, or one
-  with an argument over 100,000 characters, can only be declined there (409). The page cannot change
+  arguments, whole, with obvious secrets hidden; an answer runs that one call. What looks like a secret can
+  hold a command, so a request with a hidden part is approved only after it was shown:
+  `POST …/{id}/show` with `{request}` returns the arguments as they are and `seen`, which the approval
+  brings along; without it the answer is 409. An expired request, or one with an argument over 100,000
+  characters, can only be declined (409). The page cannot change
   the approval mode.
 - **Records.** `$ASKX_HOME/chats/ID/chat.json` (0600), with the files made; the memory is the askx
   session `chat-ID`. `POST …/{id}/delete` deletes both, the session's

@@ -166,25 +166,31 @@ function meta(t) {
 const money = n => n >= 0.01 || n === 0 ? n.toFixed(2) : n.toPrecision(2);
 const took = ms => ms < 1000 ? 'under 1 s' : ms < 60000 ? Math.round(ms / 1000) + ' s' : Math.floor(ms / 60000) + ' min ' + Math.round(ms % 60000 / 1000) + ' s';
 
+let shown = null; // the request whose hidden part the person has had shown: {id, args, seen}
 function askBox(t) {
-  const a = t.ask, out = /outside working directory/.test(a.reason), why = el('input', {placeholder: 'The agent will see this', maxlength: '1000'});
+  const a = t.ask, all = a.hidden && shown && shown.id === a.id ? shown : null, shut = a.hidden && !all, out = /outside working directory/.test(a.reason), why = el('input', {placeholder: 'The agent will see this', maxlength: '1000'});
   const box = el('section', {class: 'box ask', 'aria-label': 'Approval needed'},
     el('h3', {}, t.by + ' needs your approval'),
     t.error ? el('p', {}, 'The run did not get past your last answer: ' + t.error + ' You can answer again. A step that already ran is not run twice.') : null,
     el('p', {}, out ? 'It wants to use a file outside the folder it works in.' : a.reason ? 'Why it is asking: ' + a.reason + '.' : 'It wants to do something that needs your approval.'),
-    el('dl', {}, el('dt', {}, 'Tool'), el('dd', {}, el('code', {}, a.tool)), a.args.map(([k, v]) => [el('dt', {}, k), el('dd', {class: 'arg', tabindex: '0'}, v)]),
+    el('dl', {}, el('dt', {}, 'Tool'), el('dd', {}, el('code', {}, a.tool)), (all || a).args.map(([k, v]) => [el('dt', {}, k), el('dd', {class: 'arg', tabindex: '0'}, v)]),
       a.expires ? [el('dt', {}, 'Expires'), el('dd', {'data-exp': a.expires}, '')] : null));
-  if (a.cut) box.append(el('p', {}, 'It is too long to show here, so it cannot be approved here.'));
+  if (a.cut) box.append(el('p', {}, 'It is too long to show, so it can only be declined.'));
+  else if (shut) box.append(el('p', {}, 'A part is hidden because it looks like a secret. To approve, look at all of it first.'));
   const label = el('label', {hidden: true}, 'Reason (optional)', why);
   const err = el('p', {class: 'err', role: 'alert', hidden: true});
   const answer = async yes => {
     for (const b of box.querySelectorAll('button')) b.disabled = true;
     err.hidden = true;
-    try { await api('chats/' + S.id + '/answer', {request: a.id, approve: yes, reason: yes ? '' : why.value.trim()}) }
+    try { await api('chats/' + S.id + '/answer', {request: a.id, approve: yes, seen: all ? all.seen : '', reason: yes ? '' : why.value.trim()}) }
     catch (f) { err.textContent = f.message; err.hidden = false; for (const b of box.querySelectorAll('button')) b.disabled = false; expiry() }
   };
+  const show = async () => {
+    try { shown = {id: a.id, ...await api('chats/' + S.id + '/show', {request: a.id})}; const next = askBox(t); box.replaceWith(next); expiry(); next.querySelector('.arg').focus() }
+    catch (f) { err.textContent = f.message; err.hidden = false }
+  };
   const no = el('button', {class: 'btn', type: 'button', onclick: () => { if (label.hidden) { label.hidden = false; no.textContent = 'Send decline'; why.focus() } else answer(false) }}, 'Decline');
-  box.append(label, err, el('div', {class: 'acts'}, a.cut ? null : el('button', {class: 'btn main-a yes', type: 'button', onclick: () => answer(true)}, 'Approve'), no));
+  box.append(label, err, el('div', {class: 'acts'}, a.cut ? null : shut ? el('button', {class: 'btn main-a', type: 'button', onclick: show}, 'Show all of it') : el('button', {class: 'btn main-a yes', type: 'button', onclick: () => answer(true)}, 'Approve'), no));
   return box;
 }
 function expiry() {

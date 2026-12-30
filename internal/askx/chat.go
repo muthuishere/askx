@@ -404,6 +404,7 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Request string `json:"request"`
 			Approve *bool  `json:"approve"`
+			Seen    string `json:"seen"` // from show, for a request with a hidden part
 			Reason  string `json:"reason"`
 		}
 		if !c.read(w, r, &req) {
@@ -412,7 +413,20 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 		if req.Approve == nil {
 			err = errors.New("say approve: true or false")
 		} else {
-			err = c.answer(v, req.Request, *req.Approve, firstLine(strings.TrimSpace(req.Reason), 1000))
+			err = c.answer(v, req.Request, *req.Approve, req.Seen, firstLine(strings.TrimSpace(req.Reason), 1000))
+		}
+	case "show":
+		var req struct {
+			Request string `json:"request"`
+		}
+		if !c.read(w, r, &req) {
+			return
+		}
+		var args [][2]string
+		var seen string
+		if args, seen, err = c.showAll(v, req.Request); err == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "args": args, "seen": seen})
+			return
 		}
 	case "branch":
 		var req struct {
@@ -697,7 +711,8 @@ type askView struct {
 	Reason  string      `json:"reason"`
 	Args    [][2]string `json:"args"`
 	Expires string      `json:"expires"`
-	Cut     bool        `json:"cut,omitempty"` // not all of it is shown, so it cannot be approved here
+	Cut     bool        `json:"cut,omitempty"`    // not all of it is shown, so it cannot be approved here
+	Hidden  bool        `json:"hidden,omitempty"` // a part looks like a secret: it has to be shown first
 }
 
 type councilView struct {
@@ -760,6 +775,7 @@ func (t *chatTurn) view(h, id string) turnView {
 	}
 	if t.State == turnWaiting && t.Request != nil {
 		o.Ask = askViewOf(t.Request, t.Expires)
+		o.Ask.Hidden = t.Hidden
 	}
 	return o
 }
