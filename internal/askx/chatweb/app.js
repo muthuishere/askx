@@ -660,7 +660,7 @@ function agentForm(box, s, a, fresh) {
   const desc = el('input', {id: 'fd', value: a.description, maxlength: '200', placeholder: 'Left empty: the first line above'}), tools = el('input', {type: 'checkbox', id: 'ft', checked: a.tools}), how = el('p', {class: 'how'});
   const prof = el('select', {id: 'fp'}, el('option', {value: ''}, 'Default' + (std ? ' (' + std.name + ')' : '')), ps.map(p => el('option', {value: p.name, selected: p.name === a.profile}, p.name + (p.runs ? ' · ' + p.runs.name : ''))));
   const makes = el('select', {id: 'fm'}, [['', 'An answer'], ['image', 'Images, with a tool it runs'], ['video', 'Videos, with a tool it runs']].map(([v, l]) => el('option', {value: v, selected: v === (a.makes || '')}, l)));
-  const say = () => { const p = ps.find(x => x.name === prof.value) || std, on = tools.checked || !text; const asks = p && on && text && !p.own && (a.approve || (a.when || []).length); how.textContent = asks ? 'Asks before every change' : p ? on ? p.label : p.label_none : ''; how.classList.toggle('warn', !!p && !asks && (on ? p.warn : p.warn_none)) };
+  const say = () => { const p = ps.find(x => x.name === prof.value) || std, on = tools.checked || !text; const asks = p && on && text && !p.own && (a.approve || (a.when || []).length || (a.steps || []).length); how.textContent = asks ? 'Asks before every change' : p ? on ? p.label : p.label_none : ''; how.classList.toggle('warn', !!p && !asks && (on ? p.warn : p.warn_none)) };
   prof.onchange = tools.onchange = say; say();
   const err = el('p', {class: 'err', role: 'alert', hidden: true}), save = el('button', {class: 'btn main-a'}, fresh ? 'Create and try it' : 'Save');
   const fail = f => { err.textContent = f.message; err.hidden = false; save.disabled = false };

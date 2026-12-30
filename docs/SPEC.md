@@ -1194,7 +1194,7 @@ Markdown with YAML frontmatter. The name is the file name (`[a-z0-9][a-z0-9_-]*`
 | `makes` | `image`, `video` | optional; text only: what the tool that the agent runs makes. The chat page words a rewrite for it |
 | `approve` | `every` | optional; ask before every change. No other value: an agent may only tighten |
 | `when` | event, or a list | optional; global text agents only; starts it under `serve --chat` (16.12), and implies `approve: every` |
-| `steps` | list of strings | optional; global text agents without `ask` only; at most 10 messages for a run that `when` or the page starts (16.12) |
+| `steps` | list of strings | optional; global text agents without `ask` only; at most 10 messages for a run that `when` or the page starts (16.12); implies `approve: every` |
 
 Any other key is an error. A project agent that sets a key outside this table, or names a
 profile that does not exist in `askx.yaml`, fails with exit 3. The body is the system prompt.

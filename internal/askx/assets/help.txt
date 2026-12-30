@@ -165,7 +165,7 @@ AGENTS
   the call (exit 3); a broken project agent never falls back to the global one of that name.
   askx agent list shows every file found and which one wins. agent add NAME takes --does
   --description --profile --model --tools --schema (file or JSON) --budget (repeatable) --ask
-  --rounds --body (- reads stdin) --approve --when --makes and writes a global agent. Five come
+  --rounds --body (- reads stdin) --approve --when --step --makes and writes a global agent. Five come
   ready-made and need only their name: askx agent add review | debug | plan | council | askx-ops. Each is a file you can edit. Remove a project agent by deleting its file.
   agent export [--dir D] and install write askx-NAME definitions for Claude Code, Codex and
   OpenCode that run askx @NAME. Without --dir they go to each installed host and cover the
@@ -186,7 +186,7 @@ SCHEDULED AGENTS
     idle 10m   wake
   steps: is a list of at most 10 messages, sent one after another in the same conversation, so each step
   sees what came before. A step that fails, or a request you decline, ends the run. budget: is for all
-  steps together. Without steps: the agent follows its instructions alone. askx @NAME ignores steps.
+  steps together. steps: brings approve: every too. Without steps: the agent follows its instructions alone. askx @NAME ignores steps.
     askx agent add tidy --does text --description "Tidies up" --when "weekdays 09:00" --step "Check the disk" --step "Report"
   The page has all of it under Scheduled agents: make one, run it now, pause it, see its last 20 runs.
   It is off until askx config set chat.events true, or the switch on that page. Each start opens a

@@ -152,7 +152,7 @@ function scheduleForm(box, d, s, name) {
   }}, fresh && others.length ? field('fa', 'Which agent?', which, 'A new one, or one you have, now with a start.') : null, mine,
     field('fw', 'When does it start?', el('div', {class: 'two'}, kind, time, len, mem), [other, hint]),
     el('div', {class: 'fld'}, el('b', {}, 'Steps, in order'), list, el('p', {class: 'note1'}, 'Each step sees what came before. If one fails or you decline something, the rest are not run.' + (fresh ? '' : ' Leave them empty and it follows its instructions alone.'))),
-    el('p', {class: 'note1'}, 'With a start, it asks before every change.'), err, el('div', {class: 'acts'}, save, plain('Cancel', () => go('schedule')), drop)));
+    el('p', {class: 'note1'}, 'It asks before every change.'), err, el('div', {class: 'acts'}, save, plain('Cancel', () => go('schedule')), drop)));
 }
 // an agent as the server takes it back, with nothing changed
 const asIs = a => ({name: a.name, description: a.description, body: a.body, profile: a.profile, tools: a.tools});

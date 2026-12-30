@@ -456,6 +456,20 @@ func TestSchedule_TheFormWritesTheAgentFile(t *testing.T) {
 	}
 }
 
+func TestSchedule_StepsWithoutAStartAskToo(t *testing.T) {
+	e := newEnv(t)
+	t.Chdir(t.TempDir())
+	e.mockFunc("m", testkit.OpenAI, callThenSay(call("write", map[string]any{"path": "a.txt", "content": "hi"}), say("ok")))
+	e.useDefault("text", "m")
+	p := e.chat().signIn()
+	p.must("settings/agent", map[string]any{"new": true, "name": "by-hand", "body": "x", "tools": true, "when": []string{}, "steps": []string{"write it"}})
+	p.must("schedule/run", map[string]any{"name": "by-hand"})
+	p.ran("by-hand", runWaiting)
+	if _, err := os.Stat("a.txt"); err == nil {
+		t.Error("it wrote without asking")
+	}
+}
+
 func TestCronNext(t *testing.T) {
 	for _, c := range [][3]string{
 		{"daily 09:00", "2026-12-30 09:00", "2026-12-31 09:00"},

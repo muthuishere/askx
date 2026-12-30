@@ -545,7 +545,7 @@ func (c *chatServer) handleSchedule(w http.ResponseWriter, _ *http.Request) {
 		}
 		if err := e.problem(cfg); err != nil {
 			v.Problem = err.Error()
-		} else if len(a.When) > 0 {
+		} else {
 			if err := c.s.canAsk(cfg, a); err != nil {
 				v.Problem = err.Error()
 			}
@@ -564,10 +564,10 @@ func (c *chatServer) handleSchedule(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "on": cfg.chatEvents(), "agents": out})
 }
 
-// canAsk says why an agent cannot be held to asking first, which one that starts by itself has to be.
+// canAsk says why an agent cannot be held to asking first, which one with a start or steps has to be.
 func (s *server) canAsk(cfg *Config, a *Agent) error {
 	if t := s.chatTarget(cfg, a, ""); t.free {
-		return fmt.Errorf("%s cannot start by itself: %s uses tools of its own, so askx cannot make it ask first. Choose another one to run on", a.Name, firstNonEmpty(profileOfAgent(cfg, a), "its profile"))
+		return fmt.Errorf("%s cannot have a start or steps: %s uses tools of its own, so askx cannot make it ask first. Choose another one to run on", a.Name, firstNonEmpty(profileOfAgent(cfg, a), "its profile"))
 	}
 	return nil
 }

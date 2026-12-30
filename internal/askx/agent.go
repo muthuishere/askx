@@ -402,9 +402,11 @@ func checkAgent(cfg *Config, a *Agent) error {
 	return nil
 }
 
-// asksEvery says that this agent asks before every change. One that starts by itself always does: nobody
-// is watching when it begins.
-func (a *Agent) asksEvery() bool { return a != nil && (a.Approve == ApproveEvery || len(a.When) > 0) }
+// asksEvery says that this agent asks before every change. One that starts by itself always does, and so
+// does one with steps: nobody is watching when a step begins.
+func (a *Agent) asksEvery() bool {
+	return a != nil && (a.Approve == ApproveEvery || len(a.When) > 0 || len(a.Steps) > 0)
+}
 
 // makes is what comes out of this agent: image, video, or "" for an answer.
 func (a *Agent) makes() string {

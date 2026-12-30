@@ -251,7 +251,7 @@ func (c *chatServer) saveAgent(req chatAgentEdit) (string, error) {
 	if err == nil {
 		err = checkAgent(cfg, parsed)
 	}
-	if err == nil && len(parsed.When) > 0 {
+	if err == nil && len(parsed.When)+len(parsed.Steps) > 0 {
 		err = c.s.canAsk(cfg, parsed)
 	}
 	if err != nil {
