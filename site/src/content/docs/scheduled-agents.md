@@ -68,7 +68,7 @@ The card has three buttons:
 
 The card goes after a minute. If you press nothing, nothing runs, and the question waits on the page for an hour (`approve_ttl`). After that the run ends as "No answer" and the agent can start again.
 
-**Allow once** is not on every card. It is missing when the command is too long for the card, when a part looks like a secret and is hidden, and when the text has something the card cannot draw as it is, such as Tamil, Hindi, Arabic or an emoji. Choose **Chat** and answer on the page, which shows all of it.
+**Allow once** is not on every card. It is missing when the command is too long for the card, when a part looks like a secret and is hidden, and when the text has something the card cannot draw as it is, such as an accented letter, Tamil, Hindi, Arabic or an emoji. Choose **Chat** and answer on the page, which shows all of it.
 
 One card shows at a time. While the screen is locked, the card waits.
 
