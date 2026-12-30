@@ -1,4 +1,4 @@
-# aos show: notifications, dialogs and HTML windows with answers
+# aos: desktop, custom, popup and HTML notifications with answers
 
 A request from Askx to aos. Nothing here is built in aos yet. The bubble was tried on macOS 26.4 and Windows 11 Pro;
 the owner liked how it looks on both (2026-12-30).
@@ -6,18 +6,24 @@ the owner liked how it looks on both (2026-12-30).
 ## Decisions
 
 1. aos owns the window. Any program or script can use it; Askx is one user.
-2. Three kinds, one set of flags: `notice` (the bubble), `dialog` (centred, can have a text field or choices), `html` (your own page).
+2. Four kinds, one set of flags:
+   - **desktop**: the system's own notification. This is today's `aos notify`, plus buttons and an answer.
+   - **notice**: aos's own bubble, in a shape you pick.
+   - **popup**: a centred dialog, with a text field or choices if wanted.
+   - **html**: your own page.
 3. Every kind returns an answer, and can also call you back.
-4. `notice` and `dialog` are drawn by aos. `html` starts the system's web engine, costs about ten times the memory, and is used only when asked for.
+4. `notice` and `popup` are drawn by aos. `html` starts the system's web engine, costs about ten times the memory, and is used only when asked for.
 5. aos never decides anything. It shows, and reports what was pressed. Permission rules stay in the caller.
 
 ## Command line
 
 ```
-aos show notice "askx-ops wants to run this" --code "docker image prune --force" \
-  --button chat=Chat --button block=Block --button allow="Allow once" --needs-all allow --timeout 60
+aos notify "Build finished" --button open=Open --on open="./open.sh"      # desktop
 
-aos show dialog "Name this release" --input name --button cancel=Cancel --button ok=Save
+aos show notice "askx-ops wants to run this" --code "docker image prune --force" \
+  --button chat=Chat --button block=Block --button allow="Allow once" --needs-all allow --shape speech --timeout 60
+
+aos show popup "Name this release" --input name --button cancel=Cancel --button ok=Save
 aos show html card.html --width 400 --height 220
 ```
 
@@ -29,9 +35,27 @@ It waits, then prints the button's id, or `timeout` or `closed`. With `--json`:
 |---|---|
 | `--button ID=TEXT` | up to 4; `--default ID` draws it filled |
 | `--needs-all ID` | hide this button when the text cannot be shown whole; keep it off for the first second |
+| `--shape` | `speech`, `cloud`, `pebble`, `leaf`, `orbit`, `capsule`, or `svg:FILE` for your own outline |
 | `--position` | a corner or the centre; default top right on Mac, bottom right on Windows |
 | `--badge`, `--color`, `--font`, `--theme auto/light/dark` | the look; same names as `aos draw bubble` where they exist |
 | `--timeout N` | closes itself with `timeout`; it never counts as a yes |
+
+## Shapes
+
+The owner does not want rectangles, and no box around the command either. The window is see-through pixel by pixel, so any
+outline works, and clicks outside the outline go to whatever is behind it. Six drawn options: `shapes.png` (source `shapes.html`).
+These are drawings; only the first rounded bubble has run as a real window. Default: the owner's pick, `speech` suggested.
+A shape grows with its text. When it reaches its largest size, the `--needs-all` rule applies.
+
+## Desktop notifications
+
+They depend on the system more than the other kinds:
+- **Mac:** needs an app bundle and a permission. A trial with free (ad-hoc) signing posted one from a home folder, but no button press was ever proven.
+  Published docs say several buttons are tucked behind a hover menu.
+- **Windows:** published docs allow up to five buttons and need a registered app name. Not tried.
+- **Linux:** `notify-send --action`, where the desktop supports it. Not tried.
+- `aos notify` without buttons must keep working exactly as it does now.
+- Text can be cut by the system and aos cannot tell, so `--needs-all` buttons are refused here.
 
 ## Callbacks
 
@@ -42,7 +66,7 @@ It waits, then prints the button's id, or `timeout` or `closed`. With `--json`:
 
 ```go
 a, err := show.Ask(ctx, show.Notice{Title: t, Code: c, Buttons: b})       // waits
-h, err := show.Open(ctx, show.Notice{..., On: func(a show.Answer) { }})    // returns at once
+h, err := show.Open(ctx, show.Notice{..., On: func(a show.Answer) { }})    // returns at once; also Desktop, Popup, HTML
 h.Update(...); h.Close()
 ```
 
