@@ -6,6 +6,9 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 
 ## Unreleased
 
+**Fixed**
+- An approval on the chat page shows the whole command. A command over 1,000 characters was cut, and could still be approved. One that is too long to show can only be declined.
+
 ## 0.7.3 - 2026-12-30
 
 A chat page for your agents, early and off by default.

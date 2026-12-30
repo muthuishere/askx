@@ -154,13 +154,20 @@ func (p *pendingFile) expired(now time.Time) bool {
 // the real ones.
 func (p *pendingFile) view() *PendingRequest {
 	v := p.Request
-	v.Data = viewData(v.Data)
+	v.Data = viewData(v.Data, redactCommand)
 	return &v
 }
 
-// viewData copies a request's data with the arguments of the call scrubbed of obvious secrets
-// and cut, so a request can be printed, streamed or handed to a callback.
-func viewData(data map[string]any) map[string]any {
+// whole is the request for a person who decides on it: secrets are hidden and nothing is cut.
+func (p *pendingFile) whole() *PendingRequest {
+	v := p.Request
+	v.Data = viewData(v.Data, hideSecrets)
+	return &v
+}
+
+// viewData copies a request's data with each text among the arguments of the call passed through
+// show, so a request can be printed, streamed or handed to a callback.
+func viewData(data map[string]any, show func(string) string) map[string]any {
 	if data == nil {
 		return nil
 	}
@@ -172,7 +179,7 @@ func viewData(data map[string]any) map[string]any {
 		cp := make(map[string]any, len(args))
 		for k, v := range args {
 			if s, ok := v.(string); ok {
-				cp[k] = redactCommand(s)
+				cp[k] = show(s)
 				continue
 			}
 			cp[k] = v
@@ -184,7 +191,7 @@ func viewData(data map[string]any) map[string]any {
 
 // requestView is the request as it leaves the process, from a ToolNexus request.
 func requestView(req tn.Request) *PendingRequest {
-	return &PendingRequest{ID: req.ID, Kind: req.Kind, Prompt: req.Prompt, Data: viewData(req.Data)}
+	return &PendingRequest{ID: req.ID, Kind: req.Kind, Prompt: req.Prompt, Data: viewData(req.Data, redactCommand)}
 }
 
 // askedCall is a tool call the policy asked about: the request raised for it and, once it is
