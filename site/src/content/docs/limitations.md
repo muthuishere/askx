@@ -16,7 +16,7 @@ This page lists what Askx does not do and where its checks stop. Each item is st
 - **A tool that asks for input is not answered, apart from approvals.** Askx answers only the approval requests it raises itself. MCP elicitation is not built: a call in which a tool asks for anything else ends with exit 1 and the error `a tool asked for input (KIND): askx answers only the approvals it raises`.
 - **No command writes a project agent.** `askx agent add` and `askx agent remove` write and delete global agents. A project agent is a file in the repository: create it, or delete it, yourself.
 - **No setting for reasoning effort or sampling.** The keys of a profile are the ones in the [reference](/askx/reference/#a-profile), and none sets them.
-- **No interactive chat.** Each call is one question and one result. `--session` carries a conversation from one call to the next.
+- **No chat in the terminal.** Each call is one question and one result, and `--session` carries a conversation from one call to the next. To talk, open the [chat page](/askx/serve/#chat-page).
 
 ## Safety
 

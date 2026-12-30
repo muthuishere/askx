@@ -35,6 +35,8 @@ Save it as `~/.config/askx/agents/reviewer.md`. The file name is the agent's nam
 | `model` | no | Replaces the profile's model, but only while the agent runs on its own profile. With `-p` naming another profile, it is dropped. |
 | `tools` | no | Text agents only: `standard`, `none`, `freehand`, `code`, or `own` with a `cli` profile. |
 | `ask`, `rounds` | no | Text agents only: profiles and `@agents` that answer first, and how often. See [Ask several models](/askx/council/). |
+| `approve` | no | Text agents only. `every` asks before each change, inside the folder too: each write, each MCP tool, and each command that does more than show something. It can only make things stricter. |
+| `makes` | no | Text agents only. `image` or `video`: what the tool it runs makes, so the [chat page](/askx/serve/#chat-page) can word a prompt for it. |
 | `schema` | no | Text and decision agents. A JSON Schema, written inline or as a path relative to the agent file. See [Structured output](/askx/structured-output/). |
 | `budget` | no | `{tokens, usd}`. May lower the budget of a run, never raise it. |
 
@@ -45,16 +47,17 @@ Save it as `~/.config/askx/agents/reviewer.md`. The file name is the agent's nam
 
 ## Ready-made agents
 
-Four come with Askx. Add one by its name:
+Five come with Askx. Add one by its name:
 
 ```bash
 askx agent add review     # real defects in a diff or a file, worst first
 askx agent add debug      # the likely cause of a failure, and the next check to run
 askx agent add plan       # a goal into a short, ordered plan
 askx agent add council    # several models answer, debate and settle on one recommendation
+askx agent add askx-ops   # looks after your computer: what uses memory, what is slow
 ```
 
-Each becomes a file in `~/.config/askx/agents/` that you can read and change; the flags of `agent add` replace what is in it. They have no tools: they work from the text and files you give them. They also go to the coding agents that `askx init` set up, and `askx serve` offers them [over MCP](/askx/serve/#mcp) as `askx_review`, `askx_debug`, `askx_plan` and `askx_council`.
+Each becomes a file in `~/.config/askx/agents/` that you can read and change; the flags of `agent add` replace what is in it. The first four have no tools: they work from the text and files you give them. `askx-ops` runs commands and asks before every change, so it is best used on the [chat page](/askx/serve/#chat-page), and it is not copied into your coding agents. `askx init` adds it. The others also go to the coding agents that `askx init` set up, and `askx serve` offers them [over MCP](/askx/serve/#mcp) as `askx_review`, `askx_debug`, `askx_plan` and `askx_council`.
 
 ## Call an agent
 
@@ -93,7 +96,7 @@ askx agent remove ci-judge
 |---|---|
 | `agent list` | One row per agent file found: `name`, `does`, `description`, `profile` (the one it will use), `source` (`project` or `global`), `path`, `active` and, for a file that is not valid, `error`. It prints every row and exits 3 if any file is not valid. |
 | `agent show NAME` | The agent that wins, with `model`, `tools`, `schema`, `budget`, `body` and `shadows` as well. |
-| `agent add NAME` | Writes `$ASKX_HOME/agents/NAME.md`. Flags: `--does` and `--description` (both required, except for a [ready-made agent](#ready-made-agents)), `--ask`, `--rounds`, `--profile`, `--model`, `--tools`, `--schema` (JSON or a file; the agent keeps its own copy), `--budget` (repeatable: tokens, or USD with a leading `$`) and `--body TEXT` (`-` reads the text from stdin). It checks the agent as a load would before it writes, and refuses a name that exists (exit 3). |
+| `agent add NAME` | Writes `$ASKX_HOME/agents/NAME.md`. Flags: `--does` and `--description` (both required, except for a [ready-made agent](#ready-made-agents)), `--ask`, `--rounds`, `--profile`, `--model`, `--tools`, `--schema` (JSON or a file; the agent keeps its own copy), `--budget` (repeatable: tokens, or USD with a leading `$`), `--approve`, `--makes` and `--body TEXT` (`-` reads the text from stdin). It checks the agent as a load would before it writes, and refuses a name that exists (exit 3). |
 | `agent remove NAME` | Deletes a global agent. For a project agent it says so and exits 3: delete the file in the repository. |
 | `agent export [--dir D]` | Writes a definition of each agent for other coding agents: [Agents in other tools](/askx/agents-export/). |
 

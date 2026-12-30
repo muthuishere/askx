@@ -33,7 +33,7 @@ They work together. An Askx agent appears in your tool as one of its own subagen
 | | Askx | Pi | llm | AIChat |
 |---|---|---|---|---|
 | Made for | being called: by an agent, a script or a program | working in a terminal with a coding agent | asking models from the command line and Python | chatting, and running commands, from the command line |
-| Interactive chat | no | yes, a full terminal interface | yes, `llm chat` | yes, a REPL |
+| Interactive chat | in the browser, off by default | yes, a full terminal interface | yes, `llm chat` | yes, a REPL |
 | Named agents | markdown files | left out on purpose; packages add them | a saved prompt with its model, schema and tools | instructions, tools and documents together |
 | Can use another agent's CLI as the model | yes: Claude, Codex, Gemini, Copilot, Devin, OpenCode | not described | not described | not described |
 | Input besides text | images and PDFs; decisions also take audio and video | images | images, audio and video, when the model takes them | images and other files |
@@ -49,7 +49,7 @@ They work together. An Askx agent appears in your tool as one of its own subagen
 
 ## What Askx does not do
 
-- There is no chat and no screen to watch.
+- There is no chat in the terminal. A [chat page](/askx/serve/#chat-page) for the browser is new and off by default.
 - An agent sees only what it is given: the prompt, and the files named with `-f`. It does not see the conversation of the tool that called it.
 - It is not a sandbox. The policy stops accidents; untrusted work needs a container.
 - When an Askx agent runs on another agent's CLI, that CLI's own steps are not seen, and its tokens are an estimate.
