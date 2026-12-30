@@ -1,6 +1,6 @@
 # Scheduled Agents
 
-Status: approved by the owner on 2026-12-30 with the recommended answers below. Built on this branch, not released: the state file, `steps:`, the page. Not built: the desktop card, which waits for the aos release, and ending a run after an unanswered hour, which follows the fix for expired questions in 0.7.3. Mock: `scheduled-agents-mock.html` (open it in a browser and click).
+Status: approved by the owner on 2026-12-30 with the recommended answers below. Built on this branch, not released: the state file, `steps:`, the page. A question nobody answers within the hour ends its run as "No answer". Not built: the desktop card, which waits for the aos release. Mock: `scheduled-agents-mock.html` (open it in a browser and click).
 
 ## Decisions
 

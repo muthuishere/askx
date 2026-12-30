@@ -307,7 +307,7 @@ function drawList() {
   if (!rows.length) { box.append(el('p', {class: 'none'}, q ? 'No conversation matches “' + S.q + '”.' : 'Your conversations will appear here.')); return }
   for (const [name, x] of [['Today', rows.filter(r => new Date(r.updated).toDateString() === today)], ['Earlier', rows.filter(r => new Date(r.updated).toDateString() !== today)]]) {
     if (x.length) box.append(el('h2', {}, name), ...x.map(c => {
-      const s = NAMES[c.state] || c.run === 'blocked' && RUNS.blocked;
+      const s = c.run === 'unanswered' && c.state === 'waiting' ? RUNS.unanswered : NAMES[c.state] || c.run === 'blocked' && RUNS.blocked;
       return el('button', {class: 'row', type: 'button', 'data-id': c.id, title: c.event ? 'Began by itself' : null, 'aria-current': String(c.id === S.id), onclick: () => go(c.id)},
         el('span', {class: 't'}, c.title), el('span', {class: 'w'}, when(c.updated)), el('span', {class: 'a by'}, named(c.runs, c.agent)), s ? el('span', {class: 'st ' + s[0]}, s[1]) : el('span'));
     }));
