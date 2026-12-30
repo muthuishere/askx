@@ -3,6 +3,11 @@
 A request from Askx to aos. Nothing here is built in aos yet. The bubble was tried on macOS 26.4 and Windows 11 Pro;
 the owner liked how it looks on both (2026-12-30).
 
+> **Outcome (2026-12-30).** aos built the first part, `aos show notice` and the Go package `show`, on its branch `show-notice` (aos issue 165, ADR 0011).
+> The owner tried it, rejected the round shapes and chose a **card**: title, text, command in its own box, pill buttons, light and dark.
+> Where this page and ADR 0011 differ, ADR 0011 is right. The shape sections and pictures here are kept as history.
+> Opened from a full copy of Askx on a Mac it worked without cgo; its process took 36 MB while showing, against 14 MB for the tiny native trial.
+
 ## Decisions
 
 1. aos owns the window. Any program or script can use it; Askx is one user.
