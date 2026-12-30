@@ -43,7 +43,7 @@ $ askx eval triage --save
 
 $ askx eval triage
 12 cases x 3 runs = 36 calls and 3 for the judge. Limit: 1m tokens. Last time: 48k.
-At most 120 calls more if every case changes.
+At most 130 more calls, judge included, if every case changes.
 Changed since the baseline: the agent's instructions
 2 cases came out differently. Asking each 10 more times to be sure: 20 calls.
 
