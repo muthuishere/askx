@@ -1,11 +1,11 @@
 ---
 title: Tools and MCP
-description: The four --tools modes and what each gives the model, the profile's MCP servers and skills, and the Askx skill.
+description: The --tools modes and what each gives the model, the profile's MCP servers and skills, and the Askx skill.
 ---
 
 `--tools` sets what the model can use while it works on a call. The tools are Askx's own: Askx runs them, so the [policy](/askx/policy/), the [budget](/askx/budget/) and the [audit record](/askx/audit/) cover each call, whichever provider answers.
 
-## The four modes
+## The modes
 
 ```bash
 askx "list the TODO comments under src"                  # standard, the default
@@ -28,7 +28,7 @@ askx --tools code "count the lines in every .go file"
 - A `standard` or `code` call may also be offered `generate_image` and `generate_video`: see [Images and video](/askx/media/). A `freehand` call is not, and a profile's `mcp` and `skills` are not loaded under it.
 - ToolNexus's `question` builtin is not offered: a headless call has nobody to answer it, and Askx answers only the approval requests it raises itself.
 
-Every mode goes through the same policy. In `code` mode each `ops.NAME` call is checked as a call of its own, the deny list included. A call made inside a script cannot be paused, so under `--approve ask` it is denied rather than asked about ([Policy and approval](/askx/policy/)).
+`own` is the exception to all of this: see [A CLI with its own tools](#a-cli-with-its-own-tools). Every other mode goes through the same policy. In `code` mode each `ops.NAME` call is checked as a call of its own, the deny list included. A call made inside a script cannot be paused, so under `--approve ask` it is denied rather than asked about ([Policy and approval](/askx/policy/)).
 
 ## Where the mode is set
 
@@ -39,7 +39,7 @@ Every mode goes through the same policy. In `code` mode each `ops.NAME` call is 
 | a profile | `tools: MODE`, or `askx profile add ... --tools MODE` (text profiles only) |
 | everything | `tools: MODE` in `askx.yaml`, or `askx config set tools MODE` |
 
-The nearest wins: **flag, then agent, then profile, then `askx.yaml`**. Anything but the four values is refused: exit 2 for the flag, exit 3 in a file.
+The nearest wins: **flag, then agent, then profile, then `askx.yaml`**. Any other value is refused: exit 2 for the flag, exit 3 in a file.
 
 ```bash
 askx agent add reviewer --does text --description "Review a diff for bugs" --tools none \
@@ -47,6 +47,26 @@ askx agent add reviewer --does text --description "Review a diff for bugs" --too
 askx @reviewer "check this diff" -f change.patch                  # runs with no tools
 askx --tools standard @reviewer "check this diff" -f change.patch # the flag wins over the agent
 ```
+
+## A CLI with its own tools
+
+Some command-line agents are worth calling for a tool of their own, such as web search. `tools: own` lets the program of a `provider: cli` profile use it:
+
+```yaml
+profiles:
+  codex-search:
+    does: text
+    provider: cli
+    tools: own
+    command: codex
+    args: [exec, --skip-git-repo-check, --ephemeral, -s, read-only, -c, 'web_search="live"', "-"]
+    timeout: 9m
+```
+
+- The program gets the instructions, the conversation and your request in plain words. What it prints is the answer.
+- It runs once. Askx does not ask again when a reply does not fit a `--schema`, because that would do the whole task again.
+- **Askx cannot refuse what the program does.** Approval, the deny list and the guard do not reach it. Limit it with its own flags, like `-s read-only` above. The [audit record](/askx/audit/) says `bypass (own tools)`.
+- It is for one profile or agent: `tools: own` for every call in `askx.yaml`, or on another provider, is exit 3.
 
 ## MCP servers and skills
 
@@ -72,7 +92,9 @@ Write the full path in `askx.yaml`: Askx does not expand `~` there, and a file t
 ```
 
 - Each tool of a server reaches the model as `SERVER_TOOL`: the tool `word_count` of the server `demo` is `demo_word_count`, and it is listed under that name in `tool_calls`.
-- `${VAR}` in `command`, `args`, `env`, `url` and `cwd` is filled from Askx's environment, so the file can hold names and no secret.
+- `${VAR}` in `command`, `args`, `env`, `url`, `cwd` and the values of `headers` is filled from Askx's environment, so the file can hold names and no secret. A variable that is not set becomes an empty string.
+- A server on the network takes `url` and `headers`: `{"mcpServers": {"web": {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${WEB_TOKEN}"}}}}`.
+- A server that does not start or does not answer is left out: the call goes on without its tools, and stderr says why. A file that is not valid is exit 3, and `askx doctor` reports it.
 - A server that Askx starts as a process is given the variables of the run (`ASKX_RUN_ID` and the rest, see [Composition](/askx/composition/)), so a server that starts Askx belongs to the run.
 
 **Skills.** Each entry of `skills` is a folder holding skills, one folder to a skill, each with a `SKILL.md` whose frontmatter gives a `name` and a `description`. The system prompt lists every skill by name and description; the model loads the text of one with the `skill` tool when a task matches.

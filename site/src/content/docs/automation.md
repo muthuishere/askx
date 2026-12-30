@@ -50,7 +50,7 @@ git diff --cached | askx decide "does this diff add a hard-coded secret?"
 
 `-f -` reads stdin as an attached file.
 
-**Close stdin when you have no input for it.** When stdin is not a terminal, Askx treats it as input and waits for it to end. A cron job, a CI step or a tool runner can hand a command a pipe that never closes, and the call then waits; after 3 seconds it says so on stderr. When stdin is a socket, as it is for a command started from Node, and the call already has a prompt or a file, Askx goes on without stdin after those 3 seconds. Give a command that has no piped input `</dev/null`:
+**Close stdin when you have no input for it.** When stdin is not a terminal, Askx treats it as input and waits for it to end. A cron job, a CI step or a tool runner can hand a command a pipe that never closes, and the call then waits; after 3 seconds it says so on stderr. When stdin is a socket, as it is for a command started from Node, and the call already has a prompt or a file, Askx goes on without stdin after those 3 seconds. If the input can take longer than that to arrive, add `-f -`: Askx then waits for it. Give a command that has no piped input `</dev/null`:
 
 ```bash
 askx "list the TODO comments under src" </dev/null

@@ -49,6 +49,6 @@ askx @teaser "a cup of coffee on a wooden table" -o teaser.mp4
 
 ## Good to know
 
-- The input is text: there is no image-to-video.
+- A clip can start with a picture, on a `fal` profile with an image-to-video model: `askx -p NAME -f start.png "it starts to snow" -o clip.mp4`. This was tested against a stand-in, not with a paid clip.
 - The file is written whole or not at all, so a call that fails leaves no half clip.
 - When a model asks for a video inside a run, it needs your approval. [Cost, approval and files](/askx/media/) has those rules, prices and every refusal.

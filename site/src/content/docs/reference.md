@@ -22,13 +22,13 @@ This page is the reference. The pages it links to explain each part. `askx help`
 | `askx profile test NAME` | checks one profile and makes one small live call. An image or video profile makes none, because a generation is paid for |
 | `askx profile models NAME` | lists the model IDs of a text profile |
 | `askx agent list`, `show NAME`, `remove NAME` | list the agent files found, show the one that wins, or delete a global agent |
-| `askx agent add NAME --does TYPE --description TEXT [flags]` | write a global agent; `review`, `debug`, `plan` and `council` need only the name |
+| `askx agent add NAME --does TYPE --description TEXT [flags]` | write a global agent; `review`, `debug`, `plan`, `council` and `askx-ops` need only the name |
 | `askx agent export [--dir D]` | write one definition for each agent into the hosts it finds, or into `D` |
 | `askx session list`, `show ID`, `delete ID` | list, show, or delete stored conversations |
 | `askx session rewind ID --turn N`, `drop ID --id N`, `branch ID NEW_ID`, `backups ID`, `restore ID` | edit a conversation; see [Sessions](/askx/sessions/) |
 | `askx session approve ID REQUEST_ID`, `decline ID REQUEST_ID [REASON]` | continue a run that stopped for an approval. See [Policy and approval](/askx/policy/) |
 | `askx audit [list \| show RUN_ID] [--json]` | the last run as a tree, the last 20 runs, or one run. See [Audit](/askx/audit/) |
-| `askx serve [--addr A] [--token-env NAME]` | HTTP and MCP on a loopback address, with a bearer token. See [Server and MCP](/askx/serve/) |
+| `askx serve [--addr A] [--token-env NAME] [--chat]` | HTTP and MCP on a loopback address, with a bearer token; `--chat` adds the chat page. See [Server and MCP](/askx/serve/) |
 | `askx uninstall` | take the Askx skill and the agents out of your coding agents. `askx init` puts them there (`ASKX_NO_HOSTS=1` stops it) |
 | `askx help [TOPIC]`, `askx version` | help, and the version |
 
@@ -47,7 +47,7 @@ Prompt text also comes from stdin when it is piped. Nothing else is a flag.
 | `-p NAME` | the profile |
 | `-f PATH` | attach a file (text, image or PDF). Repeatable. `-` is stdin |
 | `-o PATH` | write the answer, or the image or video made, to this file; stdout prints nothing. With no agent or `-p` naming the type, the extension picks image or video |
-| `--tools MODE` | `standard`, `none`, `freehand` or `code`. See [Tools and MCP](/askx/tools/) |
+| `--tools MODE` | `standard`, `none`, `freehand`, `code`, or `own` for a `cli` profile. See [Tools and MCP](/askx/tools/) |
 | `--budget N` | tokens (`200k`, `1m`), USD with a leading `$` (`$0.50`), or `none`. See [Budget and cost](/askx/budget/) |
 | `--approve MODE` | `deny`, `ask` or `bypass`. See [Policy and approval](/askx/policy/) |
 | `--session ID` | continue or start a stored conversation |
@@ -70,7 +70,7 @@ Precedence, everywhere: flag, then agent, then profile, then `askx.yaml`.
 | Command | Flags |
 |---|---|
 | `profile add NAME` | `--does`, `--provider`, `--model`, `--url`, `--key-env`, `--mcp`, `--skills` (repeatable), `--tools`, `--budget` (repeatable: tokens, or USD with a leading `$`), `--price in=3,out=15,cached=0.3` or `--price unit=0.04`, `--cost`, `--fallback` (repeatable), `--timeout`, `--command`, `--arg` (repeatable), `--env K=V` (repeatable), `--description`. One flag for each profile field, in kebab case |
-| `agent add NAME` | `--does`, `--description`, `--ask`, `--rounds`, `--profile`, `--model`, `--tools`, `--schema` (JSON or a file; the agent keeps its own copy), `--budget` (repeatable), `--body TEXT` (`-` reads the text from stdin) |
+| `agent add NAME` | `--does`, `--description`, `--ask`, `--rounds`, `--profile`, `--model`, `--tools`, `--schema` (JSON or a file; the agent keeps its own copy), `--budget` (repeatable), `--approve every`, `--makes image\|video`, `--body TEXT` (`-` reads the text from stdin) |
 | `agent export` | `--dir D` writes into `D` instead of the host directories |
 | `config price` | `--refresh` |
 | `session rewind ID` | `--turn N` (a number or a message ID), `--yes` to apply; without it the command previews |
@@ -78,7 +78,7 @@ Precedence, everywhere: flag, then agent, then profile, then `askx.yaml`.
 | `session branch ID NEW_ID` | `--to N` copies only the turns up to `N` |
 | `session restore ID` | `--backup NAME`, the newest by default |
 | `audit`, `audit list`, `audit show RUN_ID` | `--json` |
-| `serve` | `--addr A` (default `127.0.0.1:7711`), `--token-env NAME` (default `ASKX_SERVE_TOKEN`) |
+| `serve` | `--addr A` (default `127.0.0.1:7711`), `--token-env NAME` (default `ASKX_SERVE_TOKEN`), `--chat`, `--sign-in`, `--origin URL` (repeatable) |
 
 ## Exit codes
 
@@ -171,6 +171,8 @@ decide:
 | `budget.tokens` | a size (`200k`, `1m`) or `none` | `1m` | the token limit of a run, shared by the whole tree of calls it starts |
 | `budget.usd` | a number or `none` | `none` | the USD limit of a run. It needs prices |
 | `approve` | `deny`, `ask`, `bypass` | `deny` | what happens to a call that needs approval |
+| `chat.enabled` | `true`, `false` | `false` | whether `askx serve --chat` may serve the [chat page](/askx/serve/#chat-page) |
+| `chat.agent` | `@AGENT` or a profile | `defaults.text` | who a new conversation on the chat page starts with |
 | `approve_ttl` | a duration | `1h` | how long a stopped run waits for an approval |
 | `tools` | `standard`, `none`, `freehand`, `code` | `standard` | what a model can use |
 | `depth` | a whole number | `3` | how deep agents may call agents |
