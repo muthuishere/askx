@@ -11,7 +11,7 @@ Status: proposal, waiting for the owner. No product code is written. Mock: `sche
 5. **Allow is only there when the whole command is shown.** It counts for that one command, once. No answer is a no.
 6. **A waiting question never blocks the schedule for long.** After an hour the run ends as "no answer" and the next one can start.
 7. **A small file remembers** pause, last run and history, so a restart loses nothing.
-8. **The card costs memory only while it shows:** 36 MB on the Mac when Askx opens it, more than the 14 to 16 MB of the small trials. Nothing when no question is waiting.
+8. **The card costs memory only while it shows:** 21 MB on the Mac when Askx opens it (36 MB before aos trimmed it). Nothing when no question is waiting.
 
 ## Questions for the owner
 
@@ -22,7 +22,7 @@ Status: proposal, waiting for the owner. No product code is written. Mock: `sche
 | 3 | Tell you when a run ends well? | No, only when it asks or goes wrong. The page shows the rest |
 | 4 | How long may a question wait? | One hour, the limit approvals have today |
 | 5 | Build now, or after the maintenance period ends on 2027-01-20? | Now, as an exception you approve; it needs the aos release first |
-| 6 | Is 36 MB while a card shows acceptable for now? | Yes, and aos is asked to lower it before release |
+| 6 | Is 21 MB while a card shows acceptable? | Yes. A Go program cannot go much lower |
 | 7 | One page for this, or also the "Start by itself" field in an agent's settings? | One page. The field becomes a link to it |
 | 8 | The mock's three notification states: are these the right ones? | Page in front, page not in front, command too long to show |
 
@@ -138,7 +138,7 @@ Klark has its own notifications, feeds (watch something, wake an agent) and hook
 
 - **Card opened by a full copy of Askx, Mac:** shown, seen in a picture of its window, closed by Askx, timed out, and once answered "Allow once" by a press after 23 seconds. No press was simulated.
 - **Same, Windows 11:** ran and timed out; nobody pressed. aos reports presses from its own program there.
-- **Memory:** Mac 36 MB for the card's process. Windows Task Manager style numbers were 53 and 31 MB for the program and its card, in some order; they include memory shared with other programs, so they do not compare with the Mac figure.
+- **Memory:** Mac 21 MB for the card's process, measured from Askx with aos commit 9f5b32a. Windows Task Manager style numbers were 13 and 19 MB for the program and its card, in some order; they are counted differently from the Mac figure. A 25 second limit ended after 25.1 s on the Mac and 25.0 s on Windows.
 - **The mock** was clicked through by a script in a browser, and looked at in light and dark. Phone width was not checked.
 - **Not tested:** a locked screen, full-screen apps, Linux, and everything in this page that is not built yet.
 
