@@ -95,6 +95,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Composition', slug: 'composition' },
 						{ label: 'Automation and scripting', slug: 'automation' },
+						{ label: 'Scheduled agents', slug: 'scheduled-agents' },
 						{ label: 'Server and MCP', slug: 'serve' },
 						{ label: 'Go library', slug: 'library' },
 					],
