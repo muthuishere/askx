@@ -122,6 +122,9 @@ func (c *chatServer) handleSettingsDo(w http.ResponseWriter, r *http.Request) {
 		err = editConfig(c.s.home, func(root *yaml.Node) error {
 			return setPath(root, []string{"chat", "events"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(req.On)})
 		})
+		if err == nil && req.On {
+			c.sched.release()
+		}
 	case "notify": // one to see that notifications arrive
 		var req struct{}
 		if !c.read(w, r, &req) {

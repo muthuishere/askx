@@ -12,6 +12,7 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 - With the page in front, a bar at its top says that a scheduled agent waits for you.
 
 **Changed**
+- If the file with the pauses cannot be read, nothing starts by itself until you turn it on again on the page, which says why.
 - A scheduled agent no longer notifies you when all went well, unless it offers something to do, and never while the page is in front.
 - Setting a start for an agent on the page is refused when its profile uses tools of its own, which Askx cannot make ask first.
 

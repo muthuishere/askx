@@ -44,7 +44,7 @@ function onOff(d, note) {
   const own = d.agents.filter(a => a.when.length).length;
   const box = el('input', {type: 'checkbox', checked: d.on, 'data-f': 'on', onchange: () => doing(note, async () => { try { await api('settings/events', {on: box.checked}) } catch (x) { box.checked = !box.checked; throw x } drawSchedule(true) })});
   return [el('label', {class: 'chk'}, box, el('span', {}, 'Let agents start by themselves')),
-    !d.on && own ? el('p', {class: 'note1 warned'}, 'This is off, so nothing below starts by itself. Turning it on is for all of them; pause the ones you do not want.') : null];
+    d.held ? el('p', {class: 'note1 warned'}, d.held + ' Nothing starts by itself until you turn this on. Pause the ones you do not want first.') : !d.on && own ? el('p', {class: 'note1 warned'}, 'This is off, so nothing below starts by itself. Turning it on is for all of them; pause the ones you do not want.') : null];
 }
 function buttons(a, note, d) {
   const now = a.history[0], r = a.history.find(live);

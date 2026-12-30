@@ -139,6 +139,7 @@ type schedData struct {
 	Fired   map[string]time.Time   `json:"fired"` // agent and entry of when: its last start, or since when it is counted
 	Day     string                 `json:"day,omitempty"`
 	PerDay  map[string]int         `json:"per_day,omitempty"`
+	Held    string                 `json:"held,omitempty"` // why nothing starts by itself until the person says so again
 }
 
 type schedule struct {
@@ -157,13 +158,13 @@ func loadSchedule(h string, stderr io.Writer) *schedule {
 		if err == nil && s.d.Version != 1 {
 			err = errors.New("another version of askx wrote it")
 		}
-		if err != nil {
-			s.d = schedData{}
-			os.Rename(s.path, s.path+".bad")
-		}
 	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintf(stderr, "askx: chat: %s could not be read, so no agent is paused and the last runs are forgotten: %v\n", s.path, err)
+	lost := err != nil && !errors.Is(err, os.ErrNotExist)
+	if lost { // who was paused is not known any more, and a pause that is lost must not start anything
+		s.d = schedData{Held: fmt.Sprintf("schedule.json could not be read (%v), so askx does not know any more which agents you had paused.", err)}
+	}
+	if s.d.Held != "" {
+		fmt.Fprintf(stderr, "askx: chat: %s Nothing starts by itself until you turn it on again under Scheduled agents on the page.\n", s.d.Held)
 	}
 	s.d.Version = 1
 	if s.d.Agents == nil {
@@ -174,7 +175,29 @@ func loadSchedule(h string, stderr io.Writer) *schedule {
 			delete(s.d.Agents, n)
 		}
 	}
+	// written at once, or the next start would find no file and begin afresh. A file that cannot be kept
+	// aside stays, and is found again.
+	if lost && os.Rename(s.path, s.path+".bad") == nil {
+		s.save()
+	}
 	return s
+}
+
+// held says why nothing may start by itself, "" when it may.
+func (s *schedule) held() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.d.Held
+}
+
+// release is the person turning it on again.
+func (s *schedule) release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.d.Held != "" {
+		s.d.Held = ""
+		s.save()
+	}
 }
 
 // change does f to what is remembered of an agent and writes the file.
@@ -287,7 +310,7 @@ func (c *chatServer) begin(agent, why, detail string, late bool, now time.Time) 
 	c.sched.starting.Lock()
 	defer c.sched.starting.Unlock()
 	was := c.sched.get(agent)
-	if why != "" && was.Paused {
+	if why != "" && (was.Paused || c.sched.held() != "") {
 		return "", errPaused
 	}
 	if v := c.conv(was.Chat); v != nil {
@@ -527,7 +550,8 @@ func (c *chatServer) handleSchedule(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusInternalServerError, "%v", err)
 		return
 	}
-	now := time.Now()
+	now, held := time.Now(), c.sched.held()
+	on := cfg.chatEvents() && held == ""
 	fired, day, perDay := c.sched.times()
 	out := []schedView{}
 	for _, e := range discover([]agentDir{{globalAgentDir(c.s.home), agentGlobal}}) {
@@ -553,7 +577,7 @@ func (c *chatServer) handleSchedule(w http.ResponseWriter, _ *http.Request) {
 		if a != nil {
 			v.Description, v.When, v.Steps = a.Description, append(v.When, a.When...), append(v.Steps, a.Steps...)
 			v.Runs = c.s.chatTarget(cfg, a, "").runs.view()
-			if cfg.chatEvents() && !had.Paused && v.Problem == "" {
+			if on && !had.Paused && v.Problem == "" {
 				if v.Full = day == now.Format(time.DateOnly) && perDay[e.Name] >= eventPerDay; !v.Full {
 					v.Next = nextStart(a, fired, now)
 				}
@@ -561,7 +585,7 @@ func (c *chatServer) handleSchedule(w http.ResponseWriter, _ *http.Request) {
 		}
 		out = append(out, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "on": cfg.chatEvents(), "agents": out})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "on": on, "held": held, "agents": out})
 }
 
 // canAsk says why an agent cannot be held to asking first, which one with a start or steps has to be.

@@ -364,6 +364,48 @@ func TestSchedule_WhatAskxLeftBehind(t *testing.T) {
 	}
 }
 
+// A pause that is lost must not start anything: nothing starts by itself until the person says so.
+func TestSchedule_ALostFileStartsNothing(t *testing.T) {
+	for what, lost := range map[string]string{"broken": "{broken", "another version": `{"version": 2, "agents": {"tidy": {"paused": true}}}`, "empty": ""} {
+		t.Run(what, func(t *testing.T) {
+			e := newEnv(t).set("chat: {events: true}")
+			e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn { return say("ok") })
+			e.useDefault("text", "m")
+			e.globalAgent("tidy", "---\ndoes: text\ndescription: d\ntools: standard\nwhen: [startup, daily 09:00, memory below 1GB]\n---\nx\n")
+			f := filepath.Join(e.home, "schedule.json")
+			os.WriteFile(f, []byte(lost), 0o600)
+			for range 2 { // a restart does not make it forget
+				p := e.chat().signIn()
+				r := newEventRunner(p.c, clockAt(t, "2026-12-30 08:59"))
+				r.load(make(chan eventHit, 4))
+				r.clock(clockAt(t, "2026-12-30 09:00"))
+				r.machine(r.rules[2], "low", clockAt(t, "2026-12-30 09:01"))
+				if n := len(p.c.rows()); n != 0 {
+					t.Fatalf("%d started", n)
+				}
+				if b := p.do("GET", "/chat/api/schedule", nil, nil).body; !strings.Contains(string(b), `"on":false`) || !strings.Contains(string(b), "which agents you had paused") {
+					t.Errorf("the page is not told why: %s", b)
+				}
+				r.stop()
+				p.stop()
+			}
+			p := e.chat().signIn()
+			p.must("schedule/run", map[string]any{"name": "tidy"}) // by hand it still runs
+			p.ran("tidy", runFinished)
+			r := newEventRunner(p.c, clockAt(t, "2026-12-30 09:05"))
+			p.must("settings/events", map[string]any{"on": true})
+			r.load(make(chan eventHit, 4))
+			defer r.stop()
+			for i := 0; len(p.c.rows()) < 2 && i < 100; i++ {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if a := p.schedule(); !a.On || len(p.c.rows()) != 2 {
+				t.Errorf("after it was turned on: %v, %d", a.On, len(p.c.rows()))
+			}
+		})
+	}
+}
+
 func TestSchedule_AnAgentOfTheFolderDoesNotRunInItsPlace(t *testing.T) {
 	e := newEnv(t)
 	m := e.mock("m", testkit.OpenAI, say("ok"))

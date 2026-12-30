@@ -1581,7 +1581,9 @@ serves no page, and it is read when the server starts. Without the page nothing 
   not resumed. `$ASKX_HOME/schedule.json` keeps who is paused, when each start last happened, and the
   last 20 runs of each agent (`running`, `waiting`, `finished`, `failed`, `blocked`, `unanswered`, `stopped`,
   `cut`, `skipped`); a run whose request expires (`approve_ttl`) is `unanswered`, and the next may start. A start while the last run is not over is `skipped`, and several in a row are one entry. A
-  file that cannot be read is moved to `schedule.json.bad`. `finished` says that every step ended
+  file that cannot be read, or that another version wrote, is moved to `schedule.json.bad`. Who was paused is
+  lost with it, so nothing starts by itself (`held` says why) until `POST /chat/api/settings/events {on: true}`,
+  the switch on the page; a restart does not lift it. `finished` says that every step ended
   without an error, not that the work is right. `GET /chat/api/schedule` lists the agents with a start
   or steps, `POST /chat/api/schedule/pause {name, on}` pauses one: a time that passes meanwhile is not
   made up for, and neither is one while `chat.events` is off. An agent of the folder with the same name
