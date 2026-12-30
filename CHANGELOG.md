@@ -6,6 +6,10 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 
 ## Unreleased
 
+## 0.7.3 - 2026-12-30
+
+A chat page for your agents, early and off by default.
+
 **New**
 - **A chat page (early).** Talk to your agents from a browser: `askx config set chat.enabled true`, then `askx serve --chat`. It is off until you turn it on. At `localhost` it needs no sign-in; any other address asks for the token, and `--addr 0.0.0.0:7711` opens it to your own network. A conversation has one agent. The settings page makes, changes and removes your agents and sets who a new conversation starts with (`chat.agent`). ⌘/ or Ctrl+/ lists the shortcuts. **Delete** at the top of a conversation removes it, its files there and what the agent remembers of it. It has not been tried in Safari or on a phone.
 - **Attach files on the chat page**, with the + button, by dropping or by pasting: up to 10 for a message, 100 MB each. An agent gets the picture itself and its path, so one that runs an image or video tool can use it as a reference. An image profile called directly takes words only, and the page says so.
