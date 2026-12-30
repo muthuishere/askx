@@ -163,11 +163,34 @@ AGENTS
   the call (exit 3); a broken project agent never falls back to the global one of that name.
   askx agent list shows every file found and which one wins. agent add NAME takes --does
   --description --profile --model --tools --schema (file or JSON) --budget (repeatable) --ask
-  --rounds --body (- reads stdin) and writes a global agent. Four come ready-made and need only
-  their name: askx agent add review | debug | plan | council. Each is a file you can edit. Remove a project agent by deleting its file.
+  --rounds --body (- reads stdin) --approve --when --makes and writes a global agent. Five come
+  ready-made and need only their name: askx agent add review | debug | plan | council | askx-ops. Each is a file you can edit. Remove a project agent by deleting its file.
   agent export [--dir D] and install write askx-NAME definitions for Claude Code, Codex and
   OpenCode that run askx @NAME. Without --dir they go to each installed host and cover the
   global agents; with --dir they cover the agents visible from here, and the path picks the format.
+
+  makes: image or video in a text agent says what the tool it runs makes, so the chat page can word a
+  prompt for it. An agent with does: image or video needs no such line.
+
+AGENTS THAT START BY THEMSELVES (early: this will change)
+  approve: every in an agent file asks before each change, also inside the folder: every command that
+  is not on a short list that only shows something, every write, every MCP tool. Where nobody can
+  answer, the call is refused (exit 5). It works with tools askx runs, so not on an ACP profile or
+  with tools: own (exit 3), and such an agent is not copied into your coding agents.
+  when: starts one of your own text agents (never a project's) while askx serve --chat runs. It is a
+  line or a list, and brings approve: every with it:
+    startup   every 2h (5m or more)   daily 09:00   weekdays 18:30   mondays 09:00   cron 0 9 * * 1-5 (5m apart or more)
+    memory below 10GB (or 15%)   battery below 20%   network online|offline   screen locked|unlocked
+    idle 10m   wake
+  It is off until askx config set chat.events true. Write when in the agent's file or with agent add
+  --when: the settings page does not offer it yet. Each start
+  opens a conversation and posts a notification when it needs an answer or is done. A click on it opens
+  the conversation (on Linux with libnotify 0.8 or later, on Windows for a minute). An answer can end
+  with buttons (a ```buttons block, LABEL | COMMAND a line): one runs the command it shows, once. While the last
+  one still works or waits for an answer that can still be given (approve_ttl, an hour), no other begins.
+  The same machine event waits 30 minutes, and an agent starts at most 24 times a day, times included. startup is the start of the server.
+  askx init adds askx-ops, which looks after the computer: what uses memory, what is slow. It starts
+  by itself only if you say so: add when: memory below 10GB to it.
 
 COUNCIL
   Several models answer, read each other and one settles it:
@@ -293,7 +316,7 @@ CONFIG
   its default; config set KEY VALUE changes one (dotted keys: budget.tokens, defaults.text).
     budget: {tokens: 1m, usd: none}   approve: deny   approve_ttl: 1h   tools: standard   depth: 3
     deny_list: on   guard: off   audit: {content: false, keep_days: 30}   price_ttl: 24h
-    chat: {enabled: false}
+    chat: {enabled: false, events: false}
   Unknown keys are an error (exit 3) that names the key. Precedence: flag, agent, profile, global.
 
 AUDIT
@@ -313,7 +336,7 @@ AUDIT
 
 SERVE
   askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN]
-  Runs in the foreground until SIGINT or SIGTERM. A bearer token is always required: put a secret of
+  Runs in the foreground until SIGINT or SIGTERM. A bearer token is required (but see --chat): put a secret of
   your own in the variable (ASKX_SERVE_TOKEN=$(openssl rand -hex 24) askx serve), and every request
   sends it as Authorization: Bearer TOKEN. Without one it exits 3. The server removes the variable
   from its own environment and prints it nowhere. An address that is not loopback is served with a
@@ -338,12 +361,18 @@ SERVE
   COMPOSITION).
   Image and video agents are served only on the chat page. Every request is audited like a call from the shell.
   --chat adds a chat page at http://127.0.0.1:7711/chat/. It is new and off: turn it on once with
-  askx config set chat.enabled true, else --chat is refused (exit 3). Sign in with the token, which must be at
-  least 20 characters; a sign-in ends after 30 days, on Sign out, or when the server stops. Runs
+  askx config set chat.enabled true, else --chat is refused (exit 3). At localhost or 127.0.0.1 on this
+  computer it needs no token and no sign-in. Any other address, this computer's own IP included, signs in
+  with the token (at least 20 characters) and stays signed in for 30 days, until Sign out or a new token.
+  --addr 0.0.0.0:7711 opens it to your network, over plain HTTP: only on a network you trust. --sign-in asks
+  on this computer too: use it when other people have an account here, or behind a tunnel. Runs
   belong to the server, so one goes on when the page is closed. With approve: ask, a run that needs
   an approval waits and the page asks. The folder is the one the server was started in.
-  The page shows the files a run made, and any message can go to another agent.
-  Conversations are kept in $ASKX_HOME/chats/, prompts and answers included, until you delete them.
+  The page shows the files a run made. Its settings page makes agents and sets the default one.
+  When an answer is ready, or needs yours, and no page is in front, a notification says so.
+  Conversations are kept in $ASKX_HOME/chats/, prompts and answers included, until you delete
+  them: Delete at the top of one, or /delete (on a phone). Its files there and its memory in askx go too. Files in
+  your folder stay, and so does a history that an agent's own program keeps.
   --origin https://NAME (repeatable) is an https address the page is also opened at, through a proxy
   of yours that ends TLS. Any other address is refused. Without --chat there is no page.
 

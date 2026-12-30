@@ -2,20 +2,17 @@ package askx
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,7 +23,7 @@ import (
 )
 
 // The chat page of askx serve --chat: a page at /chat/ and its routes at /chat/api/. The page is
-// public and holds nothing; every route except the sign-in needs a sign-in. This page can run agents
+// public and holds nothing; every other route needs a sign-in, except from this machine (chat_signin.go). This page can run agents
 // on the person's machine, so a request must also be for an address the server answers for, and one
 // that changes something must come from the page itself (chat_origin.go).
 
@@ -44,6 +41,9 @@ var chatWeb embed.FS
 type chatServer struct {
 	s       *server
 	origins originList
+	lan     bool   // it listens on more than this machine: a private IP address is one of its own
+	ask     bool   // --sign-in: a browser on this machine signs in too
+	jwtKey  []byte // nil without a token
 	folder  string
 	shell   map[string]shellFile
 	ctx     context.Context // ends with the server: every run and event stream is under it
@@ -51,11 +51,16 @@ type chatServer struct {
 	runs    sync.WaitGroup
 	lock    *os.File
 
-	mu      sync.Mutex
-	closing bool
-	signIns map[string]time.Time // the SHA-256 of a sign-in ID, and when it ends
-	convs   map[string]*chatConv
-	subs    map[chan struct{}]bool
+	settings sync.Mutex                         // one change of the settings at a time
+	tell     func(title, body, id string) error // posts a notification that opens a conversation; nil in tests
+
+	mu        sync.Mutex
+	closing   bool
+	signedOut map[string]int64   // the ID of a JWT that was signed out, and when it would have ended
+	tries     map[string]chatTry // sign-ins tried, by address
+	convs     map[string]*chatConv
+	subs      map[chan struct{}]bool
+	front     map[string]bool // the open event streams, by the name the page gave them: is that page in front of the person
 }
 
 type shellFile struct {
@@ -83,7 +88,7 @@ func newChat(s *server, origins originList) (*chatServer, error) {
 	case <-time.After(time.Second):
 		return nil, fmt.Errorf("another askx serve --chat uses the conversations in %s: stop it, or set ASKX_HOME", chatsDir(s.home))
 	}
-	c := &chatServer{s: s, origins: origins, lock: lock, signIns: map[string]time.Time{}, convs: map[string]*chatConv{}, subs: map[chan struct{}]bool{}}
+	c := &chatServer{s: s, origins: origins, lock: lock, jwtKey: s.jwtKey, signedOut: loadSignedOut(s.home), tries: map[string]chatTry{}, convs: map[string]*chatConv{}, subs: map[chan struct{}]bool{}, front: map[string]bool{}}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.folder, _ = os.Getwd()
 	if h := userHome(s.env); h != "" {
@@ -152,8 +157,14 @@ func (c *chatServer) handler() http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /chat/api/state", c.handleState)
 	api.HandleFunc("GET /chat/api/events", c.handleEvents)
+	api.HandleFunc("POST /chat/api/front", c.handleFront)
 	api.HandleFunc("GET /chat/api/chats/{id}/files/{name}", c.handleFile)
 	api.HandleFunc("POST /chat/api/signout", c.handleSignOut)
+	api.HandleFunc("GET /chat/api/settings", c.handleSettings)
+	api.HandleFunc("POST /chat/api/settings/{do}", c.handleSettingsDo)
+	api.HandleFunc("POST /chat/api/uploads", c.handleUpload)
+	api.HandleFunc("GET /chat/api/uploads/{id}", c.handleUploaded)
+	api.HandleFunc("POST /chat/api/rewrite", c.handleRewrite)
 	api.HandleFunc("POST /chat/api/chats", c.handleCreate)
 	api.HandleFunc("POST /chat/api/chats/{id}/{do}", c.handleDo)
 
@@ -178,7 +189,7 @@ func (c *chatServer) handler() http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
-		if _, ok := c.origins.own(r); !ok {
+		if _, ok := c.own(r); !ok {
 			writeError(w, http.StatusForbidden, "this address is not one askx serve answers for: start it with --origin https://NAME to use another name")
 			return
 		}
@@ -189,12 +200,17 @@ func (c *chatServer) handler() http.Handler {
 			}
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			if !c.origins.allows(r) {
+			if !c.allows(r) {
 				writeError(w, http.StatusForbidden, "this request does not come from the askx page")
 				return
 			}
-			if t, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); t != "application/json" {
-				writeError(w, http.StatusUnsupportedMediaType, "send JSON")
+			// a file is sent as it is; that type, too, is one another site cannot send without being asked first
+			want, say := "application/json", "send JSON"
+			if r.URL.Path == "/chat/api/uploads" {
+				want, say = "application/octet-stream", "send the file as application/octet-stream"
+			}
+			if t, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); t != want {
+				writeError(w, http.StatusUnsupportedMediaType, "%s", say)
 				return
 			}
 		}
@@ -216,77 +232,6 @@ func (c *chatServer) handleShell(w http.ResponseWriter, r *http.Request) {
 	w.Write(f.data)
 }
 
-// ---- sign-in
-
-// cookieName has the port in it: browsers share cookies between the ports of a host, and two servers
-// would sign each other out.
-func cookieName(r *http.Request) string {
-	if _, port, err := net.SplitHostPort(r.Host); err == nil {
-		return "askx_chat_" + port
-	}
-	return "askx_chat"
-}
-
-func signInKey(id string) string {
-	sum := sha256.Sum256([]byte(id))
-	return hex.EncodeToString(sum[:])
-}
-
-func (c *chatServer) signedIn(r *http.Request) bool {
-	ck, err := r.Cookie(cookieName(r))
-	if err != nil || ck.Value == "" {
-		return false
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return time.Now().Before(c.signIns[signInKey(ck.Value)])
-}
-
-func (c *chatServer) handleSignIn(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Token string `json:"token"`
-	}
-	if !c.read(w, r, &req) {
-		return
-	}
-	sum := sha256.Sum256([]byte(strings.TrimSpace(req.Token)))
-	if subtle.ConstantTimeCompare(sum[:], c.s.tokenSum[:]) != 1 {
-		writeError(w, http.StatusUnauthorized, "That is not the token this server was started with.")
-		return
-	}
-	b := make([]byte, 32)
-	rand.Read(b)
-	id := base64.RawURLEncoding.EncodeToString(b)
-	now := time.Now()
-	c.mu.Lock()
-	for k, end := range c.signIns {
-		if now.After(end) {
-			delete(c.signIns, k)
-		}
-	}
-	c.signIns[signInKey(id)] = now.Add(chatSignInLife)
-	c.mu.Unlock()
-	c.setCookie(w, r, id, int(chatSignInLife.Seconds()))
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
-}
-
-func (c *chatServer) handleSignOut(w http.ResponseWriter, r *http.Request) {
-	if ck, err := r.Cookie(cookieName(r)); err == nil {
-		c.mu.Lock()
-		delete(c.signIns, signInKey(ck.Value))
-		c.mu.Unlock()
-	}
-	c.setCookie(w, r, "", -1)
-	c.notify()
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
-}
-
-func (c *chatServer) setCookie(w http.ResponseWriter, r *http.Request, v string, age int) {
-	own, _ := c.origins.own(r)
-	http.SetCookie(w, &http.Cookie{Name: cookieName(r), Value: v, Path: "/chat/api/", MaxAge: age,
-		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: strings.HasPrefix(own, "https://")})
-}
-
 // ---- what the page can choose
 
 type chatChoice struct {
@@ -298,11 +243,12 @@ type chatChoice struct {
 	Warn        bool   `json:"warn"`
 	Project     bool   `json:"project"`
 	Default     bool   `json:"default"`
+	Makes       string `json:"makes,omitempty"` // image | video, made directly or by the tool of a text agent
 
 	Runs *runsView `json:"runs,omitempty"`
 }
 
-func (c *chatServer) handleState(w http.ResponseWriter, _ *http.Request) {
+func (c *chatServer) handleState(w http.ResponseWriter, r *http.Request) {
 	cfg, err := loadConfig(c.s.home)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "%v", err)
@@ -315,7 +261,7 @@ func (c *chatServer) handleState(w http.ResponseWriter, _ *http.Request) {
 			continue
 		}
 		t := c.s.chatTarget(cfg, e.Agent, "")
-		out = append(out, chatChoice{Kind: "agent", Name: e.Name, Does: e.Agent.Does, Description: e.Agent.Description, Label: t.label, Warn: t.warn, Project: e.Source == agentProject, Runs: t.runs.view()})
+		out = append(out, chatChoice{Kind: "agent", Makes: t.result, Name: e.Name, Does: e.Agent.Does, Description: e.Agent.Description, Label: t.label, Warn: t.warn, Project: e.Source == agentProject, Runs: t.runs.view()})
 	}
 	for _, n := range cfg.names() {
 		p := cfg.Profiles[n]
@@ -323,10 +269,16 @@ func (c *chatServer) handleState(w http.ResponseWriter, _ *http.Request) {
 			continue
 		}
 		t := c.s.chatTarget(cfg, nil, n)
-		out = append(out, chatChoice{Kind: "profile", Name: n, Does: p.Does, Label: t.label, Warn: t.warn, Default: cfg.Defaults.Text == n, Runs: t.runs.view(),
+		out = append(out, chatChoice{Kind: "profile", Makes: t.result, Name: n, Does: p.Does, Label: t.label, Warn: t.warn, Runs: t.runs.view(),
 			Description: firstNonEmpty(p.Description, strings.Trim(p.Provider+", "+p.Model, ", "))})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "folder": c.folder, "version": Version, "choices": out, "image": cfg.Defaults.Image})
+	at := func(kind, name string) int {
+		return slices.IndexFunc(out, func(x chatChoice) bool { return x.Kind == kind && x.Name == name })
+	}
+	if i := at(cfg.chatDefault(func(kind, name string) bool { return at(kind, name) >= 0 })); i >= 0 {
+		out[i].Default = true
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "folder": c.folder, "version": Version, "choices": out, "image": cfg.Defaults.Image, "local": c.open(r)})
 }
 
 // ---- conversations
@@ -372,10 +324,11 @@ func (c *chatServer) checkMessage(text string, image bool) error {
 
 func (c *chatServer) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Kind  string `json:"kind"`
-		Name  string `json:"name"`
-		Text  string `json:"text"`
-		Image bool   `json:"image"`
+		Kind  string   `json:"kind"`
+		Name  string   `json:"name"`
+		Text  string   `json:"text"`
+		Image bool     `json:"image"`
+		Files []string `json:"files"` // uploads
 	}
 	if !c.read(w, r, &req) {
 		return
@@ -388,22 +341,36 @@ func (c *chatServer) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	id, err := c.create(req.Kind, req.Name, req.Text, req.Image, "", req.Files...)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": id})
+}
+
+// create begins a conversation with its first message. event is what began it, when nobody did.
+func (c *chatServer) create(kind, name, text string, image bool, event string, files ...string) (string, error) {
 	now := time.Now().UTC()
-	v := &chatConv{rec: &chatRecord{Version: 1, ID: newID(), Title: chatTitle(req.Text), Kind: req.Kind, Agent: req.Name, Created: now, Updated: now}}
+	title := chatTitle(text)
+	if event != "" {
+		title = chatTitle(event)
+	}
+	v := &chatConv{rec: &chatRecord{Version: 1, ID: newID(), Title: title, Kind: kind, Agent: name, Event: event, Created: now, Updated: now}}
 	c.mu.Lock()
 	c.convs[v.rec.ID] = v
 	c.mu.Unlock()
-	if err := c.send(v, req.Text, req.Image, "", ""); err != nil {
+	if err := c.send(v, text, image, files); err != nil {
+		os.RemoveAll(chatDir(c.s.home, v.rec.ID))
 		c.mu.Lock()
 		delete(c.convs, v.rec.ID)
 		c.mu.Unlock()
-		writeError(w, http.StatusInternalServerError, "%v", err)
-		return
+		return "", err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": v.rec.ID})
+	return v.rec.ID, nil
 }
 
-// handleDo is everything that is done to a conversation: send, stop, answer, undo, rename, branch.
+// handleDo is everything that is done to a conversation: send, stop, answer, undo, rename, branch, delete.
 func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 	v := c.conv(r.PathValue("id"))
 	if v == nil {
@@ -414,17 +381,25 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 	switch r.PathValue("do") {
 	case "send":
 		var req struct {
-			Text  string `json:"text"`
-			Image bool   `json:"image"`
-			Kind  string `json:"kind"`
-			Name  string `json:"name"` // who answers from here; empty is the agent of the conversation
+			Text  string   `json:"text"`
+			Image bool     `json:"image"`
+			Files []string `json:"files"` // uploads, or files of an earlier message by name
 		}
 		if !c.read(w, r, &req) {
 			return
 		}
 		if err = c.checkMessage(req.Text, req.Image); err == nil {
-			err = c.send(v, req.Text, req.Image, req.Kind, req.Name)
+			err = c.send(v, req.Text, req.Image, req.Files)
 		}
+	case "do": // one of the buttons under the last answer
+		var req struct {
+			Turn   int `json:"turn"`
+			Action int `json:"action"`
+		}
+		if !c.read(w, r, &req) {
+			return
+		}
+		err = c.press(v, req.Turn, req.Action)
 	case "answer":
 		var req struct {
 			Request string `json:"request"`
@@ -459,15 +434,18 @@ func (c *chatServer) handleDo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = c.rename(v, req.Title)
-	case "stop", "undo":
+	case "stop", "undo", "delete":
 		var req struct{}
 		if !c.read(w, r, &req) {
 			return
 		}
-		if r.PathValue("do") == "stop" {
+		switch r.PathValue("do") {
+		case "stop":
 			err = c.stop(v)
-		} else {
+		case "undo":
 			err = c.undo(v)
+		default:
+			err = c.remove(v)
 		}
 	default:
 		writeError(w, http.StatusNotFound, "not found")
@@ -506,6 +484,36 @@ func (c *chatServer) notify() {
 	}
 }
 
+// handleFront is how a page says that it came to the front or left it. A page that is gone says
+// nothing, so what it said ends with its event stream.
+func (c *chatServer) handleFront(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Stream string `json:"stream"`
+		Front  bool   `json:"front"`
+	}
+	if !c.read(w, r, &req) {
+		return
+	}
+	c.mu.Lock()
+	if _, ok := c.front[req.Stream]; ok {
+		c.front[req.Stream] = req.Front
+	}
+	c.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+}
+
+// watched says whether a page is in front of the person, who then needs no notification.
+func (c *chatServer) watched() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, front := range c.front {
+		if front {
+			return true
+		}
+	}
+	return false
+}
+
 // handleEvents is the one stream a page follows (server-sent events): the list of conversations, and
 // the conversation it shows. Every change to a conversation has a number, which is the ID of the
 // event. A page that comes back says the last number it saw and is sent the turns that changed since.
@@ -518,12 +526,17 @@ func (c *chatServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	v := c.conv(r.URL.Query().Get("chat"))
 	after, _ := strconv.ParseInt(firstNonEmpty(r.Header.Get("Last-Event-ID"), r.URL.Query().Get("after")), 10, 64)
 	ch := make(chan struct{}, 1)
+	stream := r.URL.Query().Get("stream")
 	c.mu.Lock()
 	c.subs[ch] = true
+	if stream != "" {
+		c.front[stream] = r.URL.Query().Get("front") == "1"
+	}
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
 		delete(c.subs, ch)
+		delete(c.front, stream)
 		c.mu.Unlock()
 	}()
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -594,6 +607,7 @@ type chatRow struct {
 	Runs    *runsView `json:"runs,omitempty"`
 	Updated time.Time `json:"updated"`
 	State   string    `json:"state"`
+	Event   bool      `json:"event,omitempty"` // it began by itself
 }
 
 // rows is the list of conversations, the newest first.
@@ -607,7 +621,7 @@ func (c *chatServer) rows() []chatRow {
 	rows := make([]chatRow, 0, len(convs))
 	for _, v := range convs {
 		v.mu.Lock()
-		row := chatRow{ID: v.rec.ID, Title: v.rec.Title, Agent: v.rec.Agent, Updated: v.rec.Updated, Runs: v.rec.Runs.view()}
+		row := chatRow{ID: v.rec.ID, Title: v.rec.Title, Agent: v.rec.Agent, Updated: v.rec.Updated, Runs: v.rec.Runs.view(), Event: v.rec.Event != ""}
 		if t := v.rec.last(); t != nil {
 			row.State = t.State
 		}
@@ -644,6 +658,7 @@ type turnView struct {
 	ID        int           `json:"id"`
 	Text      string        `json:"text"`
 	Image     bool          `json:"image"`
+	Files     []fileView    `json:"files,omitempty"` // what the person attached
 	State     string        `json:"state"`
 	Stopping  bool          `json:"stopping"`
 	Legs      []legView     `json:"legs"`
@@ -667,12 +682,13 @@ type turnView struct {
 }
 
 type legView struct {
-	Note  string           `json:"note,omitempty"`
-	Steps []chatStep       `json:"steps,omitempty"`
-	Body  []chatmd.Segment `json:"body,omitempty"`
-	Text  string           `json:"text,omitempty"` // the markdown itself, to copy
-	Files []fileView       `json:"files,omitempty"`
-	More  int              `json:"more,omitempty"`
+	Note    string           `json:"note,omitempty"`
+	Steps   []chatStep       `json:"steps,omitempty"`
+	Body    []chatmd.Segment `json:"body,omitempty"`
+	Text    string           `json:"text,omitempty"`    // the markdown itself, to copy
+	Actions []chatAction     `json:"actions,omitempty"` // the buttons under it
+	Files   []fileView       `json:"files,omitempty"`
+	More    int              `json:"more,omitempty"`
 }
 
 type askView struct {
@@ -720,8 +736,12 @@ func (t *chatTurn) view(h, id string) turnView {
 	o := turnView{ID: t.ID, Text: t.Text, Image: t.Image, State: t.State, Stopping: t.stopping, Error: t.Error, AskHint: t.AskHint,
 		Changed: t.Changed, Profile: t.Profile, Runs: t.Runs.view(), By: t.By, Kind: t.Kind, Alone: t.Alone, Makes: t.Makes, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
 		Forgotten: !t.Remembered && t.State != turnWorking && t.State != turnWaiting}
+	for i := range t.Files {
+		o.Files = append(o.Files, t.Files[i].view(h, id))
+	}
 	for _, l := range t.Legs {
-		lv := legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(l.Text), Text: l.Text, More: l.More}
+		text, acts := chatActions(l.Text)
+		lv := legView{Note: l.Note, Steps: append([]chatStep(nil), l.Steps...), Body: chatmd.Render(text), Text: text, Actions: acts, More: l.More}
 		for i := range l.Files {
 			lv.Files = append(lv.Files, l.Files[i].view(h, id))
 		}

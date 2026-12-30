@@ -44,13 +44,15 @@ type chatLeg struct {
 }
 
 type chatTurn struct {
-	ID    int       `json:"id"`
-	Seq   int64     `json:"seq"` // the conversation's count when the turn last changed
-	At    time.Time `json:"at"`
-	Text  string    `json:"text"`
-	Image bool      `json:"image,omitempty"` // /image, a direct image call
-	State string    `json:"state"`
-	Legs  []chatLeg `json:"legs"`
+	ID    int        `json:"id"`
+	Seq   int64      `json:"seq"` // the conversation's count when the turn last changed
+	At    time.Time  `json:"at"`
+	Text  string     `json:"text"`
+	Allow string     `json:"allow,omitempty"` // the command that its button approved
+	Files []chatFile `json:"files,omitempty"` // what the person attached
+	Image bool       `json:"image,omitempty"` // /image, a direct image call
+	State string     `json:"state"`
+	Legs  []chatLeg  `json:"legs"`
 
 	Request *PendingRequest `json:"request,omitempty"`
 	Expires string          `json:"expires,omitempty"`
@@ -80,6 +82,11 @@ type chatTurn struct {
 
 func (t *chatTurn) leg() *chatLeg { return &t.Legs[len(t.Legs)-1] }
 
+// expired says that the request a turn waits for can no longer be approved.
+func (t *chatTurn) expired(now time.Time) bool {
+	return t.State == turnWaiting && (&pendingFile{ExpiresAt: t.Expires}).expired(now)
+}
+
 type chatRecord struct {
 	Version int         `json:"version"`
 	ID      string      `json:"id"`
@@ -87,12 +94,14 @@ type chatRecord struct {
 	Kind    string      `json:"kind"` // agent | profile: who answers the next message
 	Agent   string      `json:"agent"`
 	Runs    runsOn      `json:"runs"`
+	Event   string      `json:"event,omitempty"` // what began it, when nobody did
 	Created time.Time   `json:"created"`
 	Updated time.Time   `json:"updated"`
 	Seq     int64       `json:"seq"`   // grows with every change
 	Reset   int64       `json:"reset"` // the count at the last change that took a turn away
 	NextID  int         `json:"next_id"`
 	Turns   []*chatTurn `json:"turns"`
+	deleted bool
 }
 
 func (r *chatRecord) last() *chatTurn {
@@ -112,6 +121,9 @@ func chatsDir(h string) string    { return filepath.Join(h, "chats") }
 func chatDir(h, id string) string { return filepath.Join(chatsDir(h), id) }
 
 func saveChat(h string, r *chatRecord) error {
+	if r.deleted { // a request that came while it was being deleted must not bring it back
+		return errChatDeleted
+	}
 	if err := os.MkdirAll(chatDir(h, r.ID), 0o700); err != nil {
 		return err
 	}

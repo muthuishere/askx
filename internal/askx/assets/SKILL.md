@@ -50,7 +50,8 @@ A generation costs money, so make one only when the task needs it:
     askx "a red fox, flat vector" -o fox.png
     askx "a fox runs through snow" -o run.mp4
 
-An image or video call takes text only, and `-o` is required. Inside a run it is made only
+An image or video call takes text only, and `-o` is required. A video on a `fal` profile with an
+image-to-video model can start with one picture: `-f start.png`. Inside a run it is made only
 where the call itself runs in `bypass`: it takes the tighter of the run's mode and its own
 `askx.yaml`, so `--approve bypass` at the top is not enough when the file says `deny`; the inner
 command must say `--approve bypass` too, which only a run in `bypass` allows. Otherwise it is exit 6.
@@ -98,8 +99,8 @@ and add it when they agree:
       --tools none --body "You check SQL migrations. Name each statement that can lose data. If none can, say so."
     askx @sql-check "is this safe?" -f 004_drop.sql        # try it before you say it works
 
-Four come ready-made and need only their name: `askx agent add review`, `debug`, `plan` and
-`council`. `council` picks up to three of the person's profiles; name others with `--ask`. Tell the
+Five come ready-made and need only their name: `askx agent add review`, `debug`, `plan`, `council`
+and `askx-ops`, which looks after the computer and asks before every change. `council` picks up to three of the person's profiles; name others with `--ask`. Tell the
 person whom it will ask, because each may cost money.
 
 - `--does` is `text`, `image`, `video` or `decision`. The description is one line and says when to

@@ -113,7 +113,8 @@ func newMediaClient(p *Profile, cfg tn.MediaConfig) (tn.MediaClient, error) {
 // first (an image model has no system prompt, so the instructions of an agent go in front of
 // what is asked), then the words, each -f file and the text piped in, with a blank line between.
 // What a file or stdin holds is the prompt itself, with no frame round it, so nothing that names
-// the local file is sent to a provider. An image or a PDF is exit 2.
+// the local file is sent to a provider. An image or a PDF is exit 2, except one picture for a video,
+// which is what the video starts with.
 func (r *run) readMediaPrompt() (promptInput, error) {
 	o := r.o
 	who := article(r.media) + " " + r.media + " call"
@@ -156,6 +157,15 @@ func (r *run) readMediaPrompt() (promptInput, error) {
 			given = append(given, text)
 		case strings.HasPrefix(p, attachPrefix) || strings.HasPrefix(p, memPrefix):
 			return promptInput{}, usageErr("%s reads text: an image or a PDF cannot be attached", who)
+		case r.media == DoesVideo && isPicture(p):
+			if r.picture != "" {
+				return promptInput{}, usageErr("a video starts with one picture, and two were given")
+			}
+			part, err := loadMediaPart(p)
+			if err != nil {
+				return promptInput{}, err
+			}
+			r.picture = "data:" + part.MimeType + ";base64," + part.Data
 		default:
 			text, err := readTextFile(p, who)
 			if err != nil {
@@ -182,6 +192,17 @@ func (r *run) readMediaPrompt() (promptInput, error) {
 		given = append([]string{strings.TrimSpace(r.agent.Body)}, given...)
 	}
 	return promptInput{text: strings.Join(given, "\n\n")}, nil
+}
+
+func isPicture(p string) bool {
+	mime, ok := isMultimodalFile(p)
+	return ok && strings.HasPrefix(mime, "image/")
+}
+
+// startsWithPicture says whether a video profile can take a picture to start with. a2e and OpenAI want
+// it uploaded somewhere first, and the CLIs take words only.
+func startsWithPicture(p *Profile) bool {
+	return p.Does == DoesVideo && p.Provider == "fal" && !strings.Contains(p.Model, "text-to-video")
 }
 
 // checkMediaOut says whether -o can hold what a call of this type makes: it must be given, and its
@@ -225,6 +246,9 @@ func (r *run) mediaAttempt(ctx context.Context, name string, primary bool) (code
 	if err != nil {
 		return ExitConfig, model, err.Error()
 	}
+	if r.picture != "" && !startsWithPicture(p) {
+		return ExitConfig, model, fmt.Sprintf("profile %q (%s) makes a video from words only; the picture was not sent anywhere. Use a fal profile with an image-to-video model", name, p.Provider)
+	}
 	client, err := newMediaClient(p, cfg)
 	if err != nil {
 		return ExitConfig, model, fmt.Sprintf("profile %q: %v", name, err)
@@ -243,7 +267,7 @@ func (r *run) mediaAttempt(ctx context.Context, name string, primary bool) (code
 
 	var mres tn.MediaResult
 	if p.Does == DoesVideo {
-		mres, err = media.Video(ctx, tn.VideoInput{Prompt: r.input.text})
+		mres, err = media.Video(ctx, tn.VideoInput{Prompt: r.input.text, Image: r.picture})
 	} else {
 		mres, err = media.Image(ctx, tn.ImageInput{Prompt: r.input.text})
 	}

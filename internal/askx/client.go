@@ -11,18 +11,20 @@ import (
 // callOpts is everything one call needs. The CLI fills it from flags and the library from
 // Options; both then go through the same run (spec section 17: one ask path).
 type callOpts struct {
-	home    string
-	env     func(string) string
-	workdir string
-	agent   string
-	profile string
-	model   string
-	tools   string
-	approve string
-	session string
-	schema  string
-	out     string
-	system  string
+	attachDir string // the conversation whose attached files the read tool may open
+	allow     string // the one command the person has already approved, by its button on the chat page
+	home      string
+	env       func(string) string
+	workdir   string
+	agent     string
+	profile   string
+	model     string
+	tools     string
+	approve   string
+	session   string
+	schema    string
+	out       string
+	system    string
 
 	ask    []string // a council: the profiles and @agents that answer before the call's own model settles it
 	rounds int      // how often they answer; 0 means what the agent says, else once

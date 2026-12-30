@@ -81,6 +81,7 @@ type warmStreamCLIAdapter struct {
 	repairs int
 	closed  atomic.Bool
 	waitCh  chan error
+	shown   map[string]int // the pictures and PDFs this process has been given, by hash, and their number
 }
 
 func buildWarmStreamCLIAdapter(p backend, cwd string, vars []string) (*warmStreamCLIAdapter, string, error) {
@@ -171,7 +172,45 @@ func (a *warmStreamCLIAdapter) Close() error {
 	}
 }
 
-func (a *warmStreamCLIAdapter) sendPrompt(prompt string) (string, error) {
+// withMedia adds what the request has attached to the prompt. The process remembers, and every request
+// repeats the whole conversation, so each file is given once and named by its number after that.
+func (a *warmStreamCLIAdapter) withMedia(prompt string, media []any) (any, error) {
+	if len(media) == 0 {
+		return prompt, nil
+	}
+	note, blocks := "\nThe request has attached files, which you see yourself: open nothing and call no function for them. Its \"[attached ... block]\" marks stand, in order, for", []any{}
+	for i, m := range media {
+		typ, data, err := mediaData(m, true)
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256([]byte(data))
+		key := hex.EncodeToString(sum[:])
+		n, seen := a.shown[key]
+		if !seen {
+			if a.shown == nil {
+				a.shown = map[string]int{}
+			}
+			n = len(a.shown) + 1
+			a.shown[key] = n
+			kind := "image"
+			if typ == "application/pdf" {
+				kind = "document"
+			}
+			blocks = append(blocks, map[string]any{"type": "text", "text": fmt.Sprintf("File %d:", n)},
+				map[string]any{"type": kind, "source": map[string]any{"type": "base64", "media_type": typ, "data": data}})
+		}
+		if i > 0 {
+			note += ","
+		}
+		note += fmt.Sprintf(" file %d", n)
+	}
+	note += ". A file is shown once in this conversation, after the message that first had it.\n"
+	return append([]any{map[string]any{"type": "text", "text": prompt + note}}, blocks...), nil
+}
+
+// sendPrompt sends one user message: a string, or a list of content blocks.
+func (a *warmStreamCLIAdapter) sendPrompt(prompt any) (string, error) {
 	if a.closed.Load() {
 		return "", errors.New("warm cli session closed")
 	}
@@ -237,7 +276,7 @@ func (a *warmStreamCLIAdapter) sendPrompt(prompt string) (string, error) {
 }
 
 func (a *warmStreamCLIAdapter) Generate(req tn.InProcessRequest) (tn.InProcessResponse, error) {
-	sanitized, _ := extractMediaFromBody(req.Body) // an image is its name in the prompt, never its bytes
+	sanitized, media := extractMediaFromBody(req.Body)
 	body, err := json.MarshalIndent(sanitized, "", "  ")
 	if err != nil {
 		return tn.InProcessResponse{}, fmt.Errorf("warm cli adapter: encode request: %w", err)
@@ -246,7 +285,11 @@ func (a *warmStreamCLIAdapter) Generate(req tn.InProcessRequest) (tn.InProcessRe
 	var lastCause error
 	for attempt := 0; attempt <= a.repairs; attempt++ {
 		prompt := buildCLIAdapterPrompt(body, lastBad, lastCause)
-		reply, err := a.sendPrompt(prompt)
+		content, err := a.withMedia(prompt, media)
+		if err != nil {
+			return tn.InProcessResponse{}, err
+		}
+		reply, err := a.sendPrompt(content)
 		if err != nil {
 			return tn.InProcessResponse{}, err
 		}

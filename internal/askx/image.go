@@ -79,6 +79,32 @@ func errNoMedia(backend string) error {
 	return fmt.Errorf("%w: the %s backend cannot take image or PDF input; the attachment was not sent anywhere. Use an openai/anthropic profile, claude-cli, codex-cli (images only), or an ACP profile whose agent supports images", ErrConfig, backend)
 }
 
+// mediaData is the type and the base64 data of an attached block.
+func mediaData(m any, pdf bool) (typ, data string, err error) {
+	blk, _ := m.(map[string]any)
+	t, _ := blk["type"].(string)
+	var url string
+	if doc, ok := blk["file"].(map[string]any); ok && t == "file" && pdf {
+		url, _ = doc["file_data"].(string)
+	} else if t != "image_url" {
+		return "", "", fmt.Errorf("%w: only images can be passed to this CLI, not %q", ErrConfig, t)
+	}
+	switch iu := blk["image_url"].(type) {
+	case map[string]any:
+		url, _ = iu["url"].(string)
+	case string:
+		url = iu
+	}
+	if !strings.HasPrefix(url, "data:") {
+		return "", "", fmt.Errorf("%w: only local image files can be passed to this CLI", ErrConfig)
+	}
+	semi := strings.Index(url, ";base64,")
+	if semi < 0 {
+		return "", "", fmt.Errorf("%w: unreadable image data", ErrConfig)
+	}
+	return url[5:semi], url[semi+len(";base64,"):], nil
+}
+
 // materializeImages writes image blocks to temp files (for CLIs that take file paths).
 // The caller must call cleanup.
 func materializeImages(media []any, dir string, pdf bool) (paths []string, cleanup func(), err error) {
@@ -88,37 +114,20 @@ func materializeImages(media []any, dir string, pdf bool) (paths []string, clean
 		}
 	}
 	for _, m := range media {
-		blk, _ := m.(map[string]any)
-		t, _ := blk["type"].(string)
-		var url string
-		if doc, ok := blk["file"].(map[string]any); ok && t == "file" && pdf {
-			url, _ = doc["file_data"].(string)
-		} else if t != "image_url" {
-			return paths, cleanup, fmt.Errorf("%w: only images can be passed to this CLI, not %q", ErrConfig, t)
+		typ, data, err := mediaData(m, pdf)
+		if err != nil {
+			return paths, cleanup, err
 		}
-		switch iu := blk["image_url"].(type) {
-		case map[string]any:
-			url, _ = iu["url"].(string)
-		case string:
-			url = iu
-		}
-		if !strings.HasPrefix(url, "data:") {
-			return paths, cleanup, fmt.Errorf("%w: only local image files can be passed to this CLI", ErrConfig)
-		}
-		semi := strings.Index(url, ";base64,")
-		if semi < 0 {
-			return paths, cleanup, fmt.Errorf("%w: unreadable image data", ErrConfig)
-		}
-		raw, derr := base64.StdEncoding.DecodeString(url[semi+len(";base64,"):])
+		raw, derr := base64.StdEncoding.DecodeString(data)
 		if derr != nil {
 			return paths, cleanup, fmt.Errorf("%w: unreadable image data", ErrConfig)
 		}
-		ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}[url[5:semi]]
-		if pdf && url[5:semi] == "application/pdf" {
+		ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}[typ]
+		if pdf && typ == "application/pdf" {
 			ext = ".pdf"
 		}
 		if ext == "" {
-			return paths, cleanup, fmt.Errorf("%w: unsupported image type %q", ErrConfig, url[5:semi])
+			return paths, cleanup, fmt.Errorf("%w: unsupported image type %q", ErrConfig, typ)
 		}
 		f, cerr := os.CreateTemp(dir, "askx-img-*"+ext)
 		if cerr != nil {

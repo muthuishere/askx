@@ -110,7 +110,7 @@ askx @reviewer -f change.patch --json
 
 An agent with a schema is a typed function: the same shape in `data` every time. A project agent can only name a profile that is already in `askx.yaml`, so a repository cannot bring its own provider, key, hook or policy. `askx init` also gives your agents to Claude Code, Codex and OpenCode, as definitions that run `askx @NAME`.
 
-Four agents come ready-made and need only their name: `askx agent add review`, `debug`, `plan` or `council`.
+Five agents come ready-made and need only their name: `askx agent add review`, `debug`, `plan`, `council` or `askx-ops`.
 
 **A council** is several models or agents that answer the same question, take turns replying to each other, and have one model settle it:
 
@@ -159,7 +159,7 @@ These are the defaults:
 - Writes stay inside the workdir, symlinks resolved.
 - Every call writes one JSONL record to `$ASKX_HOME/audit/`. Prompt and answer are recorded only with `audit.content: true`. `askx audit` shows the last run as a tree, with what each call spent.
 - A key is never printed or stored, and secrets in recorded commands are redacted.
-- `askx serve` listens on a loopback address and always needs a bearer token.
+- `askx serve` listens on a loopback address and needs a bearer token. Only the chat page opens without one, and only at `localhost` on the same computer.
 
 **This is not a sandbox.** The deny list catches obvious accidents, and `bash` can still change anything the user can. Use `--tools none` or a container for untrusted work. An ACP agent runs its own session in bypass, and the audit record says `bypass (acp)`.
 
@@ -174,12 +174,21 @@ ASKX_SERVE_TOKEN=$(openssl rand -hex 24) askx serve    # 127.0.0.1:7711, until S
 ### Chat page
 
 ```sh
-export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)
 askx config set chat.enabled true    # once: the page is off by default
-askx serve --chat                    # then open http://127.0.0.1:7711/chat/ and sign in with the token
+askx serve --chat                    # then open http://localhost:7711/chat/
 ```
 
-New, and not in 0.7.2: it comes with the next release. Talk to your agents and profiles from a browser: streamed answers and steps, the files a run made, another agent for the next message, conversations you can reopen, stop, and approve or decline when `approve: ask` is set. A run goes on when the page is closed. It works in the folder the server was started in and is off without the setting and `--chat`. See [the spec](docs/SPEC.md).
+On the same computer, `localhost` and `127.0.0.1` need no sign-in. Any other address does, this computer's own IP included. To open the page from another device:
+
+```sh
+export ASKX_SERVE_TOKEN=$(openssl rand -hex 24)    # the token to sign in with
+askx serve --chat --addr 0.0.0.0:7711              # prints the address to open; plain HTTP, so only on a network you trust
+```
+
+New in 0.7.3. Talk to your agents and profiles from a browser: streamed answers and steps, files and pictures you attach, a Rewrite button that has your default agent word a prompt better before you send it, the files a run made, keyboard shortcuts, conversations you can reopen or delete, a settings page where you make an agent and choose the default one, stop, and approve or decline when `approve: ask` is set. A run goes on when the page is closed. It works in the folder the server was started in and is off without the setting and `--chat`. See [the spec](docs/SPEC.md).
+
+`askx-ops`, a ready-made agent, looks after your computer: what uses memory, what is slow. It ends with buttons for what it suggests, such as closing an idle agent. Each button shows its command and runs only that, once. Everything else it wants to change is asked about first. A command that only shows something, such as `df -h`, needs no answer.
+When an answer is ready, or an agent needs yours, and the page is not in front of you, a notification on the computer Askx runs on says so. Notifications come from [aos](https://github.com/muthuishere/aos).
 
 The markdown renderer of the page is copied from [Klark](https://github.com/muthuishere/klark) under Apache-2.0; its licence is in [internal/askx/chatmd/LICENSE](internal/askx/chatmd/LICENSE). The logos on the page belong to their owners and do not mean endorsement; their sources are in [internal/askx/chat_logos.md](internal/askx/chat_logos.md).
 

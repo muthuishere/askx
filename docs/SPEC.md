@@ -791,7 +791,7 @@ Decisions taken while building, each the safer reading of the text above:
 | What makes a call an image or a video | An agent's `does`, else the `does` of the profile named with `-p`, else the extension of `-o` (section 3). The profile never changes what `-o` says, and `-o` never changes what the profile does: a disagreement is exit 2 and generates nothing. Less spend over a guess. |
 | `-o` on a call that is not image or video, with a picture's extension | Exit 2: a text answer is not written to a file that looks like a picture. |
 | What a media prompt is made of | The words, each `-f` file and the text piped in, joined by a blank line, with no `<file>` frame and no name, so nothing that names a local file is sent to a provider. The body of an image or video agent goes first, because an image model has no system prompt to put it in. |
-| An image or a PDF given to an image or video call | Exit 2: ToolNexus's image and video calls take text. `--session`, `--schema` and `--system` are exit 2; `--tools` and `--approve` are accepted and ignored, as for a decision. |
+| An image or a PDF given to an image or video call | Exit 2: ToolNexus's image and video calls take text. One picture given with `-f` to a video call is what the video starts with; only a `fal` profile whose model is not a text-to-video one can take it, any other is exit 3 before anything is paid for. `--session`, `--schema` and `--system` are exit 2; `--tools` and `--approve` are accepted and ignored, as for a decision. |
 | Where a direct call's file goes | Only to `-o`, written whole or not at all. The call asks ToolNexus for the bytes inline, so nothing else is saved anywhere. A reply that is only a URL is exit 1: askx makes no request of its own to an address a provider names. When a reply holds more than one file the first is written and the audit record says how many there were; one of another MIME type than the call's is written with a warning. |
 | Where the files of a model's `generate_*` call go | `$ASKX_HOME/media/RUN_ID/`, mode 0700, made when the run's first generation starts (a call that makes none leaves nothing) and never in the working directory, because nobody asked for a file there. What a client saved elsewhere stays where it is. The directories that nothing has been written to for `audit.keep_days` days are deleted when a run makes one, as the audit files are. |
 | When a media tool is offered | When the profile of `defaults.image` or `defaults.video` can be used: its key is set, its client can be built and, with a USD limit in force (the call's own or its run's), a price resolves for it. If not, it is not offered, and `warnings` says why, so a model is not given a tool that could only fail. A call with `--tools none` has none. |
@@ -829,7 +829,7 @@ Decisions taken while building, each the safer reading of the text above:
 | A model that clears the variables | `env -i askx ...` or `unset ASKX_RUN_ID` in its own shell starts a run at the top with a budget of its own. `bash` is not a sandbox (section 9), the deny list does not try to catch this, and the keys the model would need are in its environment already. The contract holds for calls made as written; use `--tools none` or a container for work that must not be able to. |
 | What the skill's list of agents holds | The agents that win by name and have no problem, at most 30, one line each, the description cut at 200 characters with control characters removed. A project agent's description reaches the model, as any file of the repository the model reads does. |
 | A run with no `tools` | It gets no skill: there is no shell, so it cannot compose. A run that has tools sends the skill line after the system prompt, so the system prompt as a test sees it is the prompt, then ToolNexus's skill list. |
-| The token of `askx serve` | Always required, on a loopback address too. 16.12 said none was needed on loopback with no `--token-env`, while sections 11 and 19 say that a loopback server has a token; the reading that gives less access wins. With none set it is exit 3 naming the variable. It is read from the variable `--token-env` names (default `ASKX_SERVE_TOKEN`), removed from the server's own environment at once, so nothing a call starts can read it with `env`, and printed nowhere. |
+| The token of `askx serve` | Required, on a loopback address too, except by the chat page on this machine (16.12). 16.12 said none was needed on loopback with no `--token-env`, while sections 11 and 19 say that a loopback server has a token; the reading that gives less access wins. With none set it is exit 3 naming the variable. It is read from the variable `--token-env` names (default `ASKX_SERVE_TOKEN`), removed from the server's own environment at once, so nothing a call starts can read it with `env`, and printed nowhere. |
 | The address of `askx serve` | A loopback address by default. Another address, a bare `:7711` included, is served, and the banner on stderr says that this is plain HTTP, that the token is the only protection and that TLS belongs in front of it. Nothing is printed on stdout while it runs. A usage error and a failure to start are JSON on stdout like any other command's (exit 2, 3 or 5). SIGINT or SIGTERM stops it: it takes no more requests, waits up to 10 seconds for the calls that are running, cancels what is left, closes every warm process and exits 0. |
 | What a request to `askx serve` may name | A prompt, an agent or a profile, files, a schema, a `tools` mode, a budget and a session, and nothing else: a field the server does not know is HTTP 400, so a misspelt `budget` is not a call with none. There is no field for the approval mode, the deny list, the working directory, a model, a key or a command. `tools` and `budget` may only lower what the call would have had from its agent, its profile and the config: one that would raise it is exit 3 saying what it would raise. A `schema` is the JSON Schema itself (an object, or a string holding one), never a path, because a path would make the server read a file for whoever asks. A body is at most 1 MiB: files are named, not sent. |
 | Which files a request to `askx serve` may name | Those inside the working directory the server was started in, symlinks resolved; a `pick` or `rank` item that is a file stands for its text (as on the command line), so it is held to the same. A path outside is exit 6 with an audit record, as a denied call is. `-`, an empty name, a name with a NUL byte or with a `$` is exit 2: the server has no stdin and no shell. Less reach over convenience. |
@@ -1122,6 +1122,8 @@ the user to run `askx init`. Do not migrate.
 | `audit.content` | bool | `false` | |
 | `audit.keep_days` | int | `30` | `0` keeps everything: no audit file, ledger or media directory is ever deleted. A negative number is exit 3 |
 | `chat.enabled` | bool | `false` | whether `askx serve --chat` may serve the chat page; without it `--chat` is exit 3 |
+| `chat.events` | bool | `false` | whether agents with `when` start by themselves while the chat page is served |
+| `chat.agent` | string | `defaults.text` | who a new conversation on the chat page starts with: `@AGENT` or a profile; one that is gone counts as not set |
 | `price_hook` | path | none | absolute, or starting with `~/`; run as given (16.11) |
 | `price_ttl` | duration | `24h` | |
 | `default_price` | `{in, out}` | `{0, 0}` | USD per 1M tokens; zero prices nothing (section 8) |
@@ -1180,6 +1182,9 @@ Markdown with YAML frontmatter. The name is the file name (`[a-z0-9][a-z0-9_-]*`
 | `tools` | harness value | optional; text only |
 | `schema` | JSON Schema, inline or a path | optional; text and decision |
 | `budget` | `{tokens, usd}` | may lower, never raise |
+| `makes` | `image`, `video` | optional; text only: what the tool that the agent runs makes. The chat page words a rewrite for it |
+| `approve` | `every` | optional; ask before every change. No other value: an agent may only tighten |
+| `when` | event, or a list | optional; global text agents only; starts it under `serve --chat` (16.12), and implies `approve: every` |
 
 Any other key is an error. A project agent that sets a key outside this table, or names a
 profile that does not exist in `askx.yaml`, fails with exit 3. The body is the system prompt.
@@ -1195,6 +1200,11 @@ Rules the table does not show:
 - A `schema` path is relative to the agent file's directory. A project agent's path must stay
   below that directory (no absolute path, no `..`), so a cloned repository cannot point an
   agent at a file elsewhere; a global agent may use any path.
+- `approve: every` asks about each tool call that is not known to only look: reading tools inside the
+  folder and a fixed list of commands (`gate_looks.go`) with no shell syntax are let through, all else
+  is put to someone or, where nobody can answer, refused, in every approve mode. A profile whose tools
+  askx does not run (ACP, `tools: own`) is exit 3, a council is refused, and the agent is not exported
+  to coding agents.
 - Frontmatter then body: the file starts with a `---` line, the frontmatter ends at the next
   `---` line, and everything after is the body. An agent with no body uses the default system
   prompt. `--system` and `@AGENT` together are exit 2.
@@ -1447,7 +1457,7 @@ not a price, so the next step applies. A failure is not cached.
 ### 16.12 `askx serve`
 
 ```
-askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN] [--chat [--origin URL]...]
+askx serve [--addr 127.0.0.1:7711] [--token-env ASKX_SERVE_TOKEN] [--chat [--origin URL]... [--sign-in]]
 POST /v1/ask      body: {"prompt","agent","profile","files","schema","tools","budget","session","stream"}
                   reply: the object in 16.8; with "stream":true, NDJSON
 POST /v1/decide   body: {"prompt","files","pick","rank","filter"}
@@ -1456,7 +1466,8 @@ GET  /v1/agents   reply: {"status":"ok","agents":[{"name","does","description"}]
 POST /mcp         MCP server; one tool per agent, named askx_<agent>
 ```
 
-A bearer token is always required, on a loopback address too. It is the value of the variable
+A bearer token is required, on a loopback address too; the chat page on this machine is the one
+exception (below). It is the value of the variable
 `--token-env` names; with none set, `askx serve` is exit 3 and says which variable. A request
 without `Authorization: Bearer TOKEN` (the scheme in any case) is 401 with
 `WWW-Authenticate: Bearer realm="askx"`, whatever route it asks for. The server removes the
@@ -1497,21 +1508,63 @@ offered.
 in `askx.yaml` as well as the flag, else exit 3 with the command that turns it on. The setting alone
 serves no page, and it is read when the server starts. Without the page nothing under `/chat` exists.
 
-- **Sign-in.** The page's files are public; every route under `/chat/api/` but the sign-in needs one.
-  The token is exchanged for a random ID in a cookie (HttpOnly, SameSite=Strict, path
-  `/chat/api/`, Secure over https), kept by the server as a hash in memory for 30 days, until sign
-  out or until the server stops. The bearer token does not open these routes and the cookie opens
-  no other. A token shorter than 20 characters is exit 3.
-- **Addresses.** Host must be a loopback name or an `--origin`, and a POST must have the matching
-  Origin and `application/json`; else 403 or 415. `--origin` must be https unless it is loopback.
-  `--chat` on an address that is not loopback needs one (exit 2).
+- **Sign-in.** The page's files are public. A request from this machine needs no sign-in: the
+  connection and the Host are both loopback and no proxy header (`Forwarded`, `X-Forwarded-*`,
+  `X-Real-Ip`, `Via`, `Cf-*`, `Tailscale-*`) is there. Every other request to `/chat/api/` does, this
+  machine by its network address or a name included, and `--sign-in` asks here too, for a machine
+  that other people also use or a tunnel that hides itself.
+- **JWT.** The token is exchanged for a JWT (HS256, 30 days) in a cookie (HttpOnly, SameSite=Strict,
+  path `/chat/api/`, Secure over https). Its key is derived from the token, so it outlives a restart
+  with the same token and another token ends it. A sign-out is kept in `chats/.signed-out.json`. The
+  bearer token does not open these routes and the JWT opens no other. An address may try 5 times a
+  minute (429). A token shorter than 20 characters is exit 3.
+- **Without a token** `--chat` runs only on a loopback address, with no `--origin` or `--sign-in` (else
+  exit 3), and `/v1` and `/mcp` answer 401 to everything.
+- **Addresses.** Host must be a loopback name, an `--origin` or, when the server listens on more than
+  this machine, the number of a private IP address (a number cannot be rebound). A POST must have the
+  matching Origin and `application/json`; else 403 or 415. `--origin` must be https unless it is
+  loopback. Over a private IP address the page is plain HTTP, and the banner says so.
 - **Runs** belong to the server and go on when the page closes; a page that returns gets what
   changed. One run at a time in a conversation. Stopping the server stops its runs, and they are
   marked as interrupted. A run is the call of `/v1/ask` with the same policy, budget and audit.
-- **Agents.** Each message may name who answers it. An agent with a memory goes on with the
-  conversation from there, and what it stored is put in the form its API takes. A council and an
-  image or video agent keep no memory: they answer that one message, and nobody after them sees it.
-  Decision agents are not offered.
+- **Attachments.** `POST /chat/api/uploads?name=NAME` takes one file as `application/octet-stream`, at most
+  100 MB, under the same sign-in and Origin rules; its type is told from its content. A message names up
+  to 10 uploads, or files of an earlier message, and they become `in-N.EXT` in the folder of the
+  conversation: copied by a branch, removed by undo. An upload that is not sent goes after a day. A
+  picture, a PDF and a text of up to 200 KB go into the message where the model can take them. An agent
+  with tools is also told the path of every file, for a command that takes one, and its read tool may
+  open these files and nothing else in that folder. An image profile takes no file, a video profile one
+  picture (section 14). A file that nobody could use is 400, and nothing is sent.
+- **Rewrite.** `POST /chat/api/rewrite` gives a better wording of a message and sends nothing. It is one
+  call to the profile of the default agent, without that agent's instructions and with no tools. What it
+  asks for depends on what comes out of the agent the message is for: an answer, an image or a video.
+- **Agents.** A conversation has one agent or profile, the one it began with; another one is another
+  conversation, and a message that names one is 400. A council and an image or video agent keep no
+  memory: each message stands alone. Decision agents are not offered.
+- **Settings.** `GET /chat/api/settings` lists the agents and profiles. `POST /chat/api/settings/default`
+  sets `chat.agent`, `/agent` writes a global agent and `/remove` moves its file to `agents/removed/`.
+  The page cannot loosen anything: a new agent has no tools or those of its profile, a mode is never
+  taken by name, and `approve`, budgets, profiles and project agents are not changed here. What the
+  form does not show stays as it is in the file.
+- **Events.** With `chat.events: true` the server starts global agents by their `when`: `startup` (of
+  the server), `every D` (5m or more), `daily|weekdays|mondays… HH:MM`, `cron M H D M W` in local time
+  (no two starts less than 5 minutes apart; a time slept through runs once, none older than a day), and the machine conditions of the
+  `events` package of aos. A level fires when it is reached and again only after it recovered; network
+  and screen fire on a change. Each start is a new conversation. An agent whose last one works, or
+  waits for an answer that can still be given, is not started; a machine event has a pause of 30 minutes
+  and an agent at most 24 starts a day, whatever starts it. This is early: the settings page does not
+  offer it, and it will change. A
+  notification says that it waits, is done or failed, and a click opens the conversation: on macOS
+  through a small app askx makes in `$ASKX_HOME/notify`, on Linux through `notify-send --action`, on
+  Windows through the icon in the notification area, for a minute. A conversation that a person began
+  tells the same way, unless a page is in front of them: the page says so on its event stream
+  (`stream`, `front`) and with `POST /chat/api/front`, and what it said ends with that stream. `/settings/notify` posts a test. Agent files and the setting are read again
+  every 15 seconds, and `POST /chat/api/settings/events` sets it.
+- **Buttons.** An answer may end with a fenced `buttons` block, one `LABEL | COMMAND` a line, at most
+  8. `POST …/{id}/do {turn, action}` presses one of the last answer; the server reads the command from
+  the saved answer, never from the request. It is a message, and under `approve: every` it approves
+  that exact `bash` command once, in that run. The deny list, the working directory rule and the guard
+  still apply. A line that cannot be shown whole (control characters, over 500 bytes) is left out.
 - **Branching** copies the turns up to an answer, their files and the askx session up to there into
   a new conversation, which whoever gave that answer goes on with.
 - **What an agent runs on.** Next to an agent the page shows the product and, where the owner of the mark
@@ -1533,9 +1586,12 @@ serves no page, and it is read when the server starts. Without the page nothing 
   `files_unsure` is left where it is and served from there while it has not changed. A file that
   looks like it holds a secret has no preview. At most 40 files of a run are shown.
 - **Approval.** With `approve: ask` a run waits as in section 9 and the page shows the tool and its
-  arguments; an answer runs that one call. The page cannot change the approval mode.
+  arguments; an answer runs that one call. An expired request can only be declined (409). The page cannot
+  change the approval mode.
 - **Records.** `$ASKX_HOME/chats/ID/chat.json` (0600), with the files made; the memory is the askx
-  session `chat-ID`. One server with `--chat` at a time for an `ASKX_HOME`.
+  session `chat-ID`. `POST …/{id}/delete` deletes both, the session's
+  backups and a request that waits; it is 409 while a run works. What a run wrote in the folder, the audit
+  log and a history that an agent's own program keeps stay. One server with `--chat` at a time for an `ASKX_HOME`.
 - **Untrusted text.** Answers are markdown rendered by the server with no raw HTML and no remote
   image, under a Content-Security-Policy that allows no inline script.
 - A CLI profile's answer arrives in one piece, and a council has no memory between messages.

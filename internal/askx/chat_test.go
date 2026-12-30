@@ -38,6 +38,7 @@ func (e *env) chat(origins ...string) *chatPage {
 		e.t.Fatal(err)
 	}
 	s.chat = c
+	c.ask = true // the tests run on this machine; TestChat_ThisMachineNeedsNoSignIn is about that
 	ts := httptest.NewServer(s.handler())
 	p := &chatPage{t: e.t, e: e, c: c, url: ts.URL}
 	stopped := false
@@ -224,7 +225,7 @@ func TestChat_OnlyThePageItselfIsPublic(t *testing.T) {
 		}
 	}
 	for _, c := range [][2]string{{"GET", "state"}, {"GET", "events?chat=" + id}, {"GET", "chats/" + id + "/files/img-1.png"}, {"POST", "chats"}, {"POST", "signout"},
-		{"POST", "chats/" + id + "/send"}, {"POST", "chats/" + id + "/stop"}, {"POST", "chats/" + id + "/answer"}, {"POST", "chats/" + id + "/undo"}, {"POST", "chats/" + id + "/rename"}, {"POST", "chats/" + id + "/branch"}} {
+		{"POST", "chats/" + id + "/send"}, {"POST", "chats/" + id + "/stop"}, {"POST", "chats/" + id + "/answer"}, {"POST", "chats/" + id + "/undo"}, {"POST", "chats/" + id + "/rename"}, {"POST", "chats/" + id + "/branch"}, {"POST", "chats/" + id + "/delete"}} {
 		for _, ck := range []*http.Cookie{nil, {Name: "askx_chat", Value: "x"}, {Name: "askx_chat", Value: serveToken}} {
 			a := p.do(c[0], "/chat/api/"+c[1], map[string]any{}, func(r *http.Request) {
 				r.Header.Set("Authorization", "Bearer "+serveToken) // the page has a sign-in of its own
@@ -274,11 +275,7 @@ func TestChat_SignIn(t *testing.T) {
 		t.Errorf("after signing out the old cookie still works: %d", a.status)
 	}
 	p.signIn()
-	p.c.mu.Lock()
-	for k := range p.c.signIns {
-		p.c.signIns[k] = time.Now().Add(-time.Second)
-	}
-	p.c.mu.Unlock()
+	p.cookie.Value = newChatJWT(p.c.jwtKey, time.Now().Add(-time.Hour), time.Hour-time.Second)
 	if a := p.do("GET", "/chat/api/state", nil, nil); a.status != 401 {
 		t.Errorf("an expired sign-in still works: %d", a.status)
 	}
@@ -418,11 +415,16 @@ func TestChat_FlagsThatWouldExposeItAreRefused(t *testing.T) {
 	e := newEnv(t)
 	e.write()
 	for _, args := range [][]string{
-		{"--origin", "https://a.example"}, {"--chat", "--addr", "0.0.0.0:0"}, {"--chat", "--addr", ":0"}, {"--chat", "--origin", "http://192.168.1.4:7711"},
+		{"--origin", "https://a.example"}, {"--sign-in"}, {"--chat", "--origin", "http://192.168.1.4:7711"},
 		{"--chat", "--origin", "a.example"}, {"--chat", "--origin", "https://a.example/chat"}, {"--chat", "--origin", "https://u:p@a.example"}, {"--chat", "--origin", "*"},
 	} {
 		if o := e.run("", append([]string{"serve"}, args...)...); o.code != ExitUsage {
 			t.Errorf("%v: exit %d %s", args, o.code, o.stderr)
+		}
+	}
+	for _, args := range [][]string{{"--addr", "0.0.0.0:0"}, {"--addr", ":0"}, {"--sign-in"}, {"--origin", "https://a.example"}} { // others can come, so there has to be a token
+		if o := e.run("", append([]string{"serve", "--chat"}, args...)...); o.code != ExitConfig || !strings.Contains(o.stdout, "bearer token") {
+			t.Errorf("no token, %v: exit %d %s", args, o.code, o.stdout)
 		}
 	}
 	e.vars[defaultTokenEnv] = "short"
@@ -721,6 +723,89 @@ func TestChat_WhatAnAnswerSaysCannotRunInThePage(t *testing.T) {
 	}
 	if n := strings.Count(string(js), "innerHTML"); n != 1 { // the one place that takes HTML takes what Go rendered
 		t.Errorf("app.js has %d uses of innerHTML", n)
+	}
+}
+
+func TestChat_ADeletedConversationIsGone(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	os.WriteFile("mine.txt", []byte("x"), 0o644)
+	hold := make(chan struct{})
+	n := 0
+	e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn {
+		if n++; n == 3 {
+			<-hold
+		}
+		return say("ok")
+	})
+	p := e.chat().signIn()
+	id, other := p.start("profile", "m", "one zebra"), ""
+	p.until(id, turnDone)
+	p.must("chats/"+id+"/send", map[string]any{"text": "undone zebra"})
+	p.until(id, turnDone)
+	p.must("chats/"+id+"/undo", map[string]any{}) // undo keeps a backup of the session
+	if ents, _ := os.ReadDir(backupDir(e.home, "chat-"+id)); len(ents) == 0 {
+		t.Fatal("undo made no backup: this test checks nothing")
+	}
+	p.must("chats/"+id+"/send", map[string]any{"text": "two zebra"})
+	if a := p.do("POST", "/chat/api/chats/"+id+"/delete", map[string]any{}, nil); a.status != 409 {
+		t.Errorf("while it works: %d", a.status)
+	}
+	close(hold)
+	p.until(id, turnDone)
+	other = p.start("profile", "m", "keep")
+	p.until(other, turnDone)
+	v := p.c.conv(id)
+	p.must("chats/"+id+"/delete", map[string]any{})
+	if a := p.do("POST", "/chat/api/chats/"+id+"/delete", map[string]any{}, nil); a.status != 404 {
+		t.Errorf("twice: %d", a.status)
+	}
+	if err := p.c.rename(v, "back"); err == nil { // a request that had found it before
+		t.Error("it was renamed after it was deleted")
+	}
+	if err := p.c.send(v, "back", false, nil); err == nil {
+		t.Error("it took a message after it was deleted")
+	}
+	filepath.WalkDir(e.home, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		if strings.Contains(d.Name(), id) {
+			t.Errorf("left: %s", path)
+		}
+		if b, _ := os.ReadFile(path); bytes.Contains(b, []byte("zebra")) {
+			t.Errorf("its words are still in %s", path)
+		}
+		return nil
+	})
+	if rows := p.c.rows(); len(rows) != 1 || rows[0].ID != other || sessionTurns(e.home, "chat-"+other) == 0 {
+		t.Errorf("the other one: %+v", rows)
+	}
+	if _, err := os.Stat("mine.txt"); err != nil {
+		t.Error("a file of the folder went with it")
+	}
+}
+
+// One whose first message failed has no session, and neither has one that makes images.
+func TestChat_AConversationWithoutASessionIsDeleted(t *testing.T) {
+	e := newEnv(t)
+	e.mockFunc("m", testkit.OpenAI, func(testkit.Request) testkit.Turn { return say("ok") })
+	e.useDefault("text", "m")
+	p := e.chat().signIn()
+	id := p.start("profile", "m", "hi")
+	p.until(id, turnDone)
+	st, err := openStore(e.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Delete("chat-" + id); err != nil {
+		t.Fatal(err)
+	}
+	p.must("chats/"+id+"/delete", map[string]any{})
+	if rows := p.c.rows(); len(rows) != 0 {
+		t.Errorf("%+v", rows)
 	}
 }
 

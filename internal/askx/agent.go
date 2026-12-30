@@ -38,6 +38,9 @@ type Agent struct {
 	Rounds      int           `json:"rounds,omitempty"` // how often they answer; 0 means once
 	Schema      string        `json:"schema,omitempty"` // inline JSON, or the absolute path of a schema file
 	Budget      *BudgetLimits `json:"budget,omitempty"`
+	Makes       string        `json:"makes,omitempty"`   // image | video: what the tool of a text agent makes
+	Approve     string        `json:"approve,omitempty"` // every: each change is asked about first
+	When        []string      `json:"when,omitempty"`    // the events that start it by itself (chat_events.go)
 	Body        string        `json:"body"`
 	Source      string        `json:"source"`
 	Path        string        `json:"path"`
@@ -54,6 +57,20 @@ type agentFront struct {
 	Rounds      int           `yaml:"rounds"`
 	Schema      yaml.Node     `yaml:"schema"`
 	Budget      *BudgetLimits `yaml:"budget"`
+	Makes       string        `yaml:"makes"`
+	Approve     string        `yaml:"approve"`
+	When        whenList      `yaml:"when"`
+}
+
+// whenList is one event or a list of them.
+type whenList []string
+
+func (l *whenList) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		*l = whenList{n.Value}
+		return nil
+	}
+	return n.Decode((*[]string)(l))
 }
 
 // agentOut is the frontmatter askx writes, keys in reading order.
@@ -67,6 +84,9 @@ type agentOut struct {
 	Rounds      int           `yaml:"rounds,omitempty"`
 	Schema      *yaml.Node    `yaml:"schema,omitempty"`
 	Budget      *BudgetLimits `yaml:"budget,omitempty"`
+	Makes       string        `yaml:"makes,omitempty"`
+	Approve     string        `yaml:"approve,omitempty"`
+	When        []string      `yaml:"when,omitempty,flow"`
 }
 
 // splitFrontmatter cuts an agent file into its YAML head and its body.
@@ -126,7 +146,7 @@ func parseAgent(name, path, source string, data []byte) (*Agent, error) {
 		return nil, err
 	}
 	a := &Agent{Name: name, Does: f.Does, Description: f.Description, Profile: f.Profile, Model: f.Model, Tools: f.Tools,
-		Ask: f.Ask, Rounds: f.Rounds, Budget: f.Budget, Body: string(body), Source: source, Path: path}
+		Ask: f.Ask, Rounds: f.Rounds, Budget: f.Budget, Makes: f.Makes, Approve: f.Approve, When: f.When, Body: string(body), Source: source, Path: path}
 	if !validDoes(a.Does) {
 		return nil, fmt.Errorf("does: %q is not one of %s", a.Does, strings.Join(doesValues, ", "))
 	}
@@ -150,6 +170,28 @@ func parseAgent(name, path, source string, data []byte) (*Agent, error) {
 	}
 	if err := checkCouncil(a.Ask, a.Rounds); err != nil {
 		return nil, err
+	}
+	if a.Makes != "" && (a.Does != DoesText || a.Makes != DoesImage && a.Makes != DoesVideo) {
+		return nil, errors.New("makes: image or video, and only for a text agent whose tool makes one")
+	}
+	if a.Approve != "" && a.Approve != ApproveEvery {
+		return nil, fmt.Errorf("approve: an agent takes only %s, which asks before every change", ApproveEvery)
+	}
+	if a.asksEvery() && len(a.Ask) > 0 {
+		return nil, errors.New("ask: an agent that asks before every change, or starts by itself, cannot ask a council: askx could not hold its members to that")
+	}
+	if len(a.When) > 0 {
+		if source == agentProject {
+			return nil, errors.New("when: a project agent cannot start by itself; only one of your own can")
+		}
+		if a.Does != DoesText {
+			return nil, errors.New("when: only a text agent starts by itself")
+		}
+		for _, w := range a.When {
+			if _, err := parseWhen(w); err != nil {
+				return nil, fmt.Errorf("when: %v", err)
+			}
+		}
 	}
 	if a.Budget != nil {
 		if _, err := parseTokenLimit(a.Budget.Tokens); err != nil {
@@ -354,6 +396,18 @@ func checkAgent(cfg *Config, a *Agent) error {
 	return nil
 }
 
+// asksEvery says that this agent asks before every change. One that starts by itself always does: nobody
+// is watching when it begins.
+func (a *Agent) asksEvery() bool { return a != nil && (a.Approve == ApproveEvery || len(a.When) > 0) }
+
+// makes is what comes out of this agent: image, video, or "" for an answer.
+func (a *Agent) makes() string {
+	if a.Does == DoesImage || a.Does == DoesVideo {
+		return a.Does
+	}
+	return a.Makes
+}
+
 // What an agent sets in a call. Precedence is flag, agent, profile, global (spec section 4).
 
 // agentProfile is the profile the agent names, or "".
@@ -436,7 +490,7 @@ func (r *run) modelFor(profile string, primary bool) string {
 
 // render writes the file text of an agent.
 func (a *Agent) render() ([]byte, error) {
-	out := agentOut{Does: a.Does, Description: a.Description, Profile: a.Profile, Model: a.Model, Tools: a.Tools, Ask: a.Ask, Rounds: a.Rounds, Budget: a.Budget}
+	out := agentOut{Does: a.Does, Description: a.Description, Profile: a.Profile, Model: a.Model, Tools: a.Tools, Ask: a.Ask, Rounds: a.Rounds, Budget: a.Budget, Makes: a.Makes, Approve: a.Approve, When: a.When}
 	if a.Schema != "" {
 		var n yaml.Node
 		if strings.HasPrefix(strings.TrimSpace(a.Schema), "{") {

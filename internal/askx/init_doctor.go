@@ -358,6 +358,11 @@ func runInit(o IO, deps initDeps) int {
 		res["not_added"] = failed
 	}
 	if deps.hosts != nil && lookup(noHostsEnv) == "" {
+		if added, err := addOps(h); err != nil {
+			fmt.Fprintln(o.Stderr, "askx: init: the agent "+opsAgent+" could not be added:", err)
+		} else if added {
+			res["agent_added"] = opsAgent
+		}
 		done, err := deps.hosts(o)
 		done.report(res, err) // the config is written and works either way
 	}

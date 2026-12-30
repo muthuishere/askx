@@ -30,6 +30,7 @@ type run struct {
 	// what the call resolved to, shared by every attempt of a fallback chain
 	agent    *Agent // the agent called with @name, nil without one
 	input    promptInput
+	picture  string // what a video starts with, as a data: URI
 	schema   *loadedSchema
 	outPath  string  // absolute -o path, empty without -o
 	tokens   int64   // token limit of the whole call; 0 means none
@@ -755,6 +756,11 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		r.recordApprove = "bypass (own tools)"
 	}
 
+	every := r.agent.asksEvery()
+	if every && tools != ToolsNone && (b.Style == "acp" || b.Own) {
+		return ExitConfig, model, fmt.Sprintf("agent %q asks before every change, and profile %q runs its own tools, which askx cannot hold back: use a profile without tools: own that is not acp, or tools: none", r.agent.Name, name)
+	}
+
 	var tk *tn.Toolkit
 	if toolkitOn(tools) {
 		bc := tn.BuiltinsConfig{
@@ -801,7 +807,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		defer tk.Close()
 	}
 
-	g := &gate{r: r, pol: pol, dir: dir, workReal: workReal, mode: mode, canAsk: canAsk, stops: tools == ToolsStandard && b.Style != "acp"}
+	g := &gate{r: r, pol: pol, dir: dir, workReal: workReal, mode: mode, canAsk: canAsk, every: every, stops: tools == ToolsStandard && b.Style != "acp"}
 	if toolkitOn(tools) {
 		gd, err := r.newGuard(ctx, tk)
 		if err != nil {

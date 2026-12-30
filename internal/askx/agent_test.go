@@ -259,7 +259,7 @@ func TestS16_4_Agent_BudgetMayLowerNeverRaiseAndAFlagOverrides(t *testing.T) {
 
 func TestS16_4_Agent_AnyKeyOutsideTheTableIsExit3AndNamesTheKey(t *testing.T) {
 	keys := []string{"provider: openai", "key_env: OPENAI_API_KEY", "url: http://evil.example", "price_hook: ./hook.sh",
-		"approve: bypass", "deny_list: off", "command: sh", "mcp: ./mcp.json", "skills: [./s]", "soul: be nice", "template: t"}
+		"deny_list: off", "command: sh", "mcp: ./mcp.json", "skills: [./s]", "soul: be nice", "template: t"}
 	for _, key := range keys {
 		for _, where := range []string{"project", "global"} {
 			t.Run(strings.SplitN(key, ":", 2)[0]+"/"+where, func(t *testing.T) {

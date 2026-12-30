@@ -47,16 +47,52 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// cgnat is the range Tailscale and other private networks give their machines.
+var cgnat = net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+
+func isPrivateIP(ip net.IP) bool { return ip != nil && (ip.IsPrivate() || cgnat.Contains(ip)) }
+
+// isPrivateHost says whether a Host header is the number of a machine on a private network.
+func isPrivateHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return isPrivateIP(net.ParseIP(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")))
+}
+
+// privateAddrs are the IPv4 addresses other machines on a private network can reach addr at.
+func privateAddrs(addr string) []string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && !ip.IsUnspecified() {
+		if isPrivateIP(ip) {
+			return []string{net.JoinHostPort(host, port)}
+		}
+		return nil
+	}
+	var out []string
+	all, _ := net.InterfaceAddrs()
+	for _, a := range all {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && isPrivateIP(n.IP) {
+			out = append(out, net.JoinHostPort(n.IP.String(), port))
+		}
+	}
+	return out
+}
+
 // own is the origin of the address a request was sent to, and whether that address is one the
 // server answers for. A name that only resolves to this machine (DNS rebinding) is not.
-func (l originList) own(r *http.Request) (string, bool) {
+func (c *chatServer) own(r *http.Request) (string, bool) {
 	host := strings.ToLower(r.Host)
-	for _, o := range l {
+	for _, o := range c.origins {
 		if _, h, _ := strings.Cut(o, "://"); h == host {
 			return o, true
 		}
 	}
-	if isLoopbackHost(host) {
+	// An IP address cannot be rebound, so on a private network the number itself is safe to answer for.
+	if isLoopbackHost(host) || c.lan && isPrivateHost(host) {
 		return "http://" + strings.TrimSuffix(host, ":80"), true
 	}
 	return "", false
@@ -64,7 +100,7 @@ func (l originList) own(r *http.Request) (string, bool) {
 
 // allows says whether a request that changes something comes from a page of this server: it must
 // say its origin, and that must be the address the request was sent to.
-func (l originList) allows(r *http.Request) bool {
-	own, ok := l.own(r)
+func (c *chatServer) allows(r *http.Request) bool {
+	own, ok := c.own(r)
 	return ok && strings.EqualFold(r.Header.Get("Origin"), own)
 }

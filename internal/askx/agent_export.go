@@ -259,6 +259,9 @@ func hostAgents(h string) (agents []*Agent, skipped map[string]string) {
 	skipped = map[string]string{}
 	slugs := map[string]string{}
 	for _, e := range discover([]agentDir{{globalAgentDir(h), agentGlobal}}) {
+		if e.Agent.asksEvery() { // it needs the person: a coding agent has nobody to put its questions to
+			continue
+		}
 		switch other := slugs[hostSlug(e.Name)]; {
 		case !e.Active:
 		case e.Err != nil:
