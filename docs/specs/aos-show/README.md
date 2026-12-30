@@ -106,7 +106,7 @@ These replace anything above that differs.
 - **Windows screen readers** are part of finishing `notice`, not an extra.
 - **Desktop buttons come last**, once a Mac press is proven.
 - **Order:** notice on Mac and Windows, then the rest of the command line, more shapes, popup, HTML, desktop buttons.
-- **Shape (open, for the owner):** aos suggests `speech` for plain notices and `leaf` when a command is shown, because an oval uses at most about 64% of its box for text.
+- **Shapes:** the owner found `leaf` still too much like a rectangle. `moon`, `cloud` and `pebble`, with ball buttons on the edge, then ran as real windows on Mac and Windows and took real presses (`round-*.png`, `trial/round-*`). Start with `pebble` as the default (more room than `moon`); the owner has not made a final pick.
 
 ## For aos to work out
 
