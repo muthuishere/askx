@@ -725,6 +725,9 @@ func TestChat_WhatAnAnswerSaysCannotRunInThePage(t *testing.T) {
 	if n := strings.Count(string(js), "innerHTML"); n != 1 { // the one place that takes HTML takes what Go rendered
 		t.Errorf("app.js has %d uses of innerHTML", n)
 	}
+	if js, _ = chatWeb.ReadFile("chatweb/schedule.js"); len(js) == 0 || strings.Contains(string(js), "innerHTML") {
+		t.Error("schedule.js takes HTML")
+	}
 }
 
 func TestChat_ADeletedConversationIsGone(t *testing.T) {

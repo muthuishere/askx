@@ -431,6 +431,31 @@ func TestSchedule_ADeletedConversationEndsItsRun(t *testing.T) {
 	p.ran("tidy", runWaiting)
 }
 
+func TestSchedule_TheFormWritesTheAgentFile(t *testing.T) {
+	e := newEnv(t)
+	e.mock("m", testkit.OpenAI, say("ok"))
+	e.useDefault("text", "m")
+	e.profile("free", "{does: text, provider: cli, command: claude, tools: own}")
+	p := e.chat().signIn()
+	form := map[string]any{"new": true, "name": "Morning tidy", "body": "", "tools": true, "when": []string{"daily 09:00"}, "steps": []string{" Look ", "", "Report"}}
+	p.must("settings/agent", form)
+	a := p.schedule().Agents
+	if len(a) != 1 || a[0].Name != "morning-tidy" || strings.Join(a[0].Steps, "|") != "Look|Report" || a[0].Description != "Look" || a[0].Next != nil {
+		t.Fatalf("%+v", a)
+	}
+	p.must("settings/agent", map[string]any{"name": "morning-tidy", "body": "x", "tools": true}) // the other form leaves them
+	if a = p.schedule().Agents; len(a) != 1 || len(a[0].Steps) != 2 || len(a[0].When) != 1 {
+		t.Errorf("%+v", a)
+	}
+	if r := p.do("POST", "/chat/api/settings/agent", map[string]any{"name": "morning-tidy", "body": "x", "tools": true, "profile": "free"}, nil); r.status != 409 || !strings.Contains(string(r.body), "tools of its own") {
+		t.Errorf("%d %s", r.status, r.body)
+	}
+	p.must("settings/agent", map[string]any{"name": "morning-tidy", "body": "x", "tools": true, "when": []string{}, "steps": []string{}})
+	if a = p.schedule().Agents; len(a) != 0 {
+		t.Errorf("%+v", a)
+	}
+}
+
 func TestCronNext(t *testing.T) {
 	for _, c := range [][3]string{
 		{"daily 09:00", "2026-12-30 09:00", "2026-12-31 09:00"},

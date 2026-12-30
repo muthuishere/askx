@@ -187,8 +187,24 @@ askx serve --chat --addr 0.0.0.0:7711              # prints the address to open;
 
 New in 0.7.3. Talk to your agents and profiles from a browser: streamed answers and steps, files and pictures you attach, a Rewrite button that has your default agent word a prompt better before you send it, the files a run made, keyboard shortcuts, conversations you can reopen or delete, a settings page where you make an agent and choose the default one, stop, and approve or decline when `approve: ask` is set. A run goes on when the page is closed. It works in the folder the server was started in and is off without the setting and `--chat`. See [the spec](docs/SPEC.md).
 
-`askx-ops`, a ready-made agent, looks after your computer: what uses memory, what is slow. It ends with buttons for what it suggests, such as closing an idle agent. Each button shows its command and runs only that, once. Everything else it wants to change is asked about first. A command that only shows something, such as `df -h`, needs no answer.
-When an answer is ready, or an agent needs yours, and the page is not in front of you, a notification on the computer Askx runs on says so. Notifications come from [aos](https://github.com/muthuishere/aos).
+**Scheduled agents** (also new). `askx-ops` looks after your computer: what uses memory, what is slow. Give it, or any agent of your own, a `when`, and it starts while the chat server runs:
+
+```yaml
+# in ~/.config/askx/agents/NAME.md, or on the page under Scheduled agents
+when: [memory below 10GB, weekdays 09:00]
+steps:                                   # optional: one after another, in one conversation
+  - Check the disk and list what takes the most space.
+  - Remove Docker images older than two days.
+```
+
+```sh
+askx config set chat.events true    # off by default
+```
+
+Each start opens a conversation. If a step fails, or you decline what it asks for, the later steps are not run. The page shows the last runs, and you can run or pause an agent there. When it needs you, or could not finish, and the page is not in front, a notification opens that conversation. `askx-ops` ends with buttons for what it suggests, such as closing an idle agent. Each button shows its command and runs only that, once. Everything else it wants to change is asked about first. A command that only shows something, such as `df -h`, needs no answer. Other events are `startup`, `every 2h`, `cron`, `battery below 20%`, `network offline`, `screen unlocked`, `idle 10m` and `wake`. The machine events and notifications come from [aos](https://github.com/muthuishere/aos).
+
+When an answer is ready, or an agent needs yours, and the page is not in front of you, a notification on the computer Askx runs on says so.
+
 
 The markdown renderer of the page is copied from [Klark](https://github.com/muthuishere/klark) under Apache-2.0; its licence is in [internal/askx/chatmd/LICENSE](internal/askx/chatmd/LICENSE). The logos on the page belong to their owners and do not mean endorsement; their sources are in [internal/askx/chat_logos.md](internal/askx/chat_logos.md).
 

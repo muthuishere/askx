@@ -1194,6 +1194,7 @@ Markdown with YAML frontmatter. The name is the file name (`[a-z0-9][a-z0-9_-]*`
 | `makes` | `image`, `video` | optional; text only: what the tool that the agent runs makes. The chat page words a rewrite for it |
 | `approve` | `every` | optional; ask before every change. No other value: an agent may only tighten |
 | `when` | event, or a list | optional; global text agents only; starts it under `serve --chat` (16.12), and implies `approve: every` |
+| `steps` | list of strings | optional; global text agents without `ask` only; at most 10 messages for a run that `when` or the page starts (16.12) |
 
 Any other key is an error. A project agent that sets a key outside this table, or names a
 profile that does not exist in `askx.yaml`, fails with exit 3. The body is the system prompt.
@@ -1553,23 +1554,38 @@ serves no page, and it is read when the server starts. Without the page nothing 
   memory: each message stands alone. Decision agents are not offered.
 - **Settings.** `GET /chat/api/settings` lists the agents and profiles. `POST /chat/api/settings/default`
   sets `chat.agent`, `/agent` writes a global agent and `/remove` moves its file to `agents/removed/`.
+  `when` and `steps` in `/agent` replace those of the file; absent, they stay. A start is refused on a
+  profile that uses tools of its own, which cannot be held to `approve: every`.
   The page cannot loosen anything: a new agent has no tools or those of its profile, a mode is never
   taken by name, and `approve`, budgets, profiles and project agents are not changed here. What the
   form does not show stays as it is in the file.
 - **Events.** With `chat.events: true` the server starts global agents by their `when`: `startup` (of
   the server), `every D` (5m or more), `daily|weekdays|mondays… HH:MM`, `cron M H D M W` in local time
-  (no two starts less than 5 minutes apart; a time slept through runs once, none older than a day), and the machine conditions of the
+  (no two starts less than 5 minutes apart; a time slept through, or passed while the server was off,
+  runs once, none older than a day), and the machine conditions of the
   `events` package of aos. A level fires when it is reached and again only after it recovered; network
   and screen fire on a change. Each start is a new conversation. An agent whose last one works, or
   waits for an answer that can still be given, is not started; a machine event has a pause of 30 minutes
-  and an agent at most 24 starts a day, whatever starts it. This is early: the settings page does not
-  offer it, and it will change. A
-  notification says that it waits, is done or failed, and a click opens the conversation: on macOS
+  and an agent at most 24 starts a day, whatever starts it; only those the person starts do not count. A
+  notification says that it waits, failed, or is done and offers buttons, unless a page is in front, and a click opens the conversation: on macOS
   through a small app askx makes in `$ASKX_HOME/notify`, on Linux through `notify-send --action`, on
   Windows through the icon in the notification area, for a minute. A conversation that a person began
   tells the same way, unless a page is in front of them: the page says so on its event stream
   (`stream`, `front`) and with `POST /chat/api/front`, and what it said ends with that stream. `/settings/notify` posts a test. Agent files and the setting are read again
   every 15 seconds, and `POST /chat/api/settings/events` sets it.
+- **Runs.** Each start, and `POST /chat/api/schedule/run {name}`, is a run: one conversation, whose first
+  message is the first of `steps`. When a message ends well the next step is sent; a failure, a stop, a
+  declined request (once the agent has heard of it) or a spent budget ends the run, and the rest is not
+  sent. The steps are those of the start. The agent's `budget` holds for all of them together. A run
+  that waits for an approval goes on after a restart of the server; one that was working is `cut` and is
+  not resumed. `$ASKX_HOME/schedule.json` keeps who is paused, when each start last happened, and the
+  last 20 runs of each agent (`running`, `waiting`, `finished`, `failed`, `blocked`, `unanswered`, `stopped`,
+  `cut`, `skipped`); a run whose request expires (`approve_ttl`) is `unanswered`, and the next may start. A start while the last run is not over is `skipped`, and several in a row are one entry. A
+  file that cannot be read is moved to `schedule.json.bad`. `finished` says that every step ended
+  without an error, not that the work is right. `GET /chat/api/schedule` lists the agents with a start
+  or steps, `POST /chat/api/schedule/pause {name, on}` pauses one: a time that passes meanwhile is not
+  made up for, and neither is one while `chat.events` is off. An agent of the folder with the same name
+  does not run in its place: the start is refused.
 - **Buttons.** An answer may end with a fenced `buttons` block, one `LABEL | COMMAND` a line, at most
   8. `POST …/{id}/do {turn, action}` presses one of the last answer; the server reads the command from
   the saved answer, never from the request. It is a message, and under `approve: every` it approves

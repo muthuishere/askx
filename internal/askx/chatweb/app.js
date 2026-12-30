@@ -22,7 +22,7 @@ const S = {
   turns: new Map(),  // turn ID -> {v, node}
   seq: 0,            // the last event number seen
   pick: null,        // who a new conversation talks to
-  page: '',          // 'settings', 'settings/new' or 'settings/NAME' instead of a conversation
+  page: '',          // 'settings', 'settings/new', 'settings/NAME' or 'schedule…' instead of a conversation
   notes: [],         // answers of /cost and /help, on this page only
   files: [],         // attached to the next message: {id, name, kind, size, state: up | '' , kept}
   rw: null,          // a rewrite: {was, now} once it is there, {stop} while it is made
@@ -67,7 +67,7 @@ function follow() {
   heard = Date.now();
   es.onopen = () => { alive(); if (mine === es) sayFront() };
   es.addEventListener('ping', alive);
-  es.addEventListener('list', e => { if (mine !== es) return; alive(); S.rows = JSON.parse(e.data); drawList(); if (S.id && !S.rows.some(r => r.id === S.id)) go('') });
+  es.addEventListener('list', e => { if (mine !== es) return; alive(); S.rows = JSON.parse(e.data); drawList(); onRows(); if (S.id && !S.rows.some(r => r.id === S.id)) go('') });
   es.addEventListener('chat', e => { if (mine !== es || S.id !== id) return; alive(); take(JSON.parse(e.data)) });
   es.onerror = () => {
     if (mine !== es) return;
@@ -190,6 +190,7 @@ function askBox(t) {
     catch (f) { err.textContent = f.message; err.hidden = false }
   };
   const no = el('button', {class: 'btn', type: 'button', onclick: () => { if (label.hidden) { label.hidden = false; no.textContent = 'Send decline'; why.focus() } else answer(false) }}, 'Decline');
+  if (live(S.chat.run)) box.append(el('p', {class: 'note1'}, 'Approve counts for this one time. If you decline, the later steps are not run.'));
   box.append(label, err, el('div', {class: 'acts'}, a.cut ? null : shut ? el('button', {class: 'btn main-a', type: 'button', onclick: show}, 'Show all of it') : el('button', {class: 'btn main-a yes', type: 'button', onclick: () => answer(true)}, 'Approve'), no));
   return box;
 }
@@ -198,7 +199,7 @@ function expiry() {
     const m = Math.ceil((new Date(d.dataset.exp) - Date.now()) / 60000), yes = d.closest('.box').querySelector('.yes');
     const t = m <= 0 ? 'It has expired, so it can only be declined.' : m < 60 ? 'in ' + m + ' min' : 'in ' + Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '');
     if (d.textContent !== t) d.textContent = t;
-    if (m <= 0) yes.disabled = true;
+    if (m <= 0 && yes) yes.disabled = true;
   }
 }
 setInterval(expiry, 15000);
@@ -235,7 +236,7 @@ function zoom(f, alt) {
 }
 function userNode(t) {
   const fs = t.files || [];
-  return el('div', {class: 'user'}, (t.image ? '/image ' : '') + t.text, fs.length ? el('div', {class: 'given'}, fs.map(f => {
+  return el('div', {class: 'user'}, t.step && S.chat.run && (S.chat.run.steps || []).length > 1 ? el('b', {class: 'stepn'}, 'Step ' + t.step) : null, (t.image ? '/image ' : '') + t.text, fs.length ? el('div', {class: 'given'}, fs.map(f => {
     const chip = () => el('a', {class: 'chipf', href: fileURL(f, true), download: f.caption, title: 'Download ' + f.caption}, f.caption);
     if (f.gone) return el('span', {class: 'chipf'}, f.caption + ' (gone)');
     if (f.kind !== 'image' || f.big) return chip();
@@ -306,7 +307,7 @@ function drawList() {
   if (!rows.length) { box.append(el('p', {class: 'none'}, q ? 'No conversation matches “' + S.q + '”.' : 'Your conversations will appear here.')); return }
   for (const [name, x] of [['Today', rows.filter(r => new Date(r.updated).toDateString() === today)], ['Earlier', rows.filter(r => new Date(r.updated).toDateString() !== today)]]) {
     if (x.length) box.append(el('h2', {}, name), ...x.map(c => {
-      const s = NAMES[c.state];
+      const s = NAMES[c.state] || c.run === 'blocked' && RUNS.blocked;
       return el('button', {class: 'row', type: 'button', 'data-id': c.id, title: c.event ? 'Began by itself' : null, 'aria-current': String(c.id === S.id), onclick: () => go(c.id)},
         el('span', {class: 't'}, c.title), el('span', {class: 'w'}, when(c.updated)), el('span', {class: 'a by'}, named(c.runs, c.agent)), s ? el('span', {class: 'st ' + s[0]}, s[1]) : el('span'));
     }));
@@ -346,7 +347,8 @@ function drawChat(bottom) {
     t.isLast = isLast;
     nodes.push(...t.node);
   }
-  const notes = notesBox();
+  const notes = notesBox(), run = runStrip();
+  if (run) nodes.unshift(run);
   if (notes) nodes.push(notes);
   // only what changed is replaced, so a selection, an open list or a half written reason stays
   nodes.forEach((n, i) => { if (col.children[i] !== n) col.insertBefore(n, col.children[i] || null) });
@@ -591,7 +593,7 @@ function route() {
   if (!S.state) return;
   const h = location.hash.slice(1), was = S.page, id = /^[0-9a-f]{16}$/.test(h) ? h : null;
   S.flash = '';
-  S.page = /^settings(\/|$)/.test(h) ? h : '';
+  S.page = /^(settings|schedule)(\/|$)/.test(h) ? h : '';
   if (was && !S.page) $('.scroll').replaceChildren();
   show(h === 'list' ? 'list' : 'chat');
   if (h === 'list' && S.id) { drawList(); return }
@@ -600,9 +602,9 @@ function route() {
     S.files = S.files.filter(f => !f.kept); drawFiles();
     follow();
   }
-  drawList();
+  drawList(); onRows(); $('#sched').setAttribute('aria-current', String(S.page.startsWith('schedule')));
   if (id) { if (!S.chat) { $('.scroll').replaceChildren(); $('#title').textContent = (S.rows.find(r => r.id === id) || {title: ''}).title; $('#sub').textContent = '' } controls(); return }
-  if (S.page) { controls(); drawSettings(); return }
+  if (S.page) { controls(); if (S.page.startsWith('schedule')) drawSchedule(); else drawSettings(); return }
   $('#title').textContent = 'New conversation'; $('#sub').textContent = S.state.folder;
   drawFirst();
   // agents and settings may have changed since the page was opened
@@ -637,6 +639,7 @@ function allSettings(box, s) {
     el('section', {}, el('div', {class: 'sh'}, el('h2', {}, 'Your agents'), el('button', {class: 'btn main-a', type: 'button', onclick: () => go('settings/new')}, 'New agent')),
       s.agents.length ? s.agents.map(a => el('div', {class: 'ag'}, el('div', {}, el('b', {class: 'by'}, named(a.runs, a.name)), el('span', {}, a.description), a.problem ? el('span', {class: 'err'}, a.problem) : null),
         a.project ? el('span', {class: 'note1'}, 'From this project') : el('button', {class: 'btn', type: 'button', 'aria-label': 'Edit ' + a.name, onclick: () => go('settings/' + a.name)}, 'Edit'))) : el('p', {class: 'note1'}, 'None yet. An agent is a name, some instructions and what it runs on.')),
+    el('section', {}, el('h2', {}, 'Scheduled agents'), el('p', {class: 'note1'}, 'Agents that start by themselves have a page of their own.'), el('div', {class: 'acts'}, el('button', {class: 'btn', type: 'button', onclick: () => go('schedule')}, 'Scheduled agents'))),
     el('section', {}, el('h2', {}, 'Notifications'), notifies()),
     el('section', {}, el('h2', {}, 'This page'), el('div', {class: 'acts'}, B.theme, B.kb, B.out)),
     el('section', {}, el('h2', {}, 'Set in the terminal'), el('p', {class: 'note1'}, {deny: 'An agent that wants to use a file outside its folder is refused. To be asked instead: ', ask: 'You are asked before an agent uses a file outside its folder. To refuse always: ', bypass: 'Agents may use files outside their folder without asking. To be asked: '}[s.approve], el('code', {}, 'askx config set approve ' + (s.approve === 'ask' ? 'deny' : 'ask'))),
@@ -675,7 +678,7 @@ function agentForm(box, s, a, fresh) {
     } catch (f) { fail(f) }
   }}, fresh ? field('fn', 'Name', name) : null, field('fb', 'What should it do?', body), field('fp', 'Runs on', prof),
     text ? el('label', {class: 'chk'}, tools, el('span', {}, 'It may use files and run commands in the folder')) : null, how,
-    a.when && a.when.length ? el('p', {class: 'note1'}, 'It has when in its file, which can start it by itself: ' + a.when.join(', ') + '. Change that in the file.') : null,
+    text && !a.council ? !fresh ? el('p', {class: 'note1'}, (a.when || []).length ? 'It starts by itself: ' + a.when.join(', ') + '. ' : 'It can start by itself. ', el('button', {class: 'txt under', type: 'button', onclick: () => go('schedule/' + ((a.when || []).length ? 'edit/' + a.name : 'new'))}, 'Scheduled agents')) : null : null,
     text ? field('fm', 'What comes out', makes, 'So Rewrite knows whether your message describes an image or a video.') : null,
     field('fd', 'Short description', desc, 'Your coding agents read this to decide when to use it.'),
     a.council ? el('p', {class: 'note1'}, 'This agent asks several models first. Change which ones in its file.') : null,
@@ -718,6 +721,7 @@ B.out.onclick = () => api('signout', {}).then(signIn, f => { if (f.status !== 40
 // ---- the rest of the page
 
 $('#set').onclick = () => go('settings');
+$('#sched').onclick = () => go('schedule');
 
 const dark = () => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light')) === 'dark';
 function theme(t) {

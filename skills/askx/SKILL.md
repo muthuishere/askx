@@ -107,6 +107,8 @@ person whom it will ask, because each may cost money.
   use the agent, because that is what a model reads to choose it.
 - `--profile NAME` picks where it runs, `--schema` fixes the shape of its answer, `--budget 50k`
   caps it, and `--tools none` keeps it away from the shell: give it tools only if it needs them.
+- `--when "weekdays 09:00"` starts it by itself while `askx serve --chat` runs, and `--step TEXT`, repeated,
+  gives it messages that are sent one after another in that run. Only add a start when the person asked.
 - To share it with a repository, write the same file as `.askx/agents/NAME.md` instead.
 - To change one, edit the file that `askx agent show NAME` names. `askx agent remove NAME` deletes it.
 

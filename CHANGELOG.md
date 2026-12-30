@@ -6,6 +6,15 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 
 ## Unreleased
 
+**New**
+- **Scheduled agents** have a page of their own in the chat page: pick or make an agent, say when it starts and give it up to 10 steps, which are sent one after another in one conversation. If a step fails, or you decline what it asks for, the rest are not run. Run it now, pause it, and see its last 20 runs. In the agent file the steps are `steps:`, and `askx agent add` takes `--step`. An older Askx refuses a file that has `steps:`.
+- Pauses, last runs and the daily limit survive a restart. A time that passed while Askx was off or the computer slept runs once, late, if it is less than a day ago.
+- With the page in front, a bar at its top says that a scheduled agent waits for you.
+
+**Changed**
+- A scheduled agent no longer notifies you when all went well, unless it offers something to do, and never while the page is in front.
+- Setting a start for an agent on the page is refused when its profile uses tools of its own, which Askx cannot make ask first.
+
 **Fixed**
 - An approval on the chat page shows the whole command. A command over 1,000 characters was cut, and could still be approved. One that is too long to show can only be declined.
 - **Security:** on the chat page a command with a hidden part can only be approved after you looked at all of it. What looks like a secret is hidden, and it could hold a command: `API_KEY=x;rm${IFS}-rf${IFS}~` was shown as `API_KEY=[redacted]` and could be approved. This was so in 0.7.3.

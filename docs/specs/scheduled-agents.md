@@ -1,6 +1,6 @@
 # Scheduled Agents
 
-Status: proposal, waiting for the owner. No product code is written. Mock: `scheduled-agents-mock.html` (open it in a browser and click).
+Status: approved by the owner on 2026-12-30 with the recommended answers below. Built on this branch, not released: the state file, `steps:`, the page. Not built: the desktop card, which waits for the aos release, and ending a run after an unanswered hour, which follows the fix for expired questions in 0.7.3. Mock: `scheduled-agents-mock.html` (open it in a browser and click).
 
 ## Decisions
 
@@ -13,7 +13,7 @@ Status: proposal, waiting for the owner. No product code is written. Mock: `sche
 7. **A small file remembers** pause, last run and history, so a restart loses nothing.
 8. **The card costs memory only while it shows:** 21 MB on the Mac when Askx opens it (36 MB before aos trimmed it). Nothing when no question is waiting.
 
-## Questions for the owner
+## Questions for the owner (all answered as recommended)
 
 | # | Question | I recommend |
 |---|---|---|
@@ -49,6 +49,8 @@ The text below the line is its standing instructions, as today; the steps are wh
 The page writes this file: a new agent, or a start time and steps for one you have.
 
 State goes in one file under `ASKX_HOME`: paused or not, last start per time, and the last 20 runs with their result, skipped ones included with the reason. Next run is worked out, not stored. It is read at start and written when something changes, so waiting costs no memory worth naming. The idle server was about 23 MB in my trial.
+
+As built, the page says Approve and Decline, as for any other question; Allow and Block are the words of the card. A run that ends with buttons counts as asking, so it does notify: `askx-ops` lives by that.
 
 ## What happens when
 

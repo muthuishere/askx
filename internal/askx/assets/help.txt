@@ -174,7 +174,7 @@ AGENTS
   makes: image or video in a text agent says what the tool it runs makes, so the chat page can word a
   prompt for it. An agent with does: image or video needs no such line.
 
-AGENTS THAT START BY THEMSELVES (early: this will change)
+SCHEDULED AGENTS
   approve: every in an agent file asks before each change, also inside the folder: every command that
   is not on a short list that only shows something, every write, every MCP tool. Where nobody can
   answer, the call is refused (exit 5). It works with tools askx runs, so not on an ACP profile or
@@ -184,13 +184,19 @@ AGENTS THAT START BY THEMSELVES (early: this will change)
     startup   every 2h (5m or more)   daily 09:00   weekdays 18:30   mondays 09:00   cron 0 9 * * 1-5 (5m apart or more)
     memory below 10GB (or 15%)   battery below 20%   network online|offline   screen locked|unlocked
     idle 10m   wake
-  It is off until askx config set chat.events true. Write when in the agent's file or with agent add
-  --when: the settings page does not offer it yet. Each start
-  opens a conversation and posts a notification when it needs an answer or is done. A click on it opens
-  the conversation (on Linux with libnotify 0.8 or later, on Windows for a minute). An answer can end
+  steps: is a list of at most 10 messages, sent one after another in the same conversation, so each step
+  sees what came before. A step that fails, or a request you decline, ends the run. budget: is for all
+  steps together. Without steps: the agent follows its instructions alone. askx @NAME ignores steps.
+    askx agent add tidy --does text --description "Tidies up" --when "weekdays 09:00" --step "Check the disk" --step "Report"
+  The page has all of it under Scheduled agents: make one, run it now, pause it, see its last 20 runs.
+  It is off until askx config set chat.events true, or the switch on that page. Each start opens a
+  conversation. With no page in front, a notification comes when it needs an answer, offers something
+  to do or could not finish. A click on it opens the conversation (on Linux with libnotify 0.8 or later, on Windows for a minute). An answer can end
   with buttons (a ```buttons block, LABEL | COMMAND a line): one runs the command it shows, once. While the last
   one still works or waits for an answer that can still be given (approve_ttl, an hour), no other begins.
-  The same machine event waits 30 minutes, and an agent starts at most 24 times a day, times included. startup is the start of the server.
+  The same machine event waits 30 minutes, and an agent starts at most 24 times a day by itself, times
+  included. startup is the start of the server. A time that passed while the computer slept or the
+  server was off runs once, late, if it is less than a day ago.
   askx init adds askx-ops, which looks after the computer: what uses memory, what is slow. It starts
   by itself only if you say so: add when: memory below 10GB to it.
 

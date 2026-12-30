@@ -214,19 +214,24 @@ func (c *chatServer) saveAgent(req chatAgentEdit) (string, error) {
 		}
 	}
 	a.Body, a.Profile = strings.TrimSpace(req.Body), req.Profile
-	if a.Body == "" && req.New {
+	if req.Steps != nil {
+		a.Steps = filled(*req.Steps)
+	}
+	about := a.Body
+	if about == "" && len(a.Steps) > 0 {
+		about = a.Steps[0]
+	}
+	if about == "" && req.New {
 		return "", errors.New("say what the agent should do")
 	}
 	desc := strings.Join(strings.Fields(req.Description), " ")
 	if desc == "" {
-		desc = string([]rune(firstLine(a.Body, 1<<20))[:min(120, len([]rune(firstLine(a.Body, 1<<20))))])
+		line := []rune(firstLine(about, 1<<20))
+		desc = string(line[:min(120, len(line))])
 	}
 	a.Description = desc
 	if req.When != nil {
 		a.When = filled(*req.When)
-	}
-	if req.Steps != nil {
-		a.Steps = filled(*req.Steps)
 	}
 	if req.Makes != nil && a.Does == DoesText {
 		a.Makes = *req.Makes
@@ -245,6 +250,9 @@ func (c *chatServer) saveAgent(req chatAgentEdit) (string, error) {
 	parsed, err := parseAgent(name, path, agentGlobal, data) // what is written has to read back
 	if err == nil {
 		err = checkAgent(cfg, parsed)
+	}
+	if err == nil && len(parsed.When) > 0 {
+		err = c.s.canAsk(cfg, parsed)
 	}
 	if err != nil {
 		return "", err

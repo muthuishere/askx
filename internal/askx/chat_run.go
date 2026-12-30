@@ -53,6 +53,7 @@ type chatTarget struct {
 	label   string // how it behaves, in words
 	warn    bool   // it can act without asking
 	asks    bool   // it would ask under approve: ask
+	free    bool   // it uses tools of its own, which askx cannot hold to asking
 	runs    runsOn // what its first profile runs on
 
 	result string // image | video: what comes out, made directly or by the tool of a text agent
@@ -115,6 +116,7 @@ func (s *server) chatTarget(cfg *Config, a *Agent, profile string) chatTarget {
 		}
 	}
 	tools = firstNonEmpty(tools, first.Tools, cfg.toolsMode())
+	t.free = acp || own
 	t.opens = !away && (tools != ToolsNone || acp || own)
 	switch {
 	case a.asksEvery() && !acp && !own:

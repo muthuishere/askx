@@ -319,7 +319,7 @@ func (c *chatServer) begin(agent, why, detail string, late bool, now time.Time) 
 		text += "\nIt is late: this computer was asleep or askx was not running at that time."
 	}
 	if why == "" {
-		text, title = "", "Run now"
+		text, title = "", "Started by you"
 		if len(steps) == 0 {
 			text = "The person started this run by hand. Do what you do when you start by yourself: " + strings.Join(e.Agent.When, ", ") + "."
 		}
@@ -545,6 +545,10 @@ func (c *chatServer) handleSchedule(w http.ResponseWriter, _ *http.Request) {
 		}
 		if err := e.problem(cfg); err != nil {
 			v.Problem = err.Error()
+		} else if len(a.When) > 0 {
+			if err := c.s.canAsk(cfg, a); err != nil {
+				v.Problem = err.Error()
+			}
 		}
 		if a != nil {
 			v.Description, v.When, v.Steps = a.Description, append(v.When, a.When...), append(v.Steps, a.Steps...)
@@ -558,6 +562,14 @@ func (c *chatServer) handleSchedule(w http.ResponseWriter, _ *http.Request) {
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "on": cfg.chatEvents(), "agents": out})
+}
+
+// canAsk says why an agent cannot be held to asking first, which one that starts by itself has to be.
+func (s *server) canAsk(cfg *Config, a *Agent) error {
+	if t := s.chatTarget(cfg, a, ""); t.free {
+		return fmt.Errorf("%s cannot start by itself: %s uses tools of its own, so askx cannot make it ask first. Choose another one to run on", a.Name, firstNonEmpty(profileOfAgent(cfg, a), "its profile"))
+	}
+	return nil
 }
 
 func nextStart(a *Agent, fired map[string]time.Time, now time.Time) *time.Time {
