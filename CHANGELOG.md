@@ -13,6 +13,9 @@ release notes, and a release without one is refused. Versions before 0.7.0 are o
 - **Security:** `askx session approve NAME ID` refuses a request that was printed with a part hidden or cut, since all of it would run. Add `--show` to see the whole request, secrets too, and the command that approves it. **A script that approves such requests by ID now gets exit 6:** `"partial": true` in `pending` says which they are, among them any with a text over 1,000 bytes. All others are approved as before. In the Go library: `Partial`, `Client.Show` and `Seen`.
 - **Security:** the chat page writes out characters that hide or reorder text, as `\u{202E}`, in a request, its reason and the steps of a run. They could make a command look like another one.
 - What `askx` prints of a request, and `--stream`, writes out characters that hide or reorder text, as `\u202e`. The JSON means the same.
+- A message on the chat page may take 50 turns of tool calls, not 10. A fix that reads, edits and tests could end before its answer. The budget still holds, and calls outside the page keep the 10.
+- The chat page no longer forgets a run that was stopped, reached a limit, was refused or failed on the way. The files it changed stayed changed and the agent did not know. Your next message now tells it what was done and which files changed, so "go on" works.
+- A run that reached the turn limit could end with exit 0 and give something the model said between two steps, or its answer to an earlier message, as the answer. It is now always exit 4 with no answer.
 - `askx init` no longer adds a profile you already have under another name, such as `gemini-decision` beside your own `gemini`, and does not test it again.
 
 ## 0.7.3 - 2026-12-30

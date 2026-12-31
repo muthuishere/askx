@@ -653,9 +653,10 @@ One client holds config, budget, policy and the price function, so nested calls 
 and errors all fall to the else branch, and the code says which. A `--pick` that is not sure is
 9; a ranking and a filter are 0 (an empty filter is 0 with nothing printed).
 
-The turn limit of exit 4 is the one ToolNexus has, 10 turns of the tool loop; askx sets none of
-its own. A run that reaches it ends with status `incomplete` and the error
-`stopped by limit maxTurns before an answer`, and keeps the calls it made.
+The turn limit of exit 4 is the one ToolNexus has, 10 turns of the tool loop; askx sets one of its own
+only for a message on the chat page (16.12). A run that reaches it ends with status `incomplete` and the
+error `stopped by limit maxTurns before an answer`, and keeps the calls it made. It has no `answer`:
+what was said between two steps, or in answer to an earlier message of the session, is not one.
 
 ## 13. Tests
 
@@ -1538,7 +1539,15 @@ serves no page, and it is read when the server starts. Without the page nothing 
   loopback. Over a private IP address the page is plain HTTP, and the banner says so.
 - **Runs** belong to the server and go on when the page closes; a page that returns gets what
   changed. One run at a time in a conversation. Stopping the server stops its runs, and they are
-  marked as interrupted. A run is the call of `/v1/ask` with the same policy, budget and audit.
+  marked as interrupted. A run is the call of `/v1/ask` with the same policy, budget and audit, but a
+  message may take 50 turns of the tool loop and not 10. The first run of a conversation that began by
+  itself keeps the 10.
+- **A run that ended early** (stopped, interrupted, at a limit, refused or failed) leaves nothing in the
+  session, as section 14 says, but what it did to files stays. So the next message begins with a note to
+  the agent: that message, how it ended, the steps, the files that were changed and what it had written.
+  It is made from what the page has kept, for the last three such runs since the last answer, and is cut
+  to a few thousand characters each. The page says that there was a note. A run that failed or was refused
+  before it did anything is only left out. Councils and direct image and video calls get none.
 - **Attachments.** `POST /chat/api/uploads?name=NAME` takes one file as `application/octet-stream`, at most
   100 MB, under the same sign-in and Origin rules; its type is told from its content. A message names up
   to 10 uploads, or files of an earlier message, and they become `in-N.EXT` in the folder of the

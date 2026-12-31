@@ -44,15 +44,16 @@ type chatLeg struct {
 }
 
 type chatTurn struct {
-	ID    int        `json:"id"`
-	Seq   int64      `json:"seq"` // the conversation's count when the turn last changed
-	At    time.Time  `json:"at"`
-	Text  string     `json:"text"`
-	Allow string     `json:"allow,omitempty"` // the command that its button approved
-	Files []chatFile `json:"files,omitempty"` // what the person attached
-	Image bool       `json:"image,omitempty"` // /image, a direct image call
-	State string     `json:"state"`
-	Legs  []chatLeg  `json:"legs"`
+	ID     int        `json:"id"`
+	Seq    int64      `json:"seq"` // the conversation's count when the turn last changed
+	At     time.Time  `json:"at"`
+	Text   string     `json:"text"`
+	Before string     `json:"before,omitempty"` // what the agent is told of the runs before it that ended early
+	Allow  string     `json:"allow,omitempty"`  // the command that its button approved
+	Files  []chatFile `json:"files,omitempty"`  // what the person attached
+	Image  bool       `json:"image,omitempty"`  // /image, a direct image call
+	State  string     `json:"state"`
+	Legs   []chatLeg  `json:"legs"`
 
 	Request *PendingRequest `json:"request,omitempty"`
 	Expires string          `json:"expires,omitempty"`

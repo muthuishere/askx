@@ -898,7 +898,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		model, res.Model = dc.model, dc.model
 		client = tn.CreateInProcessClient(tn.InProcessOptions{
 			Model: dc.model, Generate: dc.Generate, GenerateStream: dc.GenerateStream,
-			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait,
+			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait, MaxTurns: o.maxTurns,
 			OnError: func(info tn.ErrorInfo) tn.Tier {
 				if devinRetryable(info.Err) {
 					return tn.TierRetry
@@ -933,7 +933,7 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		model, res.Model = label, label
 		client = tn.CreateInProcessClient(tn.InProcessOptions{
 			Model: label, GenerateStream: genStream,
-			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait,
+			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait, MaxTurns: o.maxTurns,
 			OnMetric: r.meter.onMetric,
 		})
 	case "cli":
@@ -956,14 +956,14 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 		model, res.Model = label, label
 		client = tn.CreateInProcessClient(tn.InProcessOptions{
 			Model: label, Generate: gen,
-			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait,
+			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, Store: store, Harness: hz, WaitForCtx: wait, MaxTurns: o.maxTurns,
 			OnMetric: r.meter.onMetric,
 		})
 	default:
 		co := tn.ClientOptions{
 			BaseURL: b.BaseURL, Style: tn.ClientStyle(b.Style), Model: b.Model, APIKeyEnv: b.KeyEnv,
 			SystemPrompt: sys, TimeoutMs: b.TimeoutMs, Hooks: hooks, StopRecovery: true, Store: store,
-			OnMetric: r.meter.onMetric, Harness: hz, WaitForCtx: wait,
+			OnMetric: r.meter.onMetric, Harness: hz, WaitForCtx: wait, MaxTurns: o.maxTurns,
 		}
 		if token != "" {
 			co.APIKey, co.APIKeyEnv = token, "" // resolved from the env or the .env files
@@ -1011,6 +1011,11 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	}
 	if rr.Status == "incomplete" {
 		return ExitIncomplete, model, "stopped by limit " + rr.Limit + " before an answer"
+	}
+	if rr.Status != "pending" && endsWithToolResult(rr.Messages) {
+		// At its turn limit ToolNexus gives the last text there is as the answer: something said between
+		// two steps, or the answer to an earlier message of the session.
+		return ExitIncomplete, model, "stopped by limit " + tn.RunLimitMaxTurns + " before an answer"
 	}
 	if rr.Status == "pending" {
 		return r.halt(rr, model, b.Model, dir)
@@ -1064,6 +1069,15 @@ func (r *run) attempt(ctx context.Context, name string, primary bool) (code int,
 	}
 	res.Answer = strings.TrimSpace(text)
 	return ExitOK, model, ""
+}
+
+// endsWithToolResult says that a run stopped after a tool call, with no reply of the model to it.
+func endsWithToolResult(msgs []any) bool {
+	if len(msgs) == 0 {
+		return false
+	}
+	m, _ := msgs[len(msgs)-1].(map[string]any)
+	return m["role"] == "tool" || m["role"] == "user" && hasBlock(m, "tool_result")
 }
 
 func (r *run) hasChanged() bool {

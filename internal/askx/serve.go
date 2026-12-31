@@ -313,6 +313,7 @@ type askRequest struct {
 
 	// set by the chat page; not part of the body
 	allow, attachDir string
+	maxTurns         int
 	attached         []string // files that go into the message; they are of the conversation, not of the working directory
 }
 
@@ -442,6 +443,7 @@ func (s *server) ask(ctx context.Context, req askRequest, onEvent func(StreamEve
 		return early
 	}
 	o.prompt, o.agent, o.profile, o.tools, o.session = req.Prompt, req.Agent, req.Profile, req.Tools, req.Session
+	o.maxTurns = req.maxTurns
 	o.allow, o.attachDir, o.files = req.allow, req.attachDir, append(o.files, req.attached...)
 	if len(req.Schema) > 0 && string(bytes.TrimSpace(req.Schema)) != "null" {
 		spec, err := schemaText(req.Schema)

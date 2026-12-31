@@ -212,7 +212,8 @@ function badBox(t, isLast) {
     /nobody can give it here/.test(t.error || '') ? el('p', {}, 'This agent cannot wait for an approval, so the call was refused. An agent on an API profile or on Claude Code can ask you here.') : null,
     t.ask_hint ? el('p', {}, 'To be asked instead, run this in a terminal: ', el('code', {}, 'askx config set approve ask')) : null,
     t.makes && t.state !== 'denied' ? el('p', {}, 'If the ' + t.makes + ' had been started, the provider may still charge for it.') : null,
-    t.forgotten && !alone ? el('p', {class: 'note'}, 'The agent will not remember this message or its answer.') : null,
+    t.retold ? (isLast ? el('p', {class: 'note'}, 'With your next message, Askx tells the agent what it did here.') : null)
+      : t.forgotten && !alone ? el('p', {class: 'note'}, 'The agent will not remember this message or its answer.') : null,
     isLast ? el('div', {class: 'acts'}, el('button', {class: 'btn', type: 'button', onclick: () => send(t.text, t.image, (t.files || []).map(f => f.name))}, 'Try again')) : null);
 }
 

@@ -12,6 +12,7 @@ import (
 // Options; both then go through the same run (spec section 17: one ask path).
 type callOpts struct {
 	attachDir string // the conversation whose attached files the read tool may open
+	maxTurns  int    // of the tool loop; 0 is the 10 of ToolNexus. Only the chat page sets it
 	allow     string // the one command the person has already approved, by its button on the chat page
 	home      string
 	env       func(string) string

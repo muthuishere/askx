@@ -291,6 +291,11 @@ func (c *chatServer) sendLocked(v *chatConv, text string, image bool, allow stri
 	if image {
 		t.Makes, t.Runs = DoesImage, runsOn{} // the image profile answers, not the agent: known when it has
 	}
+	if !image && !tg.alone() {
+		if t.Before = unfinished(v.rec.Turns, chatDir(c.s.home, v.rec.ID)); t.Before != "" {
+			t.Legs[0].Note = "Askx told the agent what it had done before."
+		}
+	}
 	v.rec.Turns = append(v.rec.Turns, t)
 	err = c.launch(v, t, func(ctx context.Context) *Result {
 		if t.Makes != "" {
@@ -353,7 +358,7 @@ func (c *chatServer) runText(ctx context.Context, v *chatConv, t *chatTurn) *Res
 	if err != nil {
 		return earlyResult(DoesText, ExitConfig, "%v", err)
 	}
-	req := askRequest{Prompt: t.Text + note, allow: t.Allow, attached: into, attachDir: chatDir(c.s.home, v.rec.ID)}
+	req := askRequest{Prompt: t.Before + t.Text + note, allow: t.Allow, attached: into, attachDir: chatDir(c.s.home, v.rec.ID)}
 	if kind == "agent" {
 		req.Agent = name
 	} else {
@@ -364,6 +369,7 @@ func (c *chatServer) runText(ctx context.Context, v *chatConv, t *chatTurn) *Res
 		v.mu.Lock()
 		err := fitSession(c.s.home, session, tg.claude, v.rec.Turns)
 		t.From = sessionTurns(c.s.home, session)
+		req.maxTurns = v.maxTurns(t)
 		v.mu.Unlock()
 		if err != nil {
 			return earlyResult(DoesText, ExitIO, "the agent's memory could not be read: %v", err)
@@ -506,7 +512,7 @@ func (c *chatServer) answer(v *chatConv, requestID string, approve bool, seen, r
 		if early != nil {
 			return early
 		}
-		o.session, o.attachDir = session, chatDir(c.s.home, v.rec.ID)
+		o.session, o.attachDir, o.maxTurns = session, chatDir(c.s.home, v.rec.ID), chatMaxTurns
 		return (&Client{base: o, cfg: cfg}).resumeCall(ctx, &o, &resumeState{session: session, requestID: requestID, approve: approve, seen: bring, reason: reason})
 	})
 	if err != nil {
@@ -844,6 +850,9 @@ func (c *chatServer) finish(v *chatConv, t *chatTurn, res *Result) {
 			t.State = turnFailed
 		}
 		t.Error = strings.TrimPrefix(res.Error, "policy denied: ")
+		if t.State == turnLimit && strings.Contains(t.Error, "maxTurns") {
+			t.Error = "It used all the turns a message may take and has no answer yet. Write \"go on\" to let it continue."
+		}
 	}
 	if len(t.Legs) > 1 && t.State != turnDone && t.State != turnWaiting && pend != nil {
 		// the run did not get past the answer: the request is still there and can be answered again

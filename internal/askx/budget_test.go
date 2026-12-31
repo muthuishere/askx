@@ -321,7 +321,34 @@ func TestS8_Estimate_TheSkillListIsPartOfTheSystemPromptTheEstimateCounts(t *tes
 	}
 }
 
-// The turn limit is ToolNexus's own, 10 turns, and askx sets none: a model that never stops
+// What was said between two steps, or in answer to an earlier message, is not the answer of a run that
+// reached the turn limit.
+func TestS12_ExitCodes_AtTheTurnLimitNoOtherTextIsTheAnswer(t *testing.T) {
+	for _, style := range []testkit.Wire{testkit.OpenAI, testkit.Anthropic} {
+		e := newEnv(t)
+		n := 0
+		e.mockFunc("m", style, func(testkit.Request) testkit.Turn {
+			if n++; n == 1 {
+				return testkit.Turn{Text: "OLD ANSWER"}
+			}
+			turn := testkit.Turn{Calls: []testkit.Call{bashEcho}}
+			if n > 11 { // the third call
+				turn.Text = "I will look."
+			}
+			return turn
+		})
+		if r, o := e.ask("", "first", "--session", "s"); o.code != ExitOK || r.Answer != "OLD ANSWER" {
+			t.Fatalf("%+v %+v", r, o)
+		}
+		for _, args := range [][]string{{"second", "--session", "s"}, {"third"}} {
+			if r, o := e.ask("", args...); o.code != ExitIncomplete || r.Answer != "" || !strings.Contains(r.Error, "maxTurns") {
+				t.Errorf("%v %v: exit %d, answer %q, error %q", style, args, o.code, r.Answer, r.Error)
+			}
+		}
+	}
+}
+
+// The turn limit is ToolNexus's own, 10 turns, and askx sets none for a call: a model that never stops
 // calling tools is stopped there, as a limit, with the calls it made kept (section 12).
 func TestS12_ExitCodes_AModelThatNeverStopsCallingToolsIsStoppedAtTheTurnLimit(t *testing.T) {
 	e := newEnv(t)

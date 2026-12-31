@@ -693,6 +693,7 @@ type turnView struct {
 	Priced    bool          `json:"priced"`
 	Ms        int64         `json:"ms"`
 	Forgotten bool          `json:"forgotten"` // the model will not remember it
+	Retold    bool          `json:"retold"`    // but the next message tells it what was done
 }
 
 type legView struct {
@@ -751,7 +752,7 @@ func (v *chatConv) view(h string, after int64, first bool) *chatView {
 func (t *chatTurn) view(h, id string) turnView {
 	o := turnView{ID: t.ID, Text: t.Text, Image: t.Image, State: t.State, Stopping: t.stopping, Error: t.Error, AskHint: t.AskHint,
 		Changed: t.Changed, Profile: t.Profile, Runs: t.Runs.view(), By: t.By, Kind: t.Kind, Alone: t.Alone, Makes: t.Makes, Tokens: t.Usage.Total, Estimated: t.Usage.Estimated, USD: t.USD, Priced: t.Priced, Ms: t.Ms,
-		Forgotten: !t.Remembered && t.State != turnWorking && t.State != turnWaiting}
+		Forgotten: !t.Remembered && t.State != turnWorking && t.State != turnWaiting, Retold: t.retold()}
 	for i := range t.Files {
 		o.Files = append(o.Files, t.Files[i].view(h, id))
 	}
