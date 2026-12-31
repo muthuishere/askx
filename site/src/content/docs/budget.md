@@ -78,7 +78,7 @@ What was spent is kept: `usage` in the result (`askx --json`), the line in the l
 |---|---|
 | USD | `USD budget $0.0001 used up: $0.0026 spent` |
 | depth | `depth limit reached: ...`, see [Composition](/askx/composition/) |
-| turns | `stopped by limit maxTurns before an answer`: 10 turns of the tool loop, a limit of the tool loop that Askx does not set. The run keeps the calls it made |
+| turns | `stopped by limit maxTurns before an answer`: 10 turns of the tool loop, 50 for a message on the chat page. The run keeps the calls it made |
 
 A generation is different. There must be room before one starts, and one that ends over a limit is delivered (written to `-o`, or handed to the model) and stops the run with exit 4, because throwing away a file that was paid for would be paying twice.
 

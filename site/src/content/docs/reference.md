@@ -98,7 +98,7 @@ Every call ends with one of these, and so does every other command that can fail
 | 9 | `decide`: unsure | `ok` |
 
 - In a shell `if`, `askx decide` is true only for yes. A no, an unsure and every error fall to the `else` branch, and `$?` says which.
-- The turn limit is 10 turns of the tool loop. Askx sets none of its own, and no flag or key changes it. A run that reaches it ends with the error `stopped by limit maxTurns before an answer` and keeps the tool calls it made.
+- The turn limit is 10 turns of the tool loop. A message on the [chat page](/askx/serve/#chat-page) may take 50. No flag or key changes it. A run that reaches it ends with the error `stopped by limit maxTurns before an answer` and keeps the tool calls it made. It has no answer.
 - A profile's `fallback` list moves to the next profile only after exit 1.
 
 ## Files

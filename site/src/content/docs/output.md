@@ -103,7 +103,7 @@ askx --json "summarize this" -f notes.md | jq .
 | `status` | `exit_code` | Meaning |
 |---|---|---|
 | `ok` | 0 | the call finished. For `decide` also 8 (no) and 9 (unsure), which are answers |
-| `incomplete` | 4 | a limit stopped the run: the [budget](/askx/budget/), the call depth, or the turn limit of the tool loop (10 turns without an answer) |
+| `incomplete` | 4 | a limit stopped the run: the [budget](/askx/budget/), the call depth, or the turn limit of the tool loop (10 turns without an answer, 50 on the chat page) |
 | `denied` | 6 | policy refused a tool call |
 | `pending` | 7 | the run is waiting for an approval |
 | `error` | 1, 2, 3 or 5 | the model, endpoint or a tool failed (1), bad flags or no input (2), a config or profile problem (3), reading or writing failed (5) |
